@@ -9,6 +9,7 @@ import {
   resolveBackgroundDraftWorkspaceOptions,
   shouldDockDraftHeroForSubmission,
   buildExpiredTerminalContextToastCopy,
+  buildWorktreeBootstrapFailureToastCopy,
   deriveComposerSendState,
   boundAttachmentIds,
   formatOutgoingPrompt,
@@ -1717,11 +1718,18 @@ export function useComposerSend(input: ComposerSendInput) {
       }
       if (!isAtomCommandInterrupted(failure)) {
         const error = squashAtomCommandFailure(failure);
-        setThreadError(
-          threadIdForSend,
-          thrownErrorMessage(error, m) ?? m(msg("Failed to send message.")),
-        );
-        if (
+        const errorMessage = thrownErrorMessage(error, m) ?? m(msg("Failed to send message."));
+        setThreadError(threadIdForSend, errorMessage);
+        // A failed worktree bootstrap can take the half-created thread, and
+        // its error banner, with it. Toast so the failure stays visible.
+        if (baseBranchForWorktree) {
+          toastManager.add(
+            stackedThreadToast({
+              type: "error",
+              ...buildWorktreeBootstrapFailureToastCopy({ errorMessage, startFromOrigin }),
+            }),
+          );
+        } else if (
           draftId &&
           (backgroundDraftOpened || currentRouteThreadKeyRef.current !== routeThreadKey)
         ) {
@@ -1732,7 +1740,7 @@ export function useComposerSend(input: ComposerSendInput) {
                 submissionIntent === "background"
                   ? m(msg("Background task failed"))
                   : m(msg("Could not start thread")),
-              description: thrownErrorMessage(error, m) ?? m(msg("Failed to send message.")),
+              description: errorMessage,
               actionProps: {
                 children: m(msg("Open draft")),
                 onClick: () => {
