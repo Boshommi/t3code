@@ -87,7 +87,7 @@ export type AcpSessionRuntimeEvent =
 
 const defaultSessionLoadTimeout = Duration.seconds(90);
 // A live child that never answers the handshake would otherwise hold the start open forever.
-const startupRequestTimeout = Duration.seconds(90);
+const defaultStartupRequestTimeout = Duration.seconds(90);
 const defaultSessionLoadReplayIdleGap = Duration.seconds(2);
 const defaultCancelTimeout = Duration.seconds(15);
 const maxStartupMetadataUpdates = 32;
@@ -114,6 +114,8 @@ export interface AcpSessionRuntimeOptions {
   readonly resumeSessionId?: string;
   readonly resumeMethod?: "load" | "resume";
   readonly sessionLoadTimeout?: Duration.Input;
+  /** Bounds the startup handshake: initialize, authenticate, and session/new or session/resume. */
+  readonly sessionRpcTimeout?: Duration.Input;
   readonly sessionLoadReplayIdleGap?: Duration.Input;
   // Treat replay going quiet as loaded, for agents whose session/load may never reply.
   readonly sessionLoadReplayIdleReadiness?: boolean;
@@ -1412,6 +1414,9 @@ export const make = Effect.fn("AcpSessionRuntime.make")(function* (
       Effect.andThen(runLoggedRequest(method, payload, effect)),
     );
 
+  const startupRequestTimeout = Duration.fromInputUnsafe(
+    options.sessionRpcTimeout ?? defaultStartupRequestTimeout,
+  );
   const withStartupTimeout = <A>(
     method: string,
     effect: Effect.Effect<A, EffectAcpErrors.AcpError>,
@@ -2445,7 +2450,7 @@ export const make = Effect.fn("AcpSessionRuntime.make")(function* (
         yield* runLoggedRequest(
           "authenticate",
           authenticatePayload,
-          acp.agent.authenticate(authenticatePayload),
+          withStartupTimeout("authenticate", acp.agent.authenticate(authenticatePayload)),
         );
       },
     );
@@ -2515,7 +2520,7 @@ export const make = Effect.fn("AcpSessionRuntime.make")(function* (
       yield* runLoggedRequest(
         "authenticate",
         authenticatePayload,
-        acp.agent.authenticate(authenticatePayload),
+        withStartupTimeout("authenticate", acp.agent.authenticate(authenticatePayload)),
       );
     }
     const { sessionId, sessionSetupResult } = yield* setupSession.pipe(
