@@ -67,6 +67,17 @@ function setAriaDescribedBy(element: Element, id: string, present: boolean) {
   else element.removeAttribute("aria-describedby");
 }
 
+// Base UI opens tooltips only on mouse hover or keyboard focus, which leaves touch users without
+// them. A tap on a trigger with no action of its own (a status icon, a timestamp, truncated text)
+// toggles the tooltip instead; buttons and links keep their tap for their action.
+const TooltipTapContext = createContext<{
+  readonly open: boolean;
+  readonly setOpen: (open: boolean) => void;
+} | null>(null);
+
+const TAP_ACTION_SELECTOR =
+  "button, a[href], input, select, textarea, [role=button], [role=link], [role=menuitem], [role=tab], [role=checkbox], [role=switch]";
+
 function TooltipScrollDismissArea({
   holdPositionOnExit = false,
   onScrollCapture,
@@ -86,48 +97,83 @@ function TooltipScrollDismissArea({
   );
 }
 
-function Tooltip<Payload>(props: TooltipPrimitive.Root.Props<Payload>) {
+function Tooltip<Payload>({
+  open: openProp,
+  defaultOpen = false,
+  onOpenChange,
+  ...props
+}: TooltipPrimitive.Root.Props<Payload>) {
   const tracker = useTooltipScrollTracker();
   const localActionsRef = useRef<TooltipPrimitive.Root.Actions | null>(null);
   const actionsRef = props.actionsRef ?? localActionsRef;
+  const [openState, setOpenState] = useState(defaultOpen);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- releases this tooltip from the scroll tracker on unmount
   useEffect(() => () => tracker?.release(actionsRef), [actionsRef, tracker]);
+  // Callers that control `open` own it, so tap-to-open stays out of their way.
+  const tap = openProp === undefined ? { open: openState, setOpen: setOpenState } : null;
 
   const [describedTrigger, setDescribedTrigger] = useState<Element | null>(null);
 
   return (
-    <TooltipHoverContext value={tracker ? actionsRef : null}>
-      <TooltipDescribedTriggerContext value={describedTrigger}>
-        <TooltipPrimitive.Root
-          {...props}
-          actionsRef={tracker ? actionsRef : props.actionsRef}
-          onOpenChange={(open, details) => {
-            props.onOpenChange?.(open, details);
-            if (details.isCanceled) return;
-            setDescribedTrigger(open ? (details.trigger ?? null) : null);
-            if (!open) tracker?.release(actionsRef);
-          }}
-        />
-      </TooltipDescribedTriggerContext>
-    </TooltipHoverContext>
+    <TooltipTapContext value={tap}>
+      <TooltipHoverContext value={tracker ? actionsRef : null}>
+        <TooltipDescribedTriggerContext value={describedTrigger}>
+          <TooltipPrimitive.Root
+            {...props}
+            actionsRef={tracker ? actionsRef : props.actionsRef}
+            open={openProp ?? openState}
+            onOpenChange={(open, details) => {
+              onOpenChange?.(open, details);
+              if (details.isCanceled) return;
+              setOpenState(open);
+              setDescribedTrigger(open ? (details.trigger ?? null) : null);
+              if (!open) tracker?.release(actionsRef);
+            }}
+          />
+        </TooltipDescribedTriggerContext>
+      </TooltipHoverContext>
+    </TooltipTapContext>
   );
 }
 
 function TooltipTrigger(props: TooltipPrimitive.Trigger.Props) {
   const tracker = useTooltipScrollTracker();
   const actionsRef = use(TooltipHoverContext);
-  if (!tracker || !actionsRef) {
-    return <TooltipPrimitive.Trigger data-slot="tooltip-trigger" {...props} />;
-  }
+  const tap = use(TooltipTapContext);
+  // Base UI closes an open tooltip on pointerdown, so the toggle reads the state from before it.
+  const pressRef = useRef<{ readonly touch: boolean; readonly wasOpen: boolean } | null>(null);
+  const tapProps: Partial<TooltipPrimitive.Trigger.Props> = tap
+    ? {
+        onPointerDown: (event) => {
+          pressRef.current = { touch: event.pointerType === "touch", wasOpen: tap.open };
+          props.onPointerDown?.(event);
+        },
+        onClick: (event) => {
+          props.onClick?.(event);
+          const press = pressRef.current;
+          pressRef.current = null;
+          if (!press?.touch || event.defaultPrevented) return;
+          if (event.currentTarget.matches(TAP_ACTION_SELECTOR)) return;
+          tap.setOpen(!press.wasOpen);
+        },
+      }
+    : {};
+  const hoverProps: Partial<TooltipPrimitive.Trigger.Props> =
+    tracker && actionsRef
+      ? {
+          onMouseEnter: (event) => {
+            props.onMouseEnter?.(event);
+            // Base UI also cancels delayed hover opens through this action.
+            tracker.hover(event.currentTarget, actionsRef, () => actionsRef.current?.close());
+          },
+        }
+      : {};
   return (
     <TooltipPrimitive.Trigger
       data-slot="tooltip-trigger"
       {...props}
-      onMouseEnter={(event) => {
-        props.onMouseEnter?.(event);
-        // Base UI also cancels delayed hover opens through this action.
-        tracker.hover(event.currentTarget, actionsRef, () => actionsRef.current?.close());
-      }}
+      {...tapProps}
+      {...hoverProps}
     />
   );
 }
