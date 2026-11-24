@@ -260,6 +260,15 @@ export function isForkComposerCommand(text: string): boolean {
 }
 
 /**
+ * The command of a `!command` message, which runs in the thread's directory instead of going to
+ * the agent. Null for a bare `!`, and for `!` and a digit, which references a merge request.
+ */
+export function parseShellCommand(text: string): string | null {
+  const match = /^!(?!\d)([\s\S]*\S)/.exec(text.trim());
+  return match?.[1]?.trim() || null;
+}
+
+/**
  * `/side [prompt]`, or its alias `/btw [prompt]`, as the whole message. A `/btw` repeated on the
  * same line counts once: Claude Code refuses a prompt that opens with `/btw` without calling the
  * model. After `/side` it stays in the prompt, where it may name a path such as a `/btw` route.

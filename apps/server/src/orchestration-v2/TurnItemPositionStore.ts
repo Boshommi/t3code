@@ -25,7 +25,8 @@ export interface TurnItemPositionStoreV2Shape {
     readonly runOrdinal?: number;
     // `run_start` takes the run's unused first slot, ahead of its items, and appends once it is taken.
     // `newest_run` puts an item with no run after the items of the newest run that left the queue.
-    readonly placement?: "append" | "run_start" | "newest_run";
+    // `latest_run` does the same with queued runs included.
+    readonly placement?: "append" | "run_start" | "newest_run" | "latest_run";
     // Keep an existing position even when it lies outside the run's range.
     readonly keepExisting?: boolean;
     readonly moveToEnd?: boolean;
@@ -33,7 +34,7 @@ export interface TurnItemPositionStoreV2Shape {
   readonly normalize: (
     item: OrchestrationV2TurnItem,
     runOrdinal?: number,
-    moveToEnd?: boolean,
+    options?: { readonly moveToEnd?: boolean; readonly afterLatestRun?: boolean },
   ) => Effect.Effect<OrchestrationV2TurnItem, TurnItemPositionStoreError>;
 }
 
@@ -62,7 +63,10 @@ export function preparePosition(
       : placement === "newest_run"
         ? sql`(SELECT MAX(ordinal) FROM orchestration_v2_projection_runs
     WHERE thread_id = ${threadId} AND status <> 'queued')`
-        : sql`(SELECT ordinal FROM orchestration_v2_projection_runs
+        : placement === "latest_run"
+          ? sql`(SELECT MAX(ordinal) FROM orchestration_v2_projection_runs
+    WHERE thread_id = ${threadId})`
+          : sql`(SELECT ordinal FROM orchestration_v2_projection_runs
     WHERE thread_id = ${threadId} AND run_id = ${runId})`;
   const bounds = sql`WITH bounds AS (SELECT ${run} * 1000000 AS base)`;
   const position = sql<{
@@ -129,14 +133,14 @@ export const layer: Layer.Layer<TurnItemPositionStoreV2, never, SqlClient.SqlCli
     return TurnItemPositionStoreV2.of({
       allocate,
       // Per-event normalization shares the enclosing orchestration span.
-      normalize: Effect.fnUntraced(function* (item, runOrdinal, moveToEnd = false) {
+      normalize: Effect.fnUntraced(function* (item, runOrdinal, options) {
         return yield* allocate({
           threadId: item.threadId,
           turnItemId: item.id,
           runId: item.runId,
           // Queued steers keep their submission order until their run starts (see Orchestrator).
           keepExisting: item.status === "pending",
-          moveToEnd,
+          moveToEnd: options?.moveToEnd === true,
           ...(runOrdinal === undefined ? {} : { runOrdinal }),
           // A request that belongs to no run, its reply, and a failed delivery of that reply are
           // news. Clients would take a position ahead of the first run for history they have not
@@ -148,7 +152,9 @@ export const layer: Layer.Layer<TurnItemPositionStoreV2, never, SqlClient.SqlCli
             item.type === "user_message" ||
             item.type === "error")
             ? { placement: "newest_run" as const }
-            : {}),
+            : options?.afterLatestRun
+              ? { placement: "latest_run" as const }
+              : {}),
         }).pipe(Effect.map((ordinal) => (item.ordinal === ordinal ? item : { ...item, ordinal })));
       }),
     });
