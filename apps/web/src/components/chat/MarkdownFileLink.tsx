@@ -11,6 +11,7 @@ import {
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import type { ContextMenuSource } from "@t3tools/contracts/ipc";
+import type { ProjectReadFileResult } from "@t3tools/contracts/project";
 import { memo, useState, type MouseEvent as ReactMouseEvent, type ReactNode } from "react";
 import { useGT, useMessages } from "gt-react";
 import { FolderIcon } from "lucide-react";
@@ -63,6 +64,8 @@ interface MarkdownFileLinkProps {
   revealLabel?: string | undefined;
   onDownload?: (() => void) | undefined;
   onCopyFile?: (() => void) | undefined;
+  /** Reads through the environment, so copying works when the file lives on a remote host. */
+  onReadContents?: (() => Promise<ProjectReadFileResult>) | undefined;
   /** A link's own label. When set, it renders as an ordinary text link instead of a chip. */
   children?: ReactNode;
 }
@@ -94,6 +97,7 @@ export const MarkdownFileLink = memo(function MarkdownFileLink({
   onCopyFile,
   resolveCopyPaths,
   resolveDragPath,
+  onReadContents,
   children,
 }: MarkdownFileLinkProps) {
   const m = useMessages();
@@ -259,6 +263,54 @@ export const MarkdownFileLink = memo(function MarkdownFileLink({
     });
   };
 
+  const handleCopyContents = () => {
+    if (!onReadContents) return;
+    const failureTitle = gt`Failed to copy file contents`;
+    if (typeof window === "undefined" || !navigator.clipboard?.writeText) {
+      toastManager.add(
+        stackedThreadToast({
+          type: "error",
+          title: failureTitle,
+          description: gt`Clipboard API unavailable.`,
+        }),
+      );
+      return;
+    }
+    const file = onReadContents();
+    const text = file.then((result) => result.contents);
+    // Start the write before the read finishes so Safari retains the user gesture.
+    const write =
+      typeof navigator.clipboard.write === "function" && typeof ClipboardItem !== "undefined"
+        ? navigator.clipboard.write([
+            new ClipboardItem({
+              "text/plain": text.then((value) => new Blob([value], { type: "text/plain" })),
+            }),
+          ])
+        : text.then((value) => navigator.clipboard.writeText(value));
+    void Promise.all([file, write]).then(
+      ([result]) => {
+        if (!result.truncated) return;
+        toastManager.add(
+          stackedThreadToast({
+            type: "warning",
+            title: gt`Copied part of the file`,
+            description: gt`Only the beginning of ${{ path: result.relativePath }} fits on the clipboard.`,
+          }),
+        );
+      },
+      (error) => {
+        reportMarkdownActionFailure({ operation: "copy-file-contents", target: targetPath }, error);
+        toastManager.add(
+          stackedThreadToast({
+            type: "error",
+            title: failureTitle,
+            description: error instanceof Error ? error.message : gt`An error occurred.`,
+          }),
+        );
+      },
+    );
+  };
+
   const showFileContextMenu = async (
     position: { x: number; y: number },
     source: ContextMenuSource,
@@ -287,6 +339,9 @@ export const MarkdownFileLink = memo(function MarkdownFileLink({
             ? ([{ id: "copy-file", label: gt`Copy file` }] as const)
             : []),
           ...copyItems.map(({ id, label }) => ({ id, label })),
+          ...(onReadContents && !isDirectory
+            ? ([{ id: "copy-contents", label: gt`Copy contents` }] as const)
+            : []),
         ] as const,
         position,
         source,
@@ -328,6 +383,10 @@ export const MarkdownFileLink = memo(function MarkdownFileLink({
             ),
           clicked === "copy-relative" ? "Relative path" : "Full path",
         );
+        return;
+      }
+      if (clicked === "copy-contents") {
+        handleCopyContents();
       }
     } catch (cause) {
       reportMarkdownActionFailure(
@@ -500,6 +559,7 @@ function areMarkdownFileLinkPropsEqual(
     previous.revealLabel === next.revealLabel &&
     previous.onDownload === next.onDownload &&
     previous.onCopyFile === next.onCopyFile &&
+    previous.onReadContents === next.onReadContents &&
     previous.children === next.children
   );
 }
