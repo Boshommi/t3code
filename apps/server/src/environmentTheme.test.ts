@@ -642,6 +642,25 @@ describe("environment theme", () => {
     );
   });
 
+  it.effect("selects a web-only built-in but refuses to publish over it", () => {
+    const selected: Array<{ readonly theme?: string; readonly appearance?: string }> = [];
+    return withEnvironmentThemes(
+      {},
+      Effect.gen(function* () {
+        const themes = yield* EnvironmentTheme.EnvironmentThemeService;
+        const claimed = yield* themes
+          .apply({ themeId: "liquid-glass", theme: NIGHTFALL_THEME })
+          .pipe(Effect.flip);
+        assert.match(claimed.message, /not a valid theme id/);
+        yield* themes.apply({ themeId: "liquid-glass" });
+
+        assert.deepEqual(yield* themes.current, []);
+        assert.deepEqual(selected, [{ theme: "liquid-glass" }]);
+      }),
+      { selected },
+    );
+  });
+
   it.effect("switches back to the stock theme after selecting another", () => {
     const selected: Array<{ readonly theme?: string; readonly appearance?: string }> = [];
     return withEnvironmentThemes(

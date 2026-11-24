@@ -21,6 +21,13 @@ Android uses **Material You Layout** by default unless you have turned it off in
 It changes shapes, spacing, and controls independently
 of the selected theme.
 
+## Liquid Glass
+
+On web and desktop, the **Liquid Glass** theme floats the sidebar as a rounded glass panel and gives
+menus, dialogs, and the composer a shared glass edge, while messages and other content stay solid.
+**Glass opacity** in Appearance sets how solid the glass is. Reduce Transparency in your system
+settings makes it fully solid.
+
 ## Composer context
 
 Git-backed projects show branch and worktree controls below the composer while you create a thread.

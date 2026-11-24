@@ -1,5 +1,11 @@
 export const BUILT_IN_THEME_IDS = ["t3-chat", "grove", "ocean", "ember", "iris"] as const;
 
+/**
+ * Built-ins whose look depends on web CSS. Mobile cannot render that, so their definitions live in
+ * the web app and stay out of BUILT_IN_THEMES. The ids are shared so no other theme can take them.
+ */
+export const WEB_ONLY_THEME_IDS = ["liquid-glass"] as const;
+
 export const MOBILE_DEFAULT_THEME_ID = "t3-code";
 
 export const MOBILE_THEME_IDS = [MOBILE_DEFAULT_THEME_ID, ...BUILT_IN_THEME_IDS] as const;
@@ -10,6 +16,7 @@ export const RESERVED_THEME_IDS: ReadonlySet<string> = new Set([
   "light",
   "dark",
   ...BUILT_IN_THEME_IDS,
+  ...WEB_ONLY_THEME_IDS,
   "t3-chat-dark",
   "t3-grove",
   "t3-ocean",
