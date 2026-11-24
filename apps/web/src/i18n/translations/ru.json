@@ -13808,6 +13808,7 @@
   "b848773fd942cc02": "Install",
   "53ff656cc0c3a7ab": "Install app",
   "ecc69b5e87b72f32": "pwa progressive web app home screen dock window offline badge",
+  "5300f273f44ad5ec": "агенты cli codex claude cursor grok fx kiro opencode antigravity google войти выйти установить подписка экземпляры аутентификация api-ключ модели конфигурация исполняемый файл путь каталог конфигурации codex_home теневой домашний каталог конечная точка аргументы переменные окружения отображаемое имя акцентный цвет свой избранное скрытые автосжатие нативные сеансы импорт возобновить deepseek harness dsh",
   "8d152cc8a5489b5d": "Значение",
   "9f42ea1a264a99bd": ["Открыт ", ["unit", "select", { "hours": [["count"], " ч назад"], "minutes": [["count"], " мин назад"], "now": "только что", "other": [["count"], " д назад"] }]],
   "dd64ea6549b72a54": ["Закрыт ", ["unit", "select", { "hours": [["count"], " ч назад"], "minutes": [["count"], " мин назад"], "now": "только что", "other": [["count"], " д назад"] }]],

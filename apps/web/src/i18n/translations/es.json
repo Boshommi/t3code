@@ -13053,6 +13053,7 @@
   "b848773fd942cc02": "Install",
   "53ff656cc0c3a7ab": "Install app",
   "ecc69b5e87b72f32": "pwa progressive web app home screen dock window offline badge",
+  "5300f273f44ad5ec": "agentes cli codex claude cursor grok fx kiro opencode antigravity google iniciar sesión cerrar sesión instalar suscripción instancias autenticación clave de api modelos configuración binario ruta directorio de configuración codex_home shadow home endpoint argumentos variables de entorno nombre visible color de acento personalizado favorito oculto compactación automática sesiones nativas importar reanudar deepseek harness dsh",
   "8d152cc8a5489b5d": "Valor",
   "9f42ea1a264a99bd": ["Abierto ", ["unit", "select", { "hours": ["hace ", ["count"], " h"], "minutes": ["hace ", ["count"], " min"], "now": "ahora mismo", "other": ["hace ", ["count"], " d"] }]],
   "dd64ea6549b72a54": ["Cerrado ", ["unit", "select", { "hours": ["hace ", ["count"], " h"], "minutes": ["hace ", ["count"], " min"], "now": "ahora mismo", "other": ["hace ", ["count"], " d"] }]],

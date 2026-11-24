@@ -12080,6 +12080,7 @@
   "b848773fd942cc02": "Install",
   "53ff656cc0c3a7ab": "Install app",
   "ecc69b5e87b72f32": "pwa progressive web app home screen dock window offline badge",
+  "5300f273f44ad5ec": "智能体 cli codex claude cursor grok fx kiro opencode antigravity google 登录 退出登录 安装 订阅 实例 身份验证 api 密钥 模型 配置 可执行文件 路径 配置目录 codex_home 影子主目录 端点 参数 环境变量 显示名称 强调色 自定义 收藏 隐藏 自动压缩 原生 运行实例 导入 恢复 deepseek harness dsh",
   "8d152cc8a5489b5d": "值",
   "9f42ea1a264a99bd": [["unit", "select", { "hours": [["count"], " 小时前打开"], "minutes": [["count"], " 分钟前打开"], "now": "刚刚打开", "other": [["count"], " 天前打开"] }]],
   "dd64ea6549b72a54": [["unit", "select", { "hours": [["count"], " 小时前关闭"], "minutes": [["count"], " 分钟前关闭"], "now": "刚刚关闭", "other": [["count"], " 天前关闭"] }]],

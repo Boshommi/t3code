@@ -12293,6 +12293,7 @@
   "b848773fd942cc02": "Install",
   "53ff656cc0c3a7ab": "Install app",
   "ecc69b5e87b72f32": "pwa progressive web app home screen dock window offline badge",
+  "5300f273f44ad5ec": "에이전트 CLI Codex Claude Cursor Grok fx Kiro OpenCode Antigravity Google 로그인 로그아웃 설치 구독 인스턴스 인증 API 키 모델 구성 바이너리 경로 구성 디렉터리 codex_home 섀도 홈 엔드포인트 인수 환경 변수 표시 이름 강조 색상 사용자 지정 즐겨찾기 숨김 자동 압축 네이티브 세션 가져오기 재개 deepseek harness dsh",
   "8d152cc8a5489b5d": "값",
   "9f42ea1a264a99bd": [["unit", "select", { "hours": [["count"], "시간 전에 열림"], "minutes": [["count"], "분 전에 열림"], "now": "방금 열림", "other": [["count"], "일 전에 열림"] }]],
   "dd64ea6549b72a54": [["unit", "select", { "hours": [["count"], "시간 전에 닫힘"], "minutes": [["count"], "분 전에 닫힘"], "now": "방금 닫힘", "other": [["count"], "일 전에 닫힘"] }]],

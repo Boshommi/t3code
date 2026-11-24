@@ -12793,6 +12793,7 @@
   "b848773fd942cc02": "Install",
   "53ff656cc0c3a7ab": "Install app",
   "ecc69b5e87b72f32": "pwa progressive web app home screen dock window offline badge",
+  "5300f273f44ad5ec": "agenter cli codex claude cursor grok fx kiro opencode antigravity google logga in logga ut installera prenumeration instanser autentisering api-nyckel modeller konfiguration binär sökväg konfigurationskatalog codex_home skugghem slutpunkt argument miljövariabler visningsnamn accentfärg anpassad favorit dold automatisk komprimering inbyggda sessioner importera återuppta deepseek harness dsh",
   "8d152cc8a5489b5d": "Värde",
   "9f42ea1a264a99bd": ["Öppnades ", ["unit", "select", { "hours": ["för ", ["count"], " h sedan"], "minutes": ["för ", ["count"], " min sedan"], "now": "nyss", "other": ["för ", ["count"], " d sedan"] }]],
   "dd64ea6549b72a54": ["Stängdes ", ["unit", "select", { "hours": ["för ", ["count"], " h sedan"], "minutes": ["för ", ["count"], " min sedan"], "now": "nyss", "other": ["för ", ["count"], " d sedan"] }]],
