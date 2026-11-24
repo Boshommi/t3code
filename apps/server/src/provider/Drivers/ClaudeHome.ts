@@ -13,10 +13,17 @@ import * as HostProcess from "@t3tools/shared/HostProcess";
 
 import { parseGitfileTarget } from "../../project/worktreeContainer.ts";
 import { readClaudeSettingsEnv } from "./ClaudeSkills.ts";
+import { materializeShadowHome, type ShadowHomePolicy } from "./ShadowHome.ts";
 
 const quotePath = Schema.encodeSync(Schema.fromJsonString(Schema.String));
 
-export const resolveClaudeHomePath = Effect.fn("resolveClaudeHomePath")(function* (
+export type ClaudeHomeConfig = Pick<ClaudeSettings, "homePath"> &
+  Partial<Pick<ClaudeSettings, "shadowHomePath">>;
+
+const accountDirectory = (config: ClaudeHomeConfig): string => config.shadowHomePath?.trim() ?? "";
+
+/** Shared Claude directory that holds transcripts, settings, skills, and plugins. */
+export const resolveClaudeSharedHomePath = Effect.fn("resolveClaudeSharedHomePath")(function* (
   config: Pick<ClaudeSettings, "homePath">,
   environment?: NodeJS.ProcessEnv,
 ): Effect.fn.Return<string, never, Path.Path> {
@@ -34,19 +41,79 @@ export const resolveClaudeHomePath = Effect.fn("resolveClaudeHomePath")(function
   return path.resolve(path.join(home, ".claude"));
 });
 
+/** Effective CLAUDE_CONFIG_DIR for this instance: its account directory when set, otherwise the shared home. */
+export const resolveClaudeHomePath = Effect.fn("resolveClaudeHomePath")(function* (
+  config: ClaudeHomeConfig,
+  environment?: NodeJS.ProcessEnv,
+): Effect.fn.Return<string, never, Path.Path> {
+  const account = accountDirectory(config);
+  if (account.length === 0) return yield* resolveClaudeSharedHomePath(config, environment);
+  const path = yield* Path.Path;
+  return path.resolve(expandHomePath(account, yield* HostProcess.HomeDirectory));
+});
+
+/** True when this instance runs Claude with a config directory chosen in its settings. */
+export const hasConfiguredClaudeHome = (config: ClaudeHomeConfig): boolean =>
+  config.homePath.trim().length > 0 || accountDirectory(config).length > 0;
+
 export const makeClaudeEnvironment = Effect.fn("makeClaudeEnvironment")(function* (
-  config: Pick<ClaudeSettings, "homePath">,
+  config: ClaudeHomeConfig,
   baseEnv?: NodeJS.ProcessEnv,
 ): Effect.fn.Return<NodeJS.ProcessEnv, never, Path.Path> {
   const resolvedBaseEnv = baseEnv ?? process.env;
-  const homePath = config.homePath.trim();
-  if (homePath.length === 0) return resolvedBaseEnv;
-  const resolvedHomePath = yield* resolveClaudeHomePath(config);
+  if (!hasConfiguredClaudeHome(config)) return resolvedBaseEnv;
+  const resolvedHomePath = yield* resolveClaudeHomePath(config, resolvedBaseEnv);
   return {
     ...resolvedBaseEnv,
     // Changing HOME hides macOS Keychain credentials; use CLAUDE_CONFIG_DIR to keep login access.
     CLAUDE_CONFIG_DIR: resolvedHomePath,
   };
+});
+
+/**
+ * Claude keeps the login, account record and org-pushed settings in its config
+ * directory; everything else, including conversation transcripts, is shared so
+ * another account can resume the same thread. On macOS the login lives in a
+ * Keychain entry keyed by the config directory, which also stays per account.
+ */
+const CLAUDE_SHADOW_HOME_POLICY: ShadowHomePolicy = {
+  label: "Claude",
+  knownSharedDirectories: [
+    "projects",
+    "todos",
+    "tasks",
+    "file-history",
+    "session-env",
+    "shell-snapshots",
+    "plans",
+    "agents",
+    "commands",
+    "skills",
+    "plugins",
+  ],
+  privateEntries: new Set([
+    ".credentials.json",
+    ".claude.json",
+    ".claude.json.backup",
+    "remote-settings.json",
+    "statsig",
+  ]),
+  credentialEntry: ".credentials.json",
+  localEntries: new Set([".DS_Store", "backups", "debug", "ide", "logs"]),
+  // Resuming depends on shared transcripts; other runtime folders Claude made
+  // before they were shared are harmless to keep.
+  onLocalCopy: ({ entryName }) => Effect.succeed(entryName === "projects" ? "error" : "keep"),
+};
+
+export const materializeClaudeShadowHome = Effect.fn("materializeClaudeShadowHome")(function* (
+  config: ClaudeHomeConfig,
+  environment?: NodeJS.ProcessEnv,
+) {
+  if (accountDirectory(config).length === 0) return;
+  yield* materializeShadowHome(CLAUDE_SHADOW_HOME_POLICY, {
+    sharedHomePath: yield* resolveClaudeSharedHomePath(config, environment),
+    effectiveHomePath: yield* resolveClaudeHomePath(config, environment),
+  });
 });
 
 // A Claude Code session that launched T3 exports these. A claude spawned with them acts as part of
@@ -71,7 +138,7 @@ const CLAUDE_HOST_SESSION_VARIABLES = [
  * Claude Code reads its entrypoint from the process env, not its settings `env`, so T3 Code applies that override itself.
  */
 export const mergeClaudeProcessEnvironment = Effect.fn("mergeClaudeProcessEnvironment")(function* (
-  config: Pick<ClaudeSettings, "homePath" | "enabled">,
+  config: ClaudeHomeConfig & Pick<ClaudeSettings, "enabled">,
   instanceEnvironment: ProviderInstanceEnvironment | undefined,
   hostEnvironment: NodeJS.ProcessEnv,
 ) {
@@ -157,8 +224,8 @@ export const makeClaudeContinuationGroupKey = Effect.fn("makeClaudeContinuationG
     environment?: NodeJS.ProcessEnv,
   ): Effect.fn.Return<string, never, Path.Path | FileSystem.FileSystem> {
     const fileSystem = yield* FileSystem.FileSystem;
-    const resolvedHomePath = yield* resolveClaudeHomePath(config, environment);
-    // Two instances that reach one Claude home through a symlink share sessions, so they can resume.
+    // Accounts sharing a home (through shadowHomePath or a symlink) share transcripts, so they can resume.
+    const resolvedHomePath = yield* resolveClaudeSharedHomePath(config, environment);
     // Only the key uses the real path: the spawn keeps the literal path, which names the Keychain login.
     const canonicalHomePath = yield* fileSystem
       .realPath(resolvedHomePath)
@@ -169,7 +236,7 @@ export const makeClaudeContinuationGroupKey = Effect.fn("makeClaudeContinuationG
 
 export const makeClaudeCapabilitiesCacheKey = Effect.fn("makeClaudeCapabilitiesCacheKey")(
   function* (
-    config: Pick<ClaudeSettings, "binaryPath" | "homePath">,
+    config: Pick<ClaudeSettings, "binaryPath"> & ClaudeHomeConfig,
     cwd?: string,
     environment?: NodeJS.ProcessEnv,
   ): Effect.fn.Return<string, never, Path.Path> {

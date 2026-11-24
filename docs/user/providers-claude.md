@@ -13,7 +13,9 @@ Click **Set up** next to Claude Code on the Welcome page, or open Claude Code in
 
 ## Multiple accounts and presets
 
-Isolate separate Claude accounts or router presets with distinct `CLAUDE_CONFIG_DIR` directories:
+When you add another Claude instance in **Settings → Providers**, leave both directory fields empty to give it its own **Account directory** (`~/.claude-t3/<instance>`). It keeps its login and `.claude.json` separate while sharing conversations, settings, skills, and agents with the default Claude directory, so existing threads can switch to it without a handoff. To use that account from the Claude CLI directly, run `CLAUDE_CONFIG_DIR=~/.claude-t3/<instance> claude`.
+
+To keep a setup fully isolated (including its conversations) or configure router presets, set distinct `CLAUDE_CONFIG_DIR` directories and leave **Account directory** empty:
 
 ```bash
 mkdir -p ~/.claude_personal

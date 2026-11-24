@@ -236,6 +236,7 @@ import {
   claudeSignedOutMessage,
   makeClaudeEnvironment,
   mergeClaudeProcessEnvironment,
+  hasConfiguredClaudeHome,
   resolveClaudeHomePath,
 } from "../../provider/Drivers/ClaudeHome.ts";
 import {
@@ -6553,7 +6554,7 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
   const hostPlatform = yield* HostProcess.Platform;
   const hostHome = yield* HostProcess.HomeDirectory;
   const customHome =
-    adapterOptions.settings.homePath.trim().length > 0 ||
+    hasConfiguredClaudeHome(adapterOptions.settings) ||
     adapterOptions.environment.CLAUDE_CONFIG_DIR !== hostEnvironment.CLAUDE_CONFIG_DIR;
   const announcedBypassDowngrades = new Set<ThreadId>();
   // Native session ids, so a resumed session does not repeat its notice.
