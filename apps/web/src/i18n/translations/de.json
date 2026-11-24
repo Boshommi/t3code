@@ -13266,6 +13266,7 @@
   "1ac67990326d3510": ["Neu laden, um ", ["environment"], " wieder zu verbinden."],
   "8077d6efcae6cf94": "Issues werden geladen",
   "cd87cdd348f8dc82": "Issues konnten nicht geladen werden",
+  "32ad17b5b03867a9": "Ordner, in dem neue Worktrees erstellt werden, auf einem beliebigen Laufwerk, etwa D:\\worktrees oder ~/worktrees. Bestehende Worktrees bleiben, wo sie sind. Leer lassen, um sie in jedem Projekt unter .t3/worktrees zu erstellen.",
   "8d152cc8a5489b5d": "Wert",
   "9f42ea1a264a99bd": ["Geöffnet ", ["unit", "select", { "hours": ["vor ", ["count"], " Std."], "minutes": ["vor ", ["count"], " Min."], "now": "gerade eben", "other": ["vor ", ["count"], " T."] }]],
   "dd64ea6549b72a54": ["Geschlossen ", ["unit", "select", { "hours": ["vor ", ["count"], " Std."], "minutes": ["vor ", ["count"], " Min."], "now": "gerade eben", "other": ["vor ", ["count"], " T."] }]],

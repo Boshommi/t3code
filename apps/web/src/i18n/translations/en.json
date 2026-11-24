@@ -12478,6 +12478,7 @@
   "1ac67990326d3510": ["Reload to reconnect ", ["environment"], "."],
   "8077d6efcae6cf94": "Loading issues",
   "cd87cdd348f8dc82": "Could not load issues",
+  "32ad17b5b03867a9": "Folder where new worktrees are created, on any drive, such as D:\\worktrees or ~/worktrees. Existing worktrees stay where they are. Leave empty to create them inside each project, in .t3/worktrees.",
   "8d152cc8a5489b5d": "Value",
   "9f42ea1a264a99bd": ["Opened ", ["unit", "select", { "hours": [["count"], "h ago"], "minutes": [["count"], "m ago"], "now": "just now", "other": [["count"], "d ago"] }]],
   "dd64ea6549b72a54": ["Closed ", ["unit", "select", { "hours": [["count"], "h ago"], "minutes": [["count"], "m ago"], "now": "just now", "other": [["count"], "d ago"] }]],

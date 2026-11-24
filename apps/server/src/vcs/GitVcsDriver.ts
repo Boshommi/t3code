@@ -217,6 +217,8 @@ export interface CreateWorktreeOptions {
    * of swapping it in later under index.lock.
    */
   readonly refreshIndexBeforeReturning?: boolean;
+  /** Leave local `.env` files out of the new worktree. */
+  readonly skipEnvFiles?: boolean;
 }
 
 export interface GitCommitProgress {

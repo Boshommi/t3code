@@ -12039,6 +12039,7 @@
   "1ac67990326d3510": ["重新加载以重新连接 ", ["environment"], "。"],
   "8077d6efcae6cf94": "正在加载 issues",
   "cd87cdd348f8dc82": "无法加载 issues",
+  "32ad17b5b03867a9": "新工作树的创建位置，可选择任意磁盘，例如 D:\\worktrees 或 ~/worktrees。现有工作树的位置不变。留空时在每个项目内的 .t3/worktrees 中创建。",
   "8d152cc8a5489b5d": "值",
   "9f42ea1a264a99bd": [["unit", "select", { "hours": [["count"], " 小时前打开"], "minutes": [["count"], " 分钟前打开"], "now": "刚刚打开", "other": [["count"], " 天前打开"] }]],
   "dd64ea6549b72a54": [["unit", "select", { "hours": [["count"], " 小时前关闭"], "minutes": [["count"], " 分钟前关闭"], "now": "刚刚关闭", "other": [["count"], " 天前关闭"] }]],

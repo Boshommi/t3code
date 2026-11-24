@@ -110,16 +110,23 @@ export const makeFindRemovedWorktree = Effect.fn("makeFindRemovedWorktree")(func
   const fileSystem = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   const taskFolders = yield* TaskFolders.TaskFolders;
+  const projects = yield* ProjectService.ProjectService;
   const isManagedWorktreePath = yield* makeIsManagedWorktreePath;
   const isRemoved = (worktreePath: string) => isRemovedWorktree(fileSystem, path, worktreePath);
   return Effect.fn("findRemovedWorktree")(function* (
-    thread: Pick<WorktreeThread, "worktreePath" | "branch">,
+    thread: Pick<WorktreeThread, "projectId" | "worktreePath" | "branch">,
   ) {
     const { worktreePath } = thread;
     if (worktreePath === null || thread.branch === null) return Option.none<string>();
     const taskFolder = yield* taskFolders.find(worktreePath).pipe(Effect.orElseSucceed(() => null));
     if (taskFolder === null) {
-      return (yield* isRemoved(worktreePath)) && (yield* isManagedWorktreePath(worktreePath))
+      if (!(yield* isRemoved(worktreePath))) return Option.none<string>();
+      const project = yield* projects.getById(thread.projectId).pipe(
+        Effect.map(Option.getOrUndefined),
+        Effect.orElseSucceed(() => undefined),
+      );
+      return project !== undefined &&
+        (yield* isManagedWorktreePath(worktreePath, project.workspaceRoot))
         ? Option.some(worktreePath)
         : Option.none<string>();
     }
@@ -425,12 +432,17 @@ export const makeRestoreMissingWorktree = Effect.fn("makeRestoreMissingWorktree"
       );
     }
     const pending = interrupted?.submodules === true;
-    if ((exists && !leftover && !pending) || !(yield* isManagedWorktreePath(worktreePath))) return;
+    if (exists && !leftover && !pending) return;
     const project = yield* projects.getById(thread.projectId).pipe(
       Effect.map(Option.getOrUndefined),
       Effect.orElseSucceed(() => undefined),
     );
-    if (project === undefined) return;
+    if (
+      project === undefined ||
+      !(yield* isManagedWorktreePath(worktreePath, project.workspaceRoot))
+    ) {
+      return;
+    }
     if (pending) {
       yield* finishInterrupted({ cwd: project.workspaceRoot, worktreePath }).pipe(
         Effect.mapError((cause) => new WorktreeRecreateError({ worktreePath, branch, cause })),

@@ -85,7 +85,11 @@ import {
   removeLinkedWorktree,
   WORKTREE_REMOVE_TIMEOUT_MS,
 } from "./worktreeRemoval.ts";
-import { resolveWorktreesDirectory } from "../worktreesDirectory.ts";
+import {
+  projectWorktreesDirectory,
+  resolveWorktreesDirectory,
+  withProjectWorktreesExcluded,
+} from "../worktreesDirectory.ts";
 import {
   parseRemoteNames,
   parseRemoteNamesInGitOrder,
@@ -11167,6 +11171,47 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
     }
   });
 
+  // `<main checkout>/.t3/worktrees`, kept out of every checkout's status through `info/exclude`.
+  const prepareProjectWorktreesDirectory = Effect.fn("prepareProjectWorktreesDirectory")(function* (
+    commonDir: string,
+  ) {
+    const excludePath = path.join(commonDir, "info", "exclude");
+    yield* Effect.gen(function* () {
+      const existing = yield* fileSystem
+        .readFileString(excludePath)
+        .pipe(Effect.catchReason("PlatformError", "NotFound", () => Effect.succeed("")));
+      const next = withProjectWorktreesExcluded(existing);
+      if (next === existing) return;
+      yield* fileSystem.makeDirectory(path.dirname(excludePath), { recursive: true });
+      yield* fileSystem.writeFileString(excludePath, next);
+    }).pipe(
+      Effect.catch((cause) =>
+        Effect.logWarning("could not exclude in-project worktrees from the main checkout", {
+          excludePath,
+          cause,
+        }),
+      ),
+    );
+    return projectWorktreesDirectory(path.dirname(commonDir), path);
+  });
+
+  // The folder that holds a repository's worktrees, or null for a setting this host cannot use.
+  const resolveWorktreesParent = Effect.fn("resolveWorktreesParent")(function* (
+    cwd: string,
+    setting: string,
+    commonDir: string | null,
+  ) {
+    // A linked worktree shares the main checkout's common dir, so its worktrees land there too.
+    // A git dir elsewhere (bare, separate, or a submodule's) has no main checkout to hold them.
+    if (setting === "" && commonDir !== null && path.basename(commonDir) === ".git") {
+      return yield* prepareProjectWorktreesDirectory(commonDir);
+    }
+    const home = yield* HostProcess.HomeDirectory;
+    const directory = resolveWorktreesDirectory(setting, worktreesDir, path, home);
+    // Resolve sub/.. before taking the basename.
+    return directory === null ? null : path.join(directory, path.basename(path.resolve(cwd)));
+  });
+
   const createWorktree = Effect.fn("createWorktree")(function* (
     input: VcsCreateWorktreeInput,
     options: GitVcsDriver.CreateWorktreeOptions | undefined,
@@ -11200,14 +11245,9 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
     const targetBranch = input.newRefName ?? input.refName;
     const resolveWorktreePath = Effect.gen(function* () {
       if (input.path != null) return input.path;
-      // Resolve sub/.. before taking the basename.
-      const repoName = path.basename(path.resolve(input.cwd));
-      const parentDir = resolveWorktreesDirectory(
-        options?.worktreesDirectory ?? "",
-        worktreesDir,
-        path,
-        yield* HostProcess.HomeDirectory,
-      );
+      const setting = options?.worktreesDirectory ?? "";
+      const commonDir = yield* resolveCommonDir;
+      const parentDir = yield* resolveWorktreesParent(input.cwd, setting, commonDir);
       if (parentDir === null) {
         return yield* new GitCommandError({
           operation: "GitVcsDriver.createWorktree",
@@ -11216,7 +11256,7 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
           detail: `The worktree location "${options?.worktreesDirectory}" must be an absolute folder on this machine, not a drive root. Change it in Settings → Worktrees.`,
         });
       }
-      const identity = `${yield* resolveCommonDir}\0${targetBranch}`;
+      const identity = `${commonDir}\0${targetBranch}`;
       const hash = yield* digest.digest(Digest.sha256, new TextEncoder().encode(identity));
       // UTF-8 bytes bound UTF-16 length too, leaving room for files on Windows.
       let prefix = "";
@@ -11224,8 +11264,7 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
         if (Buffer.byteLength(prefix + character) > 23) break;
         prefix += character;
       }
-      const basePath = path.join(parentDir, repoName, `${prefix}-${Hex.encode(hash).slice(0, 16)}`);
-      return basePath;
+      return path.join(parentDir, `${prefix}-${Hex.encode(hash).slice(0, 16)}`);
     });
     const newRefName = input.newRefName;
     // Read sparse patterns before the branch exists so a missing pattern file leaves nothing behind.
@@ -11491,14 +11530,16 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
 
     yield* updateWorktreeSubmodules(worktreePath, options);
 
-    yield* copyEnvFilesIntoWorktree(input.cwd, worktreePath).pipe(
-      Effect.catch((cause) =>
-        Effect.logWarning("could not copy env files into the new worktree", {
-          worktreePath,
-          cause,
-        }),
-      ),
-    );
+    if (options?.skipEnvFiles !== true) {
+      yield* copyEnvFilesIntoWorktree(input.cwd, worktreePath).pipe(
+        Effect.catch((cause) =>
+          Effect.logWarning("could not copy env files into the new worktree", {
+            worktreePath,
+            cause,
+          }),
+        ),
+      );
+    }
 
     // Git re-reads only the files a cloned checkout had to write, so its refresh can come later.
     // A full checkout refreshes before the worktree is returned: a refresh holds index.lock, so
@@ -11630,19 +11671,21 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
       const { commitSha } =
         (input.startFromOrigin ? yield* fetchWorktreeBaseCommit(input) : null) ??
         (yield* resolveCommit({ cwd, revision: input.refName }));
-      const home = yield* HostProcess.HomeDirectory;
+      const commonDir = readGitCommonDir(cwd);
       const custom = options?.worktreesDirectory ?? "";
-      const parent = resolveWorktreesDirectory(custom, worktreesDir, path, home) ?? worktreesDir;
       // Beside the final one, so moving it never leaves the drive or needs a new folder.
-      const directory = path.join(parent, path.basename(cwd));
+      const directory =
+        (yield* resolveWorktreesParent(cwd, custom, yield* commonDir)) ??
+        path.join(worktreesDir, path.basename(path.resolve(cwd)));
       const folder = path.join(directory, `${EARLY_WORKTREE_PREFIX}${yield* random.uuidV4()}`);
       const unused = `${folder}-unused`;
       const early = makeEarlyWorktree(folder, commitSha);
       earlyWorktrees.set(cwd, early);
       const detached = { cwd, refName: commitSha, path: folder };
       // Git cannot move a worktree whose submodules are checked out; the thread's own launch does it.
-      const ahead = { ...options, submodules: "none" } as const;
-      yield* createWorktree(detached, ahead, readGitCommonDir(cwd)).pipe(
+      // The launch copies env files too: here they could go stale, or keep an abandoned folder.
+      const ahead = { ...options, submodules: "none", skipEnvFiles: true } as const;
+      yield* createWorktree(detached, ahead, commonDir).pipe(
         Effect.provideService(GitVcsDriver.RepositoryHooks, { _tag: "none" }),
         Effect.andThen(
           Effect.gen(function* () {

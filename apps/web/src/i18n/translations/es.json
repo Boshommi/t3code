@@ -13012,6 +13012,7 @@
   "1ac67990326d3510": ["Recarga para volver a conectar ", ["environment"], "."],
   "8077d6efcae6cf94": "Cargando issues",
   "cd87cdd348f8dc82": "No se pudieron cargar las issues",
+  "32ad17b5b03867a9": "Carpeta donde se crean los nuevos worktrees, en cualquier unidad, como D:\\worktrees o ~/worktrees. Los worktrees existentes se quedan donde están. Déjalo vacío para crearlos dentro de cada proyecto, en .t3/worktrees.",
   "8d152cc8a5489b5d": "Valor",
   "9f42ea1a264a99bd": ["Abierto ", ["unit", "select", { "hours": ["hace ", ["count"], " h"], "minutes": ["hace ", ["count"], " min"], "now": "ahora mismo", "other": ["hace ", ["count"], " d"] }]],
   "dd64ea6549b72a54": ["Cerrado ", ["unit", "select", { "hours": ["hace ", ["count"], " h"], "minutes": ["hace ", ["count"], " min"], "now": "ahora mismo", "other": ["hace ", ["count"], " d"] }]],
