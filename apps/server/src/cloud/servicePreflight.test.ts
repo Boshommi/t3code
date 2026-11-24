@@ -98,6 +98,24 @@ it.layer(NodeServices.layer)("service preflight database", (it) => {
           .status,
       ).toBe("ready");
 
+      // Startup also drops a fork build's 68 and 69, so that history must not block either.
+      const fork = path.join(path.dirname(databasePath), "fork.sqlite");
+      const forkDb = new NodeSqlite.DatabaseSync(fork);
+      forkDb.exec(
+        "CREATE TABLE effect_sql_migrations (migration_id INTEGER PRIMARY KEY, name TEXT)",
+      );
+      const insertFork = forkDb.prepare("INSERT INTO effect_sql_migrations VALUES (?, ?)");
+      for (const [id, name] of migrationManifest.filter(([id]) => id <= 67)) {
+        insertFork.run(id, name);
+      }
+      insertFork.run(68, "ProjectionThreadSideMessages");
+      insertFork.run(69, "PromptStash");
+      forkDb.close();
+      expect(
+        runServicePreflight({ databasePath: fork, launcherProtocol: SERVICE_LAUNCHER_PROTOCOL })
+          .status,
+      ).toBe("ready");
+
       const newerId = Math.max(...migrationManifest.map(([id]) => id)) + 1;
       insert.run(newerId, "FromNightly");
       db.close();
