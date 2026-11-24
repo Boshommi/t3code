@@ -220,6 +220,7 @@ function setup() {
   const router = {
     state: { matches: [route] },
     navigate: state.navigate,
+    buildLocation: () => ({ href: "/" }),
     subscribe: (_event: string, listener: () => void) => {
       routeListeners.add(listener);
       return () => routeListeners.delete(listener);

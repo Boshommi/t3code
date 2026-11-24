@@ -102,3 +102,45 @@ describe("playNotificationSound", () => {
     expect(audio.started).toBe(1);
   });
 });
+
+describe("showSystemNotification", () => {
+  it("shows through the controlling service worker, which installed Android apps require", async () => {
+    const shown = { tag: "thread-tag", close: vi.fn() } as unknown as Notification;
+    const registration = {
+      showNotification: vi.fn(async () => undefined),
+      getNotifications: vi.fn(async () => [shown]),
+    };
+    vi.stubGlobal("navigator", {
+      serviceWorker: { controller: {}, ready: Promise.resolve(registration) },
+    });
+    try {
+      const { showSystemNotification } = await import("./threadNotifications");
+      const onShown = vi.fn();
+      const delivered = new Promise<void>((resolve) => {
+        onShown.mockImplementation(() => resolve());
+      });
+      showSystemNotification(
+        {
+          title: "Thread completed",
+          body: "Fix",
+          tag: "thread-tag",
+          url: "/env/thread",
+          onClick() {},
+        },
+        onShown,
+      );
+      await delivered;
+
+      expect(registration.showNotification).toHaveBeenCalledWith("Thread completed", {
+        body: "Fix",
+        tag: "thread-tag",
+        silent: true,
+        requireInteraction: false,
+        data: { url: "/env/thread" },
+      });
+      expect(onShown).toHaveBeenCalledWith(shown);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+});

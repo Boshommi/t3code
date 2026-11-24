@@ -167,6 +167,19 @@ sidebar. Each one opens as a project on this computer, the same as `t3 app`.
 Files dropped on a thread still attach to that thread. Browsers do not share
 folder paths, so in the web app use **Add project** instead.
 
+## Web app
+
+The web app, whether served by `t3` or at app.t3.codes, can be installed as an app.
+Use **Settings → About → Install app**, your browser's install option, or Share,
+then Add to Home Screen on iPhone and iPad. The installed app opens in its own
+window, shows the number of unread notifications on its icon, and still opens while
+your server is unreachable, reconnecting once it is back.
+
+Browsers only offer this over HTTPS or on `localhost`. A server opened by a plain
+`http://` LAN or Tailscale IP address works in a browser tab but cannot be installed;
+use [Tailscale HTTPS](./remote-access.md#tailscale-https) or app.t3.codes instead.
+Notifications from the web app arrive only while it is open, even in the background.
+
 ## Mobile app
 
 Install T3 Code from the

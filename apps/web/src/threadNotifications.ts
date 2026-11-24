@@ -4,6 +4,7 @@ import { msg } from "gt-react";
 
 import completionUrl from "./assets/notification-completion.mp3";
 import inputUrl from "./assets/notification-input.mp3";
+import { controllingServiceWorker, setNotificationClickHandler } from "./pwa";
 
 type NotificationMode = ClientSettings["notificationMode"];
 export const NOTIFICATION_MODE_LABELS = {
@@ -36,6 +37,59 @@ export function threadNotificationTag(environmentId: EnvironmentId, threadId: Th
   return hash.toString(16).padStart(16, "0");
 }
 
+export interface SystemNotification {
+  readonly title: string;
+  readonly body: string;
+  readonly tag: string;
+  readonly requireInteraction?: boolean;
+  /** Opened when the notification is clicked after the page that showed it has gone. */
+  readonly url: string;
+  readonly onClick: () => void;
+}
+
+/**
+ * Shows an OS notification and hands it to `onShown` so the caller can close it later. A page the
+ * service worker controls shows it through the worker: Android rejects page-created notifications,
+ * and the worker can reopen the app after it was closed. Otherwise it shows at once, as before.
+ */
+export function showSystemNotification(
+  options: SystemNotification,
+  onShown: (notification: Notification) => void = () => {},
+): void {
+  const { title, body, tag, url, onClick } = options;
+  const requireInteraction = options.requireInteraction ?? false;
+  const worker = controllingServiceWorker();
+  if (worker) {
+    void worker
+      .then(async (registration) => {
+        setNotificationClickHandler(tag, onClick);
+        await registration.showNotification(title, {
+          body,
+          tag,
+          silent: true,
+          requireInteraction,
+          data: { url },
+        });
+        const [notification] = await registration.getNotifications({ tag });
+        if (notification) onShown(notification);
+      })
+      .catch(() => undefined);
+    return;
+  }
+  try {
+    const notification = new Notification(title, { body, tag, silent: true, requireInteraction });
+    notification.addEventListener("click", () => {
+      notification.close();
+      window.focus();
+      void window.desktopBridge?.revealWindow().catch(() => undefined);
+      onClick();
+    });
+    onShown(notification);
+  } catch {
+    // Some browsers expose Notification but reject desktop presentation.
+  }
+}
+
 let originalFavicon: HTMLLinkElement | undefined;
 let badgeFavicon: HTMLLinkElement | undefined;
 
@@ -60,6 +114,9 @@ export function setNotificationBadge(count: number) {
     }
   }
   if (!bridge) {
+    // Installed web apps show this on their dock or home screen icon; tabs ignore it.
+    if (count > 0) void navigator.setAppBadge?.(count).catch(() => undefined);
+    else void navigator.clearAppBadge?.().catch(() => undefined);
     if (image) {
       if (!badgeFavicon) {
         originalFavicon = document.querySelector<HTMLLinkElement>('link[rel="icon"]') ?? undefined;

@@ -30,6 +30,7 @@ import {
   hasNotificationSound,
   playNotificationSound,
   setNotificationBadge,
+  showSystemNotification,
   threadNotificationTag,
   unlockNotificationAudio,
 } from "../threadNotifications";
@@ -73,14 +74,19 @@ export function startThreadNotifications(
   >();
   const watched = new Map<EnvironmentId, WatchedEnvironment>();
 
-  const trackNotification = (
+  const notify = (
     environmentId: EnvironmentId,
     threadId: ThreadId,
-    notification: Notification,
+    options: Parameters<typeof showSystemNotification>[0],
   ) => {
-    pending.get(notification.tag)?.notification.close();
-    pending.set(notification.tag, { environmentId, threadId, notification });
-    setNotificationBadge(pending.size);
+    // Close the previous one first: a worker notification fetched by tag is a handle to the
+    // newest one with that tag, so closing it afterwards would close the new one.
+    pending.get(options.tag)?.notification.close();
+    pending.delete(options.tag);
+    showSystemNotification(options, (notification) => {
+      pending.set(options.tag, { environmentId, threadId, notification });
+      setNotificationBadge(pending.size);
+    });
   };
   // Toast ids by thread key, so hiding or opening a thread, or removing its environment, closes them.
   const openToasts = new Map<string, Array<ToastId>>();
@@ -209,27 +215,19 @@ export function startThreadNotifications(
       Notification.permission !== "granted"
     )
       return;
-    try {
-      const notification = new Notification(title, {
-        body: thread.title,
-        tag: threadNotificationTag(environmentId, thread.id),
-        silent: true,
-        // Windows drops clicks after a toast moves into Notification Center.
-        requireInteraction: kind === "completion" && isWindowsPlatform(navigator.platform),
-      });
-      trackNotification(environmentId, thread.id, notification);
-      notification.addEventListener("click", () => {
-        notification.close();
-        window.focus();
-        void window.desktopBridge?.revealWindow().catch(() => undefined);
-        void router.navigate({
-          to: "/$environmentId/$threadId",
-          params: { environmentId, threadId: thread.id },
-        });
-      });
-    } catch {
-      // Some browsers expose Notification but reject desktop presentation.
-    }
+    const threadRoute = {
+      to: "/$environmentId/$threadId",
+      params: { environmentId, threadId: thread.id },
+    } as const;
+    notify(environmentId, thread.id, {
+      title,
+      body: thread.title,
+      tag: threadNotificationTag(environmentId, thread.id),
+      // Windows drops clicks after a toast moves into Notification Center.
+      requireInteraction: kind === "completion" && isWindowsPlatform(navigator.platform),
+      url: router.buildLocation(threadRoute).href,
+      onClick: () => void router.navigate(threadRoute),
+    });
   };
 
   const observeThreads = (
