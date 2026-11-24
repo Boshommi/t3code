@@ -476,6 +476,19 @@ type SortableThreadRowBag = Pick<
 >;
 
 export const draftSurfaceClassName = "bg-warning/4 hover:bg-warning/8";
+
+/**
+ * The open row's fill matched hovered and multi-selected rows, so the open thread got lost in a
+ * busy list. Fill stays for hover and selection; this bar alone marks the open row.
+ */
+export function SidebarOpenRowMarker() {
+  return (
+    <span
+      aria-hidden
+      className="pointer-events-none absolute top-1/2 left-0 z-20 h-5 w-1 -translate-y-1/2 rounded-r-full bg-success"
+    />
+  );
+}
 export const draftPenClassName = "size-3 shrink-0 text-warning-foreground";
 
 // useSortable memoizes on its `disabled` object, so a fresh one per render
@@ -1016,7 +1029,7 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
       !props.isActive &&
       "[&:not(:hover):not(:focus-within)_*:not(.live-activity-focus_*)]:text-secondary-label",
     props.isActive
-      ? "bg-sidebar-row-active text-sidebar-foreground light:ring-1 light:ring-inset light:ring-sidebar-border/70"
+      ? "bg-transparent text-sidebar-foreground hover:bg-sidebar-row-hover"
       : isSelected || props.sweepAction !== null
         ? "bg-sidebar-row-selected text-sidebar-foreground light:ring-1 light:ring-inset light:ring-sidebar-border/70"
         : hasUnsentDraft
@@ -1352,6 +1365,7 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
               />
             }
           >
+            {props.isActive ? <SidebarOpenRowMarker /> : null}
             {/* `contents` keeps one-line rows a single flex row. */}
             <div className={multiline ? "flex h-6 min-w-0 items-center gap-2.5" : "contents"}>
               {inFolder ? null : (
@@ -1551,6 +1565,7 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
             />
           }
         >
+          {props.isActive ? <SidebarOpenRowMarker /> : null}
           <div
             className={cn(
               "relative z-10 h-[4.875rem] px-(--sidebar-row-content-inset) py-(--sidebar-content-inset)",
