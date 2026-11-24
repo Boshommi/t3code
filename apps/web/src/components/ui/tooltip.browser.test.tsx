@@ -136,3 +136,40 @@ it("opens a shared tooltip in place the first time", async () => {
     .filter((property) => ["top", "left", "right", "bottom", "transform"].includes(property));
   expect(moving).toEqual([]);
 });
+
+function tap(element: Element) {
+  element.dispatchEvent(
+    new PointerEvent("pointerdown", { bubbles: true, cancelable: true, pointerType: "touch" }),
+  );
+  element.dispatchEvent(
+    new PointerEvent("pointerup", { bubbles: true, cancelable: true, pointerType: "touch" }),
+  );
+  element.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true }));
+}
+
+it("toggles a tooltip on tap when its trigger has no action of its own", async () => {
+  await using screen = await render(
+    <Tooltip>
+      <TooltipTrigger render={<span />}>Working</TooltipTrigger>
+      <TooltipPopup>Started 2 minutes ago</TooltipPopup>
+    </Tooltip>,
+  );
+  const trigger = screen.getByText("Working").element();
+  tap(trigger);
+  await expect.element(page.getByText("Started 2 minutes ago")).toBeVisible();
+  tap(trigger);
+  await expect.element(page.getByText("Started 2 minutes ago")).not.toBeInTheDocument();
+});
+
+it("keeps a tap on a button for the button's action", async () => {
+  const onClick = vi.fn();
+  await using screen = await render(
+    <Tooltip>
+      <TooltipTrigger render={<button type="button" onClick={onClick} />}>Settle</TooltipTrigger>
+      <TooltipPopup>Settle thread</TooltipPopup>
+    </Tooltip>,
+  );
+  tap(screen.getByRole("button", { name: "Settle" }).element());
+  expect(onClick).toHaveBeenCalledOnce();
+  expect(page.getByText("Settle thread").query()).toBeNull();
+});

@@ -11,9 +11,12 @@ import { startAppServices } from "./appInit";
 import { AppRoot } from "./AppRoot";
 import { whenLocaleReady } from "./i18n/runtime";
 import { chunkLoadState } from "./lib/chunkReloadGuard";
+import { installTouchContextMenu } from "./lib/touchContextMenu";
 
 const stopTrackingKeyboardLayout = trackKeyboardLayout();
 import.meta.hot?.dispose(stopTrackingKeyboardLayout);
+const uninstallTouchContextMenu = installTouchContextMenu();
+import.meta.hot?.dispose(uninstallTouchContextMenu);
 
 const router = startAppServices();
 
