@@ -8,6 +8,7 @@ import {
 } from "../../speech/readAloudHighlight";
 import { shouldPreserveAssistantLineBreaks } from "@t3tools/shared/assistantInsights";
 import { MessageId, type TurnItemId } from "@t3tools/contracts/baseSchemas";
+import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import { canForkProjectedAssistantItem } from "@t3tools/client-runtime/state/thread-workflows";
 import {
   agentDelegateWorktrees,
@@ -18,7 +19,7 @@ import { T, useGT, useMessages } from "gt-react";
 import { use, useState } from "react";
 import { type ChatMessage } from "../../types";
 import ChatMarkdown from "../ChatMarkdown";
-import { GitForkIcon, LayoutGridIcon, ReplyIcon } from "lucide-react";
+import { GitForkIcon, LayoutGridIcon, PinIcon, ReplyIcon } from "lucide-react";
 import {
   captureAssistantMessageOpening,
   type AssistantCitationSourceAnchor,
@@ -31,6 +32,7 @@ import { HtmlRenderFrame } from "./HtmlRenderFrame";
 import { McpAppFrame } from "./McpAppFrame";
 import { readResponseSubagents, useAssistantMessageText } from "../../state/entities";
 import { MessageCopyButton } from "./MessageCopyButton";
+import { useIsMessagePinned, usePinnedMessagesStore } from "../../pinnedMessagesStore";
 import { AssistantCitationSource } from "./AssistantCitationSource";
 import { resolveAssistantMessageCopyState } from "./MessagesTimeline.logic";
 import { cn } from "~/lib/utils";
@@ -283,12 +285,13 @@ function AssistantMessageMeta({
 }) {
   const ctx = use(TimelineRowCtx);
   const m = useMessages();
+  const pinned = useIsMessagePinned(ctx.threadRef, message.id);
 
   return (
     <div
       className={cn(
         "flex items-center gap-2 text-xs tabular-nums transition-opacity duration-200",
-        alwaysVisible
+        alwaysVisible || pinned
           ? "opacity-100"
           : "opacity-0 pointer-coarse:opacity-100 focus-within:opacity-100 group-hover/assistant:opacity-100 has-[[aria-describedby]]:opacity-100",
         className,
@@ -308,6 +311,7 @@ function AssistantMessageMeta({
       {!message.streaming && projectedItem ? (
         <AssistantReplyButton message={message} itemId={projectedItem.sourceItemId} />
       ) : null}
+      {!message.streaming ? <AssistantPinButton message={message} pinned={pinned} /> : null}
       {!copyStreaming && message.text?.trim() && (
         <ReadAloudButton
           id={`${ctx.routeThreadKey}:${message.id}`}
@@ -335,16 +339,10 @@ function AssistantReplyButton({ message, itemId }: { message: ChatMessage; itemI
   if (!threadRef || !onReplyToResponse || !message.text.trim()) return null;
 
   const reply = (ownerDocument: Document) => {
-    // The meta row can sit below trailing tool rows, so the message may be virtualized away.
-    const source = [
-      ...ownerDocument.querySelectorAll<HTMLElement>("[data-assistant-citation-source]"),
-    ].find(
-      (element) =>
-        element.dataset.assistantCitationSource === message.id &&
-        element.dataset.assistantCitationThread === threadRef.threadId &&
-        element.dataset.assistantCitationEnvironment === threadRef.environmentId,
+    const opening = captureAssistantMessageOpening(
+      renderedAssistantMessage(ownerDocument, threadRef, message.id),
+      message.text,
     );
-    const opening = captureAssistantMessageOpening(source ?? null, message.text);
     if (!opening) return;
     onReplyToResponse(
       responseContextRecord({
@@ -373,6 +371,64 @@ function AssistantReplyButton({ message, itemId }: { message: ChatMessage; itemI
       }
     >
       <ReplyIcon className="size-3" />
+    </SharedTooltipTrigger>
+  );
+}
+
+/** The meta row can sit below trailing tool rows, so the message may be virtualized away. */
+function renderedAssistantMessage(
+  ownerDocument: Document,
+  threadRef: ScopedThreadRef,
+  messageId: MessageId,
+) {
+  return (
+    [...ownerDocument.querySelectorAll<HTMLElement>("[data-assistant-citation-source]")].find(
+      (element) =>
+        element.dataset.assistantCitationSource === messageId &&
+        element.dataset.assistantCitationThread === threadRef.threadId &&
+        element.dataset.assistantCitationEnvironment === threadRef.environmentId,
+    ) ?? null
+  );
+}
+
+function AssistantPinButton({ message, pinned }: { message: ChatMessage; pinned: boolean }) {
+  const { threadRef } = use(TimelineRowCtx);
+  const gt = useGT();
+  if (!threadRef || !message.text.trim()) return null;
+
+  const togglePin = (ownerDocument: Document) => {
+    const store = usePinnedMessagesStore.getState();
+    if (pinned) {
+      store.unpin(threadRef, message.id);
+      return;
+    }
+    const opening = captureAssistantMessageOpening(
+      renderedAssistantMessage(ownerDocument, threadRef, message.id),
+      message.text,
+    );
+    if (!opening) return;
+    store.pin({
+      citation: { version: 1, ...threadRef, messageId: message.id, ...opening },
+      messageCreatedAt: message.createdAt,
+    });
+  };
+  const label = pinned ? gt`Unpin response` : gt`Pin response`;
+
+  return (
+    <SharedTooltipTrigger
+      render={
+        <Button
+          type="button"
+          size="xs"
+          variant="ghost-muted"
+          onClick={(event) => togglePin(event.currentTarget.ownerDocument)}
+          aria-label={label}
+          aria-pressed={pinned}
+        />
+      }
+      label={label}
+    >
+      <PinIcon className={cn("size-3", pinned && "fill-current")} />
     </SharedTooltipTrigger>
   );
 }
