@@ -214,6 +214,11 @@ Submodules still follow **Submodules** above, also under excluded paths; set it 
 them empty. The first sparse worktree turns on Git's `extensions.worktreeConfig` for the repository.
 This needs Git 2.35 or newer.
 
+Git leaves untracked and ignored files out of a new worktree, so T3 Code copies `.env` and `.env.*`
+files from the project checkout into it, including nested ones like `apps/web/.env.local`. Files
+inside ignored folders such as `node_modules` are not copied, and files the checkout already wrote
+are left alone. Setup scripts run after the copy.
+
 ## Worktree location
 
 New worktrees go in the `worktrees` folder of the T3 home directory. To put them somewhere else,

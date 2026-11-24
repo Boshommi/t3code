@@ -7064,6 +7064,43 @@ it.layer(layerTest)("GitVcsDriver core integration", (it) => {
   });
 
   describe("worktree operations", () => {
+    it.effect.each([".", "apps/web"])(
+      "copies local env files into a new worktree created from %s",
+      (projectDir) =>
+        Effect.gen(function* () {
+          const fileSystem = yield* FileSystem.FileSystem;
+          const cwd = yield* makeTmpDir();
+          const { initialBranch } = yield* initRepoWithCommit(cwd);
+          yield* writeTextFile(cwd, ".gitignore", ".env\n.env.*\n!.env.example\nnode_modules/\n");
+          yield* writeTextFile(cwd, ".env.example", "SECRET=\n");
+          yield* git(cwd, ["add", ".gitignore", ".env.example"]);
+          yield* git(cwd, ["commit", "-m", "ignore env files"]);
+          yield* writeTextFile(cwd, ".env", "SECRET=1\n");
+          yield* writeTextFile(cwd, ".env.example", "SECRET=local\n");
+          yield* writeTextFile(cwd, "apps/web/.env.local", "WEB=1\n");
+          yield* writeTextFile(cwd, ".envrc", "export IGNORE=1\n");
+          yield* writeTextFile(cwd, "node_modules/pkg/.env", "DEPENDENCY=1\n");
+
+          const worktreePath = NodePath.join(yield* makeTmpDir("git-worktrees-"), "env");
+          yield* (yield* GitVcsDriver.GitVcsDriver).createWorktree({
+            cwd: NodePath.join(cwd, projectDir),
+            path: worktreePath,
+            refName: initialBranch,
+            newRefName: "env-worktree",
+          });
+
+          const read = (file: string) =>
+            fileSystem
+              .readFileString(NodePath.join(worktreePath, file))
+              .pipe(Effect.orElseSucceed(() => null));
+          assert.equal(yield* read(".env"), "SECRET=1\n");
+          assert.equal(yield* read("apps/web/.env.local"), "WEB=1\n");
+          assert.equal(yield* read(".env.example"), "SECRET=\n");
+          assert.equal(yield* read(".envrc"), null);
+          assert.equal(yield* read("node_modules/pkg/.env"), null);
+        }),
+    );
+
     it.effect.each(["current", "legacy"] as const)(
       "preserves another creator's worktree on its new branch at the same path (%s)",
       (version) =>

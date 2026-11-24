@@ -5904,6 +5904,57 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
     }
   });
 
+  // worktree add checks out tracked files only, so local `.env` and `.env.*` files would be
+  // missing before setup scripts run. Ignored folders are listed, not entered: node_modules,
+  // build output and nested worktrees are slow to walk and hold nothing worth copying.
+  const copyEnvFilesIntoWorktree = Effect.fn("copyEnvFilesIntoWorktree")(function* (
+    cwd: string,
+    worktreePath: string,
+  ) {
+    // `top` matches from the repository root and `--full-name` prints root-relative paths, so a
+    // project in a subfolder still copies the whole checkout's env files.
+    const pathspecs = ["--", ":(top,glob)**/.env", ":(top,glob)**/.env.*"];
+    const listOthers = (operation: string, flags: ReadonlyArray<string>) =>
+      executeGit(operation, cwd, [
+        "ls-files",
+        "-z",
+        "--full-name",
+        "--others",
+        ...flags,
+        ...pathspecs,
+      ]);
+    const [cdup, untracked, ignored] = yield* Effect.all(
+      [
+        runGitStdout("GitVcsDriver.createWorktree.repositoryRoot", cwd, [
+          "rev-parse",
+          "--show-cdup",
+        ]),
+        listOthers("GitVcsDriver.createWorktree.listEnvFiles", ["--exclude-standard"]),
+        listOthers("GitVcsDriver.createWorktree.listIgnoredEnvFiles", [
+          "--ignored",
+          "--exclude-standard",
+          "--directory",
+        ]),
+      ],
+      { concurrency: "unbounded" },
+    );
+    // Resolve `..` from the real cwd, as Git does, not through a symlinked project path.
+    const root = path.resolve(yield* fileSystem.realPath(cwd), cdup.replace(/\n$/, ""));
+    const envFiles = [untracked, ignored]
+      .flatMap(splitNullSeparatedGitStdoutPaths)
+      .filter((file) => {
+        const name = file.slice(file.lastIndexOf("/") + 1);
+        return name === ".env" || name.startsWith(".env.");
+      });
+    for (const file of envFiles) {
+      const destination = path.join(worktreePath, file);
+      // A tracked file the checkout wrote wins.
+      if (yield* fileSystem.exists(destination)) continue;
+      yield* fileSystem.makeDirectory(path.dirname(destination), { recursive: true });
+      yield* fileSystem.copyFile(path.join(root, file), destination);
+    }
+  });
+
   const createWorktree: GitVcsDriver.GitVcsDriver["Service"]["createWorktree"] = Effect.fn(
     "createWorktree",
   )(function* (input, options) {
@@ -6265,6 +6316,15 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
         }),
       );
     }
+
+    yield* copyEnvFilesIntoWorktree(input.cwd, worktreePath).pipe(
+      Effect.catch((cause) =>
+        Effect.logWarning("could not copy env files into the new worktree", {
+          worktreePath,
+          cause,
+        }),
+      ),
+    );
 
     // Before the worktree is returned: a refresh holds index.lock, so running it in the
     // background would race the setup script's and the agent's own git commands.
