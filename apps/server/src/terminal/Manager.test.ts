@@ -717,6 +717,37 @@ it.layer(
     }),
   );
 
+  it.effect("closes a shell quiet since the given instant once no client watches it", () =>
+    Effect.gen(function* () {
+      const { manager, ptyAdapter } = yield* createManager(5, {
+        subprocessInspector: () =>
+          Effect.succeed({ hasRunningSubprocess: false, childCommand: null, processIds: [] }),
+      });
+      const outputSeen = yield* Deferred.make<void>();
+      const stopListening = yield* manager.subscribe((event) =>
+        event.type === "output" ? Deferred.succeed(outputSeen, undefined) : Effect.void,
+      );
+      yield* Effect.addFinalizer(() => Effect.sync(stopListening));
+      yield* manager.open(openInput());
+      const shell = ptyAdapter.processes[0]!;
+      shell.emitData("before release\n");
+      yield* Deferred.await(outputSeen);
+      const lastOutputMs = Date.parse((yield* manager.list())[0]!.updatedAt);
+
+      yield* manager.closeIdle({ threadId: "thread-1", idleSinceMs: lastOutputMs - 1 });
+      expect(shell.killed).toBe(false);
+
+      const detach = yield* manager.attachStream(openInput(), () => Effect.void);
+      yield* manager.closeIdle({ threadId: "thread-1", idleSinceMs: Number.MAX_SAFE_INTEGER });
+      expect(shell.killed).toBe(false);
+
+      detach();
+      yield* manager.closeIdle({ threadId: "thread-1", idleSinceMs: Number.MAX_SAFE_INTEGER });
+      expect(shell.killed).toBe(true);
+      expect((yield* manager.open(openInput())).history).toContain("before release");
+    }),
+  );
+
   // Which client owns the shared PTY size is left open by the issue, so this only asserts
   // that every attached renderer is told the grid the PTY actually has.
   it.effect("tells every attached stream the shared PTY size when attaches disagree", () =>
