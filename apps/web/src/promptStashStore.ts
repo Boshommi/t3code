@@ -1,42 +1,36 @@
-import { ComposerContextRecord, ForwardCompatibleArray } from "@t3tools/contracts";
+import { type EnvironmentId, PromptStashEntry } from "@t3tools/contracts";
 import * as Schema from "effect/Schema";
 import { create } from "zustand";
 
-import {
-  PersistedComposerFileAttachment,
-  PersistedComposerImageAttachment,
-} from "./composerDraftStore";
+import { type PersistedComposerImageAttachment } from "./composerDraftStore";
 import { createMemoryStorage, type StateStorage } from "./lib/storage";
+
+export type { PromptStashEntry };
 
 export const PROMPT_STASH_STORAGE_KEY = "t3code:prompt-stash:v2";
 const LEGACY_PROMPT_STASH_STORAGE_KEY = "t3code:prompt-stash:v1";
 const PROMPT_STASH_STORAGE_VERSION = 2;
+/** Which server each browser entry is migrating to. The desktop app merges it like the stash. */
+const PROMPT_STASH_MIGRATION_TARGETS_STORAGE_KEY = "t3code:prompt-stash:migration-targets:v1";
 
 export const MAX_STASH_ENTRIES = 20;
 // Share localStorage's ~5MB quota with drafts; record oversized attachments in droppedImageNames.
+// Server-stored prompts keep the same budget, which bounds what each restore carries.
 export const MAX_STASH_ENTRY_ATTACHMENT_CHARS = 2_700_000;
 
-const StashEntrySchema = Schema.Struct({
-  id: Schema.String,
-  createdAt: Schema.String,
-  prompt: Schema.String,
-  attachments: Schema.Array(PersistedComposerImageAttachment),
-  files: Schema.optionalKey(Schema.Array(PersistedComposerFileAttachment)),
-  droppedImageNames: Schema.Array(Schema.String),
-  unreadableImageNames: Schema.optionalKey(Schema.Array(Schema.String)),
-  pendingImageCount: Schema.optionalKey(Schema.Number),
-  records: Schema.optionalKey(ForwardCompatibleArray(ComposerContextRecord)),
-});
-export type PromptStashEntry = typeof StashEntrySchema.Type;
-
+// Prompts live on the server when it stores them. This browser store keeps them for servers that
+// do not, and keeps prompts saved before the server did until they migrate.
 const PersistedPromptStashState = Schema.Struct({
-  entries: Schema.Array(StashEntrySchema),
+  entries: Schema.Array(PromptStashEntry),
 });
 type PersistedPromptStashState = typeof PersistedPromptStashState.Type;
 
 const decodePersistedPromptStashState = Schema.decodeUnknownSync(PersistedPromptStashState);
+const decodeMigrationTargets = Schema.decodeUnknownSync(
+  Schema.fromJsonString(Schema.Record(Schema.String, Schema.String)),
+);
 
-// Encoders cannot survive reload; clear orphaned counts so entries remain restorable.
+// Older builds wrote entries before their images finished encoding; settle any left pending.
 function clearOrphanedPendingImages(entry: PromptStashEntry): PromptStashEntry {
   if (!entry.pendingImageCount) return entry;
   return {
@@ -84,8 +78,6 @@ function resolveBaseStorage(): { storage: StateStorage; durable: boolean } {
 
 const { storage: baseStashStorage, durable: storageIsDurable } = resolveBaseStorage();
 
-const unpersistedFinalizedEntryIds = new Set<string>();
-
 // Clear the composer only after a durable write; debounce cannot confirm durability.
 function persistEntries(entries: ReadonlyArray<PromptStashEntry>): {
   written: boolean;
@@ -96,10 +88,9 @@ function persistEntries(entries: ReadonlyArray<PromptStashEntry>): {
       PROMPT_STASH_STORAGE_KEY,
       JSON.stringify({
         version: PROMPT_STASH_STORAGE_VERSION,
-        state: { entries },
+        state: { entries } satisfies PersistedPromptStashState,
       }),
     );
-    unpersistedFinalizedEntryIds.clear();
     return { written: true, durable: storageIsDurable };
   } catch (error) {
     console.error("[PROMPT-STASH] Could not persist stash (storage quota?).", error);
@@ -124,30 +115,9 @@ function readPersistedEntries(): ReadonlyArray<PromptStashEntry> | null {
   return readStoredEntries()?.map(clearOrphanedPendingImages) ?? null;
 }
 
-/**
- * Starts each write from storage so other tabs' stashes, takes and finalized images survive.
- * Local encoding and failed finalize writes retain ownership while the stored entry exists.
- */
+// Starts each write from storage, so other tabs' stashes and deletes survive this tab's write.
 function latestEntries(memory: ReadonlyArray<PromptStashEntry>): ReadonlyArray<PromptStashEntry> {
-  const stored = readStoredEntries();
-  if (!stored) return memory;
-  const storedIds = new Set(stored.map((entry) => entry.id));
-  for (const id of unpersistedFinalizedEntryIds) {
-    if (!storedIds.has(id)) unpersistedFinalizedEntryIds.delete(id);
-  }
-  const memoryById = new Map(memory.map((entry) => [entry.id, entry]));
-  return stored.map((entry) => {
-    const local = memoryById.get(entry.id);
-    if (
-      local &&
-      (local.pendingImageCount ||
-        entry.pendingImageCount ||
-        unpersistedFinalizedEntryIds.has(entry.id))
-    ) {
-      return local;
-    }
-    return clearOrphanedPendingImages(entry);
-  });
+  return readPersistedEntries() ?? memory;
 }
 
 interface PromptStashStoreState {
@@ -161,15 +131,6 @@ interface PromptStashStoreState {
   };
   /** durable=false means removal was not persisted and reload would restore the entry. */
   takeEntry: (entryId: string) => { entry: PromptStashEntry | null; durable: boolean };
-  /** attached=false means the entry disappeared while encoding, so images could not be saved. */
-  finalizeEntryImages: (
-    entryId: string,
-    images: {
-      attachments: ReadonlyArray<PersistedComposerImageAttachment>;
-      droppedImageNames: ReadonlyArray<string>;
-      unreadableImageNames: ReadonlyArray<string>;
-    },
-  ) => { attached: boolean; durable: boolean };
 }
 
 export const usePromptStashStore = create<PromptStashStoreState>()((set, get) => ({
@@ -191,27 +152,8 @@ export const usePromptStashStore = create<PromptStashStoreState>()((set, get) =>
     if (!entry) return { entry: null, durable: true };
     const nextEntries = entries.filter((candidate) => candidate.id !== entryId);
     const { durable } = persistEntries(nextEntries);
-    unpersistedFinalizedEntryIds.delete(entryId);
     set(() => ({ entries: nextEntries }));
     return { entry, durable };
-  },
-  finalizeEntryImages: (entryId, images) => {
-    const entries = latestEntries(get().entries);
-    const index = entries.findIndex((candidate) => candidate.id === entryId);
-    const existing = index === -1 ? undefined : entries[index];
-    if (!existing) return { attached: false, durable: true };
-    const nextEntries = [...entries];
-    nextEntries[index] = {
-      ...existing,
-      attachments: images.attachments,
-      droppedImageNames: images.droppedImageNames,
-      unreadableImageNames: images.unreadableImageNames,
-      pendingImageCount: 0,
-    };
-    const { written, durable } = persistEntries(nextEntries);
-    if (!written) unpersistedFinalizedEntryIds.add(entryId);
-    set(() => ({ entries: nextEntries }));
-    return { attached: true, durable };
   },
 }));
 
@@ -227,5 +169,74 @@ export const usePromptStashStore = create<PromptStashStoreState>()((set, get) =>
 
 export function writePromptStashStorageForTest(raw: string): void {
   baseStashStorage.setItem(PROMPT_STASH_STORAGE_KEY, raw);
+  baseStashStorage.removeItem(PROMPT_STASH_MIGRATION_TARGETS_STORAGE_KEY);
   usePromptStashStore.setState({ entries: readPersistedEntries() ?? [] });
+}
+
+function readMigrationTargets(): Record<string, string> {
+  try {
+    const raw = baseStashStorage.getItem(PROMPT_STASH_MIGRATION_TARGETS_STORAGE_KEY);
+    return typeof raw === "string" && raw.length > 0 ? decodeMigrationTargets(raw) : {};
+  } catch {
+    return {};
+  }
+}
+
+function writeMigrationTargets(targets: Record<string, string>): void {
+  baseStashStorage.setItem(PROMPT_STASH_MIGRATION_TARGETS_STORAGE_KEY, JSON.stringify(targets));
+}
+
+// The server an entry already went to, else the one holding its uploads, else whichever asks.
+function migrationTarget(
+  entry: PromptStashEntry,
+  targets: Record<string, string>,
+  environmentId: EnvironmentId,
+): string {
+  return targets[entry.id] ?? entry.files?.[0]?.environmentId ?? environmentId;
+}
+
+/** Browser entries stay listed in their target environment until its server confirms them. */
+export function localPromptStashEntriesForEnvironment(
+  entries: ReadonlyArray<PromptStashEntry>,
+  environmentId: EnvironmentId,
+): ReadonlyArray<PromptStashEntry> {
+  if (entries.length === 0) return entries;
+  const targets = readMigrationTargets();
+  return entries.filter(
+    (entry) => migrationTarget(entry, targets, environmentId) === environmentId,
+  );
+}
+
+const migrationsInFlight = new Set<string>();
+
+/**
+ * Sends browser entries to `environmentId`'s server one at a time, dropping each local copy only
+ * once the server confirms it. Each entry is pinned to its server before sending, so an
+ * interrupted migration resumes there instead of copying the prompt to a second environment.
+ */
+export async function migrateLocalPromptStash(
+  environmentId: EnvironmentId,
+  save: (entry: PromptStashEntry) => Promise<boolean>,
+): Promise<void> {
+  for (const entry of usePromptStashStore.getState().entries) {
+    if (migrationsInFlight.has(entry.id)) continue;
+    // Uploads from several environments cannot all be restored from one server.
+    const fileEnvironmentId = entry.files?.[0]?.environmentId;
+    if (entry.files?.some((file) => file.environmentId !== fileEnvironmentId)) continue;
+    const targets = readMigrationTargets();
+    if (migrationTarget(entry, targets, environmentId) !== environmentId) continue;
+    migrationsInFlight.add(entry.id);
+    try {
+      writeMigrationTargets({ ...targets, [entry.id]: environmentId });
+      if (!(await save(entry))) continue;
+      if (usePromptStashStore.getState().takeEntry(entry.id).durable) {
+        const { [entry.id]: _migrated, ...remaining } = readMigrationTargets();
+        writeMigrationTargets(remaining);
+      }
+    } catch {
+      // Keep the local copy; the next list update retries.
+    } finally {
+      migrationsInFlight.delete(entry.id);
+    }
+  }
 }

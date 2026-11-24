@@ -10,7 +10,7 @@ const entry = (prompt: string) => ({
   id: "stash-1",
   createdAt: "2026-10-01T00:00:00.000Z",
   prompt,
-  attachments: [],
+  imageCount: 0,
   droppedImageNames: [],
 });
 

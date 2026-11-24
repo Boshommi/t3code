@@ -322,6 +322,10 @@ it("a machine chip stashed in one thread restores with its machine in another", 
   expect(
     useComposerDraftStore.getState().getComposerDraft(draftId)?.environmentContexts ?? [],
   ).toEqual([]);
+  // Restoring keeps the prompt stashed for reuse.
+  const [kept] = usePromptStashStore.getState().entries;
+  expect(kept).toBeDefined();
+  usePromptStashStore.getState().takeEntry(kept!.id);
 });
 
 it("a question that opens while a stashed file is checked keeps a machine stash", async () => {
@@ -705,6 +709,9 @@ it("a stashed prompt ending in a file chip restores with the chip", async () => 
   await vi.waitFor(() => expect(editor.element().textContent).toContain("Check"));
   expect(editor.element().textContent).not.toContain("[package.json](package.json)");
   await expect.element(chip).toBeVisible();
+  for (const entry of usePromptStashStore.getState().entries) {
+    usePromptStashStore.getState().takeEntry(entry.id);
+  }
 });
 
 it("a rejected send leaves the timeline when a new draft was typed meanwhile", async () => {

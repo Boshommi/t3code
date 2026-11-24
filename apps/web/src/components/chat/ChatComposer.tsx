@@ -2617,6 +2617,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     stashPulseKey,
     restoreStashEntryStable,
     deleteStashEntryStable,
+    copyStashToEnvironmentStable,
     toggleStashMenuStable,
   } = useComposerStash({
     environmentId,
@@ -3855,8 +3856,10 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                         modelPickerOpen: false,
                       },
                     })}
+                    environmentId={environmentId}
                     onRestore={restoreStashEntryStable}
                     onDelete={deleteStashEntryStable}
+                    onCopyAll={copyStashToEnvironmentStable}
                     onClose={() => setIsStashMenuOpen(false)}
                   />
                 </ComposerCommandMenuLayer>

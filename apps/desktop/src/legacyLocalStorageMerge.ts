@@ -4,6 +4,8 @@ interface MergeStorage {
 }
 
 const PROMPT_STASH_KEY = "t3code:prompt-stash:v2";
+/** Matches PROMPT_STASH_MIGRATION_TARGETS_STORAGE_KEY in apps/web/src/promptStashStore.ts. */
+const PROMPT_STASH_MIGRATION_TARGETS_KEY = "t3code:prompt-stash:migration-targets:v1";
 const COMPOSER_DRAFTS_KEY = "t3code:composer-drafts:v1";
 const NOT_IMPORTED_KEYS = new Set([
   // Identifies one running install to the server; two apps must not share it.
@@ -59,15 +61,25 @@ function mergeComposerDrafts(current: JsonObject, legacy: JsonObject): JsonObjec
   return { ...current, state };
 }
 
-const isMergedKey = (key: string) => key === PROMPT_STASH_KEY || key === COMPOSER_DRAFTS_KEY;
+// Each merged stash entry keeps the server its migration started on; this install's pins win.
+function mergePromptStashMigrationTargets(current: JsonObject, legacy: JsonObject): JsonObject {
+  return { ...legacy, ...current };
+}
+
+const isMergedKey = (key: string) =>
+  key === PROMPT_STASH_KEY ||
+  key === PROMPT_STASH_MIGRATION_TARGETS_KEY ||
+  key === COMPOSER_DRAFTS_KEY;
 
 function mergeValue(key: string, current: string, legacy: string): string | null {
   const merge =
     key === PROMPT_STASH_KEY
       ? mergePromptStash
-      : key === COMPOSER_DRAFTS_KEY
-        ? mergeComposerDrafts
-        : null;
+      : key === PROMPT_STASH_MIGRATION_TARGETS_KEY
+        ? mergePromptStashMigrationTargets
+        : key === COMPOSER_DRAFTS_KEY
+          ? mergeComposerDrafts
+          : null;
   if (merge === null) return null;
   const currentObject = parseObject(current);
   const legacyObject = parseObject(legacy);

@@ -210,7 +210,16 @@ memory. The action is available only when the provider supports rewind.
 On web and desktop, press `Cmd+S` on macOS or `Ctrl+S` on Windows and Linux to save
 the current prompt and its attachments for later. Wait for uploads to finish first.
 With an empty composer, the same shortcut restores a single stash or opens the
-stash menu when there are several.
+stash menu when there are several. Restoring copies the prompt into the composer; it
+stays stashed until you delete it, and the menu stays open so you can add more. Typing
+closes it.
+
+Stashed prompts are stored on the connected server and shared with the other web and
+desktop clients of that environment. Prompts stashed in this browser by an earlier
+version move to the server automatically, and stay in the browser until the server
+confirms each one. To use them on another environment, open the stash menu and choose it
+under **Copy all to**. Prompts with uploaded files stay where they are, and copying again
+never creates duplicates.
 
 Stashes containing uploaded files must be restored in their original environment.
 Those files are retained for 24 hours. After an upload expires, restore the prompt
