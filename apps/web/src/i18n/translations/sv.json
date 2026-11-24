@@ -23590,5 +23590,6 @@
   "1c62629150f90c20": "Alla repon som ägaren har",
   "d474542c17ada902": "Lägg till åsidosättning",
   "8077d6efcae6cf94": "Läser in ärenden",
-  "cd87cdd348f8dc82": "Kunde inte läsa in ärenden"
+  "cd87cdd348f8dc82": "Kunde inte läsa in ärenden",
+  "32ad17b5b03867a9": "Mapp där nya worktrees skapas, på valfri enhet, till exempel D:\\worktrees eller ~/worktrees. Befintliga worktrees ligger kvar där de är. Lämna tomt för att skapa dem i varje projekt, i .t3/worktrees."
 }

@@ -1097,6 +1097,41 @@ it.live(
     ),
 );
 
+it.live("removes worktrees directly inside their project's .t3/worktrees folder only", () =>
+  runCleanupTest(
+    Effect.gen(function* () {
+      const fixture = yield* cleanupFixture();
+      const inside = `${fixture.repo}/.t3/worktrees/inside`;
+      const nested = `${fixture.repo}/.t3/worktrees/group/nested`;
+      const elsewhere = `${fixture.repo}/elsewhere`;
+      const worktrees = [
+        ["inside", inside],
+        ["nested", nested],
+        ["elsewhere", elsewhere],
+      ] as const;
+      for (const [branch, worktreePath] of worktrees)
+        yield* fixture.command(fixture.repo, ["worktree", "add", "-b", branch, worktreePath]);
+      fixture.setThreads(
+        worktrees.map(([branch, worktreePath]) =>
+          shell({ id: ThreadId.make(`thread-${branch}`), branch, worktreePath }),
+        ),
+      );
+      const { entries } = yield* fixture.service.runNow;
+      expect(entries.find((entry) => entry.path === inside)).toMatchObject({
+        outcome: "removed",
+      });
+      expect(yield* fixture.fs.exists(inside)).toBe(false);
+      for (const kept of [nested, elsewhere]) {
+        expect(entries.find((entry) => entry.path === kept)).toMatchObject({
+          outcome: "kept",
+          reason: "Outside the managed worktree folder",
+        });
+        expect(yield* fixture.fs.exists(kept)).toBe(true);
+      }
+    }),
+  ),
+);
+
 const submoduleCleanupFixture = () =>
   Effect.gen(function* () {
     const fixture = yield* cleanupFixture();

@@ -23828,5 +23828,6 @@
   "1c62629150f90c20": "Alle Repositorys dieses Besitzers",
   "d474542c17ada902": "Überschreibung hinzufügen",
   "8077d6efcae6cf94": "Issues werden geladen",
-  "cd87cdd348f8dc82": "Issues konnten nicht geladen werden"
+  "cd87cdd348f8dc82": "Issues konnten nicht geladen werden",
+  "32ad17b5b03867a9": "Ordner, in dem neue Worktrees erstellt werden, auf einem beliebigen Laufwerk, etwa D:\\worktrees oder ~/worktrees. Bestehende Worktrees bleiben, wo sie sind. Leer lassen, um sie in jedem Projekt unter .t3/worktrees zu erstellen."
 }
