@@ -11,6 +11,7 @@ import {
   hasDesktopNotifications,
   hasNotificationSound,
   playNotificationSound,
+  showSystemNotification,
 } from "~/threadNotifications";
 
 import { toastManager } from "../../ui/toast";
@@ -99,9 +100,8 @@ function watchGuideRun(
       watch.title ??
       observedPullRequestTitle(registry, watch.environmentId, watch.reference) ??
       `${watch.reference.repository} #${watch.reference.number}`;
-    const open = () => {
-      useGuideRunStore.getState().showPageDetailTab(runKey, "guide");
-      void router.navigate({
+    const guideLocation = () =>
+      ({
         to: "/pull-requests",
         search: {
           ...readPullRequestListPreferences(),
@@ -111,7 +111,10 @@ function watchGuideRun(
           selectedEnvironmentId: watch.environmentId,
           ...(watch.reference.host === undefined ? {} : { selectedHost: watch.reference.host }),
         },
-      });
+      }) as const;
+    const open = () => {
+      useGuideRunStore.getState().showPageDetailTab(runKey, "guide");
+      void router.navigate(guideLocation());
     };
     const mode = getClientSettings().notificationMode;
     if (hasNotificationSound(mode)) {
@@ -149,16 +152,13 @@ function watchGuideRun(
       Notification.permission !== "granted"
     )
       return;
-    try {
-      const notification = new Notification(title, { body, tag: `guide:${runKey}`, silent: true });
-      notification.addEventListener("click", () => {
-        notification.close();
-        window.focus();
-        open();
-      });
-    } catch {
-      // Some browsers expose Notification but reject desktop presentation.
-    }
+    showSystemNotification({
+      title,
+      body,
+      tag: `guide:${runKey}`,
+      url: router.buildLocation(guideLocation()).href,
+      onClick: open,
+    });
   };
   const unsubscribe = registry.subscribe(
     atom,

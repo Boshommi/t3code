@@ -73,6 +73,19 @@ The desktop app bundles `t3` and sets it up on first launch (manage anytime unde
 
 Select a WSL distro in **Settings → Sharing & access** to run agents and projects inside WSL (install provider CLIs inside that distro). T3 Code manages its own server runtime inside WSL automatically. With **WSL only** on, the `t3` command installs inside that distro, where it uses the same server and data as the app.
 
+## Web app
+
+The web app, whether served by `t3` or at app.t3.codes, can be installed as an app.
+Use **Settings → About → Install app**, your browser's install option, or Share,
+then Add to Home Screen on iPhone and iPad. The installed app opens in its own
+window, shows the number of unread notifications on its icon, and still opens while
+your server is unreachable, reconnecting once it is back.
+
+Browsers only offer this over HTTPS or on `localhost`. A server opened by a plain
+`http://` LAN or Tailscale IP address works in a browser tab but cannot be installed;
+use [Tailscale HTTPS](./remote-access.md#tailscale-https) or app.t3.codes instead.
+Notifications from the web app arrive only while it is open, even in the background.
+
 ## Mobile app
 
 Install from the [App Store](https://apps.apple.com/us/app/t3-code-remote-claude-more/id6787819824) or [Google Play](https://play.google.com/store/apps/details?id=com.t3tools.t3code) (QR codes are also in **Settings → About → Mobile app**). The mobile app connects to a server on another machine via [remote access](./remote-access.md).
