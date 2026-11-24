@@ -85,6 +85,12 @@ describe("parseMarkdownFileLink", () => {
     ["hi!.md", "hi!.md"],
     ["odd/C%23.md", "odd/C#.md"],
     [".gitignore:3", ".gitignore"],
+    ["/tmp/caf%C3%A9%20one.png", "/tmp/café one.png"],
+    // Grok names session folders after their `%2F`-encoded cwd.
+    [
+      "/home/me/.grok/sessions/%2Fhome%2Fme%2Fproj/01a07e4e/images/1.jpg",
+      "/home/me/.grok/sessions/%2Fhome%2Fme%2Fproj/01a07e4e/images/1.jpg",
+    ],
   ])("recognizes %s as a file", (href, path) => {
     expect(parseMarkdownFileLink(href)?.path).toBe(path);
   });

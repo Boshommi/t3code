@@ -355,6 +355,15 @@ export function safeDecodeURIComponent(value: string): string {
   }
 }
 
+/**
+ * Decodes a markdown filesystem destination but keeps `%2F`: Grok names a session folder after
+ * its cwd as one encoded segment (`%2Fhome%2Fproj`), which a full decode turns into nested
+ * folders that do not exist.
+ */
+function decodeMarkdownFilesystemPath(value: string): string {
+  return value.replace(/(?:%(?!2F)[0-9A-F]{2})+/gi, safeDecodeURIComponent);
+}
+
 // Markdown whitespace is ASCII, so a path may end in U+00A0. A `$` regex would be quadratic.
 function trimAscii(value: string): string {
   let end = value.length;
@@ -403,10 +412,10 @@ export function markdownDestinationHostPath(source: string): string | null {
     const target = parseFileUrlHref(source);
     return target === null
       ? null
-      : stripSlashPrefixedWindowsDrive(safeDecodeURIComponent(target.path));
+      : stripSlashPrefixedWindowsDrive(decodeMarkdownFilesystemPath(target.path));
   }
   return stripSlashPrefixedWindowsDrive(
-    safeDecodeURIComponent(splitMarkdownLinkSearchAndHash(source).path),
+    decodeMarkdownFilesystemPath(splitMarkdownLinkSearchAndHash(source).path),
   );
 }
 
@@ -625,7 +634,7 @@ export function parseMarkdownFileLink(href: string): FilePathPosition | null {
     : null;
   const source = fileUrl ?? splitMarkdownLinkSearchAndHash(normalized);
   const path = stripSlashPrefixedWindowsDrive(
-    safeDecodeURIComponent(trimAscii(source.path)).replace(
+    decodeMarkdownFilesystemPath(trimAscii(source.path)).replace(
       STRAY_INVISIBLE_ABSOLUTE_PATH_PREFIX,
       "",
     ),
