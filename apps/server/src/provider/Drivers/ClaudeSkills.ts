@@ -61,12 +61,14 @@ function parseFrontmatterBoolean(value: unknown): boolean | undefined {
   }
 }
 
-type ParseYamlDocument = typeof import("yaml").parse;
+export type ParseYamlDocument = typeof import("yaml").parse;
 
-function parseSkillFrontmatter(
+function parseClaudeFrontmatterBlock(
   frontmatter: string,
   parseYamlDocument: ParseYamlDocument,
-): SkillFrontmatter {
+):
+  | { readonly kind: "malformed" }
+  | { readonly kind: "parsed"; readonly record: Record<string, unknown> } {
   let parsed: unknown;
   try {
     parsed = parseYamlDocument(frontmatter);
@@ -81,8 +83,31 @@ function parseSkillFrontmatter(
   if (typeof parsed !== "object" || parsed === null) {
     return { kind: "malformed" };
   }
+  return { kind: "parsed", record: parsed as Record<string, unknown> };
+}
 
-  const record = parsed as Record<string, unknown>;
+/** Reads frontmatter as leniently as Claude Code does for skills and agent definitions. */
+export function parseClaudeFrontmatter(
+  contents: string,
+  parseYamlDocument: ParseYamlDocument,
+):
+  | { readonly kind: "missing" }
+  | { readonly kind: "malformed" }
+  | { readonly kind: "parsed"; readonly record: Record<string, unknown> } {
+  const match = FRONTMATTER_PATTERN.exec(contents);
+  if (!match) {
+    return { kind: "missing" };
+  }
+  return parseClaudeFrontmatterBlock(match[1] ?? "", parseYamlDocument);
+}
+
+function parseSkillFrontmatter(
+  frontmatter: string,
+  parseYamlDocument: ParseYamlDocument,
+): SkillFrontmatter {
+  const parsed = parseClaudeFrontmatterBlock(frontmatter, parseYamlDocument);
+  if (parsed.kind !== "parsed") return parsed;
+  const { record } = parsed;
   const name = typeof record.name === "string" ? record.name.trim() : "";
   const description = typeof record.description === "string" ? record.description.trim() : "";
   return {
@@ -159,7 +184,7 @@ function claudeSettingsPaths(
 }
 
 // Untraced: skill discovery resolves every distinct plugin project path, too often for spans.
-const findRepositoryRoot = Effect.fnUntraced(function* (
+export const findRepositoryRoot = Effect.fnUntraced(function* (
   cwd: string,
 ): Effect.fn.Return<string | undefined, never, FileSystem.FileSystem | Path.Path> {
   const fileSystem = yield* FileSystem.FileSystem;
