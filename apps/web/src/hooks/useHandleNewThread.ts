@@ -120,6 +120,11 @@ export function createNewThreadHandler(router: AnyRouter) {
        * never the project's ordinary draft, and an ordinary call never opens or changes it.
        */
       group?: ThreadGroup;
+      /**
+       * Reopen the project's empty draft as the user left it instead of resetting its workspace
+       * and runtime mode. A cold start lands on the index rather than the draft's URL.
+       */
+      resumeEmptyDraft?: boolean;
     },
   ): Promise<{ draftId: DraftId; threadId: ThreadId } | null> => {
     const projects = readProjects();
@@ -302,16 +307,17 @@ export function createNewThreadHandler(router: AnyRouter) {
       : null;
     if (emptyStoredDraftThread) {
       return (async () => {
-        const isDraftAlreadyOpen =
-          currentRouteTarget?.kind === "draft" &&
-          currentRouteTarget.draftId === emptyStoredDraftThread.draftId;
+        const keepsDraftAsLeft =
+          options?.resumeEmptyDraft === true ||
+          (currentRouteTarget?.kind === "draft" &&
+            currentRouteTarget.draftId === emptyStoredDraftThread.draftId);
         const hasExplicitWorkspaceOption =
           hasBranchOption || hasWorktreePathOption || hasEnvModeOption || hasStartFromOriginOption;
         let workspaceContext: NewThreadWorkspaceOptions | null = null;
         let applyProjectFile: ((draftId: DraftId) => void) | null = null;
         if (hasExplicitWorkspaceOption) {
           workspaceContext = pickExplicitWorkspaceOptions(options);
-        } else if (!isDraftAlreadyOpen) {
+        } else if (!keepsDraftAsLeft) {
           const defaultEnvMode = resolveDefaultEnvMode();
           applyProjectFile = defaultEnvMode.applyProjectFile;
           workspaceContext = {
@@ -325,12 +331,12 @@ export function createNewThreadHandler(router: AnyRouter) {
         if (workspaceContext) {
           setDraftThreadContext(emptyStoredDraftThread.draftId, {
             ...workspaceContext,
-            ...(!isDraftAlreadyOpen ? { runtimeMode: defaultRuntimeMode } : {}),
+            ...(!keepsDraftAsLeft ? { runtimeMode: defaultRuntimeMode } : {}),
             ...(carryInteractionMode ? { interactionMode: carryInteractionMode } : {}),
           });
         }
         if (
-          !isDraftAlreadyOpen ||
+          !keepsDraftAsLeft ||
           !hasExplicitComposerModelSelection(getComposerDraft(emptyStoredDraftThread.draftId))
         ) {
           applyStickyState(emptyStoredDraftThread.draftId);
@@ -351,7 +357,7 @@ export function createNewThreadHandler(router: AnyRouter) {
           {
             threadId: emptyStoredDraftThread.threadId,
             ...workspaceContext,
-            ...(!isDraftAlreadyOpen ? { runtimeMode: defaultRuntimeMode } : {}),
+            ...(!keepsDraftAsLeft ? { runtimeMode: defaultRuntimeMode } : {}),
             ...(carryInteractionMode ? { interactionMode: carryInteractionMode } : {}),
             // Also takes the group's current name.
             ...(group ? { group } : {}),
