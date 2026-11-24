@@ -24,6 +24,7 @@ import {
   ThreadId,
   TurnItemId,
   ProviderDriverKind,
+  type ServerProvider,
 } from "@t3tools/contracts";
 import { derivePendingBackgroundWork } from "@t3tools/shared/orchestrationV2PendingBackgroundWork";
 import * as DateTime from "effect/DateTime";
@@ -59,6 +60,7 @@ import * as EffectOutbox from "../EffectOutbox.ts";
 import * as ProjectionReplay from "./ProjectionReplay.ts";
 import * as ProjectionStore from "../ProjectionStore.ts";
 import * as ProviderAdapterRegistry from "../ProviderAdapterRegistry.ts";
+import { accountRoutingCommands } from "../AccountRoutingWorker.ts";
 import * as ProviderSessionManager from "../ProviderSessionManager.ts";
 import { makeProviderFailure } from "@t3tools/provider-core/server/failure";
 import {
@@ -4147,6 +4149,209 @@ describe("orchestration v2 provider switching", () => {
       assert.deepEqual(
         (yield* Ref.get(capturedTurns)).map((turn) => turn.text),
         ["First account turn", "Alternate account turn"],
+      );
+    }),
+  );
+
+  it.live("moves a limited thread and its queue to another account", () =>
+    Effect.gen(function* () {
+      const cwd = yield* checkpointWorkspace("account-routing");
+      const capturedTurns = yield* Ref.make<ReadonlyArray<CapturedTurn>>([]);
+      const started = yield* Deferred.make<void>();
+      const release = yield* Deferred.make<void>();
+      const workSelection: ModelSelection = {
+        ...CODEX_MODEL_SELECTION,
+        instanceId: ProviderInstanceId.make("codex-work"),
+      };
+      const adapters = [
+        makeTestAdapter({
+          instanceId: CODEX_MODEL_SELECTION.instanceId,
+          driver: CODEX_DRIVER,
+          capabilities: CodexProviderCapabilitiesV2,
+          modelSelection: CODEX_MODEL_SELECTION,
+          responseByRunOrdinal: {},
+          capturedTurns,
+          holdFirstTurn: started,
+          releaseFirstTurn: release,
+          failedRunOrdinals: new Set([1]),
+          failure: makeProviderFailure({
+            message: "Usage limit reached",
+            class: "usage_limit",
+            code: "usage_limit",
+          }),
+        }),
+        makeTestAdapter({
+          instanceId: workSelection.instanceId,
+          driver: CODEX_DRIVER,
+          capabilities: CodexProviderCapabilitiesV2,
+          modelSelection: workSelection,
+          responseByRunOrdinal: {},
+          capturedTurns,
+        }),
+      ];
+      const groupKey = "codex:shared-native-account-history";
+      const layerRegistry = Layer.succeed(
+        ProviderAdapterRegistry.ProviderAdapterRegistryV2,
+        ProviderAdapterRegistry.ProviderAdapterRegistryV2.of({
+          get: (instanceId) => {
+            const adapter = adapters.find((candidate) => candidate.instanceId === instanceId);
+            return adapter === undefined
+              ? Effect.fail(
+                  new ProviderAdapterRegistry.ProviderAdapterRegistryLookupError({ instanceId }),
+                )
+              : Effect.succeed(adapter);
+          },
+          list: () => Effect.succeed(adapters.map((adapter) => adapter.instanceId)),
+          getMetadata: (instanceId) =>
+            Effect.succeed({
+              driver: CODEX_DRIVER,
+              continuationKey: groupKey,
+              enabled: true,
+              capabilities: CodexProviderCapabilitiesV2,
+              displayName: instanceId === workSelection.instanceId ? "Work" : "Personal",
+            }),
+        }),
+      );
+      const account = (instanceId: ProviderInstanceId, usedPercent: number): ServerProvider => ({
+        instanceId,
+        driver: CODEX_DRIVER,
+        continuation: { groupKey },
+        enabled: true,
+        installed: true,
+        version: null,
+        status: "ready",
+        auth: { status: "authenticated", email: `${instanceId}@example.com` },
+        checkedAt: "2026-10-23T00:00:00.000Z",
+        models: [
+          {
+            slug: CODEX_MODEL_SELECTION.model,
+            name: CODEX_MODEL_SELECTION.model,
+            isCustom: false,
+            capabilities: null,
+          },
+        ],
+        slashCommands: [],
+        skills: [],
+        usageLimits: {
+          checkedAt: "2026-10-23T00:00:00.000Z",
+          windows: [{ id: "primary", kind: "session", label: "Session", usedPercent }],
+        },
+      });
+      const routedThreadId = ThreadId.make("thread:account-routing");
+      const routedProjectId = ProjectId.make("project:account-routing");
+      const projection = yield* Effect.gen(function* () {
+        const orchestrator = yield* Orchestrator.OrchestratorV2;
+        const worker = yield* EffectWorker.OrchestrationEffectWorkerV2;
+        const dispatch = (text: string, dispatchMode: "start_immediately" | "queue_after_active") =>
+          orchestrator.dispatch({
+            type: "message.dispatch",
+            commandId: CommandId.make(`command:account-routing:${text}`),
+            messageId: MessageId.make(`message:account-routing:${text}`),
+            threadId: routedThreadId,
+            text,
+            modelSelection: CODEX_MODEL_SELECTION,
+            attachments: [],
+            createdBy: "user",
+            creationSource: "web",
+            dispatchMode: { type: dispatchMode },
+          });
+        yield* orchestrator.dispatch({
+          type: "thread.create",
+          commandId: CommandId.make("command:account-routing:create"),
+          threadId: routedThreadId,
+          projectId: routedProjectId,
+          createdBy: "user",
+          creationSource: "web",
+          title: "Account routing",
+          modelSelection: CODEX_MODEL_SELECTION,
+          runtimeMode: "full-access",
+          interactionMode: "default",
+          branch: null,
+          worktreePath: cwd,
+        });
+        yield* dispatch("Original work", "start_immediately");
+        yield* Deferred.await(started);
+        yield* dispatch("Follow up", "queue_after_active");
+        const [limited, queued] = (yield* orchestrator.getThreadProjection(routedThreadId)).runs;
+        assert.isDefined(limited);
+        assert.isDefined(queued);
+        yield* Deferred.succeed(release, undefined);
+        yield* orchestrator.streamStoredEvents.pipe(
+          Stream.filter(
+            ({ event }) =>
+              event.type === "run.updated" &&
+              event.runId === limited.id &&
+              event.payload.status === "failed",
+          ),
+          Stream.runHead,
+        );
+        yield* worker.drain();
+
+        const failed = yield* orchestrator.getThreadProjection(routedThreadId);
+        // The limit holds the follow-up on the limited account.
+        assert.equal(failed.runs.find((run) => run.id === queued.id)?.status, "queued");
+        const commands = accountRoutingCommands({
+          candidate: {
+            threadId: routedThreadId,
+            projectId: routedProjectId,
+            modelSelection: failed.thread.modelSelection,
+            runId: limited.id,
+            runProviderInstanceId: limited.providerInstanceId,
+            completedAt: yield* DateTime.now,
+            resetAt: null,
+            limitRecovery: null,
+            snoozedUntil: null,
+            queuedRuns: failed.runs
+              .filter((run) => run.status === "queued")
+              .map((run) => ({
+                modelSelection: run.modelSelection,
+                queueHeld: run.queueHeld === true,
+              })),
+          },
+          providers: [
+            account(CODEX_MODEL_SELECTION.instanceId, 100),
+            account(workSelection.instanceId, 10),
+          ],
+          blockedUntil: new Map(),
+          settings: {
+            providerInstances: {
+              [CODEX_MODEL_SELECTION.instanceId]: { driver: CODEX_DRIVER },
+              [workSelection.instanceId]: { driver: CODEX_DRIVER },
+            },
+            projectSettingsOverrides: {},
+          },
+          nowMs: DateTime.toEpochMillis(yield* DateTime.now),
+        });
+        assert.isNotEmpty(commands);
+        for (const command of commands) yield* orchestrator.dispatch(command);
+        // The continuation's own turn is the manual Resume path, covered elsewhere.
+        return yield* orchestrator.getThreadProjection(routedThreadId);
+      }).pipe(
+        Effect.provide(
+          ProviderReplayHarness.layerWithRegistry(
+            { name: "account-routing", runtimePolicyOverride: { cwd } },
+            layerRegistry,
+          ),
+        ),
+      );
+      const continuation = projection.runs.find(
+        (run) => run.manualContinuationOfRunId !== undefined,
+      );
+      assert.equal(continuation?.providerInstanceId, workSelection.instanceId);
+      // The follow-up no longer waits for the limited account to reset.
+      assert.deepEqual(
+        projection.runs
+          .filter((run) => run.status === "queued")
+          .map((run) => [run.providerInstanceId, run.modelSelection.instanceId]),
+        [[workSelection.instanceId, workSelection.instanceId]],
+      );
+      assert.deepEqual(projection.thread.modelSelection, workSelection);
+      assert.lengthOf(projection.contextHandoffs, 0);
+      assert.deepEqual(
+        projection.turnItems.flatMap((item) =>
+          item.type === "system_notice" ? [item.message] : [],
+        ),
+        ["Personal reached its usage limit. Continuing on Work."],
       );
     }),
   );

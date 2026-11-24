@@ -3847,6 +3847,128 @@ it.effect("lists every thread in the shell snapshot past SQLite's bound variable
   }).pipe(Effect.provide(layerTest)),
 );
 
+it.effect("remembers exhausted accounts across threads until their reset", () =>
+  Effect.gen(function* () {
+    const store = yield* ProjectionStore.ProjectionStoreV2;
+    const now = yield* DateTime.now;
+    const nowMs = DateTime.toEpochMillis(now);
+    const firstReset = nowMs + 3_600_000;
+    const lastReset = nowMs + 6 * 3_600_000;
+    const otherId = ProviderInstanceId.make("other");
+    const unknownId = ProviderInstanceId.make("unknown-reset");
+    const recordLimit = Effect.fn("test.recordAccountLimit")(function* (
+      suffix: string,
+      instanceId: ProviderInstanceId,
+      resetMs: number | null,
+      child = false,
+    ) {
+      const threadId = yield* addRolledBackRecoveryCandidate(`account-limit:${suffix}`);
+      const projection = yield* store.getThreadProjection(threadId);
+      const original = projection.runs[0]!;
+      const run = {
+        ...original,
+        providerInstanceId: instanceId,
+        modelSelection: { ...original.modelSelection, instanceId },
+        status: "failed" as const,
+        completedAt: now,
+      };
+      yield* store.apply({
+        id: EventId.make(`event:account-limit:${suffix}:failed`),
+        type: "run.updated",
+        threadId,
+        occurredAt: now,
+        payload: run,
+      });
+      const item = {
+        id: TurnItemId.make(`account-limit:${suffix}:error`),
+        threadId,
+        runId: run.id,
+        nodeId: child ? NodeId.make(`node:account-limit:${suffix}:child`) : run.rootNodeId,
+        providerThreadId: null,
+        providerTurnId: null,
+        nativeItemRef: null,
+        parentItemId: null,
+        ordinal: 2,
+        status: "failed" as const,
+        title: "Usage limit reached",
+        startedAt: now,
+        completedAt: now,
+        updatedAt: now,
+        type: "error" as const,
+        failure: {
+          class: "usage_limit" as const,
+          message: "Plan limit reached.",
+          resetAt: resetMs === null ? null : DateTime.formatIso(DateTime.makeUnsafe(resetMs)),
+          code: "usageLimitExceeded",
+          retryable: null,
+        },
+      };
+      yield* store.apply({
+        id: EventId.make(`event:account-limit:${suffix}:error`),
+        type: "turn-item.updated",
+        threadId,
+        occurredAt: now,
+        payload: item,
+      });
+      return { projection, run, item };
+    });
+    const first = yield* recordLimit("session", providerInstanceId, firstReset);
+    yield* recordLimit("weekly", providerInstanceId, lastReset);
+    yield* recordLimit("other", otherId, firstReset);
+    yield* recordLimit("unknown", unknownId, null);
+    yield* recordLimit("expired", ProviderInstanceId.make("expired"), nowMs - 1);
+    // A subagent's failure inside the run is not the account's limit.
+    yield* recordLimit("child", ProviderInstanceId.make("child"), lastReset, true);
+    const superseded = yield* recordLimit(
+      "superseded",
+      ProviderInstanceId.make("superseded"),
+      lastReset,
+    );
+    yield* store.apply({
+      id: EventId.make("event:account-limit:superseded:auth-error"),
+      type: "turn-item.updated",
+      threadId: superseded.run.threadId,
+      occurredAt: now,
+      payload: {
+        ...superseded.item,
+        id: TurnItemId.make("account-limit:superseded:auth-error"),
+        ordinal: 3,
+        failure: { ...superseded.item.failure, class: "provider_error", resetAt: null },
+      },
+    });
+    // Moving the thread to another account and archiving it do not restore quota.
+    yield* store.apply({
+      id: EventId.make("event:account-limit:session:moved"),
+      type: "thread.metadata-updated",
+      threadId: first.run.threadId,
+      occurredAt: now,
+      payload: {
+        ...first.projection.thread,
+        modelSelection: { ...modelSelection, instanceId: otherId },
+        archivedAt: now,
+      },
+    });
+    const sorted = (resets: ReadonlyMap<ProviderInstanceId, number>) =>
+      [...resets].toSorted(([left], [right]) => left.localeCompare(right));
+    assert.deepEqual(sorted(yield* store.getAccountUsageLimitResetTimes(now)), [
+      [providerInstanceId, lastReset],
+      [otherId, firstReset],
+      [unknownId, nowMs + ProjectionStore.UNKNOWN_USAGE_LIMIT_RESET_MS],
+    ]);
+    assert.deepEqual(
+      sorted(yield* store.getAccountUsageLimitResetTimes(DateTime.makeUnsafe(firstReset))),
+      [
+        [providerInstanceId, lastReset],
+        [unknownId, nowMs + ProjectionStore.UNKNOWN_USAGE_LIMIT_RESET_MS],
+      ],
+    );
+    assert.equal(
+      (yield* store.getAccountUsageLimitResetTimes(DateTime.makeUnsafe(lastReset))).size,
+      0,
+    );
+  }).pipe(Effect.provide(layerTest)),
+);
+
 it.layer(layerTest)("ProjectionStoreV2", (it) => {
   // regression: #21969 keep corrupt plan JSON in the typed read error
   it.effect("returns a typed read error for malformed stored plan JSON", () =>
@@ -8998,6 +9120,14 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
           });
         } else assert.isUndefined(candidate);
         assert.isUndefined(candidates.find((row) => row.id === otherThreadId));
+        const routing = (yield* store.getAccountRoutingCandidates()).find(
+          (row) => row.threadId === threadId,
+        );
+        if (lastErrorClass === "usage_limit") {
+          assert.equal(routing?.runId, sqlShell.latestRunId);
+          assert.equal(routing?.runProviderInstanceId, providerInstanceId);
+          assert.equal(routing?.resetAt, "2099-01-01T00:00:00.000Z");
+        } else assert.isUndefined(routing);
       });
       yield* store.apply({
         id: EventId.make("event:limit-shell:error"),

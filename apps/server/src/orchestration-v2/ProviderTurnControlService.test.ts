@@ -135,6 +135,8 @@ function layerProjectionStore(
       apply: () => Effect.void,
       getLimitRecoveryCandidates: () => Effect.die("unused getLimitRecoveryCandidates"),
       getLimitRecoveryWakeAt: () => Effect.die("unused getLimitRecoveryWakeAt"),
+      getAccountRoutingCandidates: () => Effect.die("unused getAccountRoutingCandidates"),
+      getAccountUsageLimitResetTimes: () => Effect.die("unused getAccountUsageLimitResetTimes"),
       getOpenRemoteDelegatedTasks: Effect.die("unused getOpenRemoteDelegatedTasks"),
       getAgentAwarenessSnapshot: () => Effect.die("unused awareness snapshot"),
       getShellSnapshot: () => Effect.die("unused getShellSnapshot"),

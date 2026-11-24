@@ -301,6 +301,15 @@ the snooze. Enable **Snooze until limits reset** in thread behavior settings to
 snooze limit stops by default. Providers without a reset time offer manual
 retry and the normal snooze choices.
 
+Enable **Switch accounts at limits** in **Settings → Threads** to continue a
+limited thread on another account right away. T3 Code picks the account with
+the most quota left among the ones that can resume the thread: Codex accounts
+that share a Codex home, or Claude accounts that share a Claude config
+directory. Accounts without subscription limits, such as API-key accounts, are
+never used. The thread notes which account it moved to, and messages queued
+behind the limit move with it. When every compatible account is limited, the
+thread waits until one of them resets.
+
 On web and desktop, use **Agents** to follow work delegated to subagents. Click
 a subagent there or on its conversation card to open it in the right panel,
 beside the thread you are in. See
