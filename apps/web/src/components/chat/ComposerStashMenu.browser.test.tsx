@@ -25,7 +25,7 @@ function Composer({
       id,
       createdAt: "2026-10-01T00:00:00.000Z",
       prompt: `${id} prompt`,
-      attachments: [],
+      imageCount: 0,
       droppedImageNames: [],
     })),
   );
@@ -145,7 +145,7 @@ it("keeps a stashed Arabic prompt right-to-left when it holds a tilde-fenced cod
     createdAt: "2026-10-01T00:00:00.000Z",
     prompt:
       "تحقق:\n~~~\nconst total = items.map(x => x.price).filter(Boolean);\nconsole.log(total)\n~~~\nهل يعمل؟",
-    attachments: [],
+    imageCount: 0,
     droppedImageNames: [],
   });
   expect(snippet.text).toMatch(/^تحقق: ~~~ const total/);

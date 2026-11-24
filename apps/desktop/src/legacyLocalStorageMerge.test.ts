@@ -46,6 +46,28 @@ describe("mergeLegacyLocalStorage", () => {
     assert.equal(storage.getItem("t3code:theme"), "light");
   });
 
+  it("appends V1 stash entries after V2's without duplicating ids", () => {
+    const storage = memoryStorage({ "t3code:prompt-stash:v2": stash("new", "shared") });
+    mergeLegacyLocalStorage(storage, { "t3code:prompt-stash:v2": stash("shared", "old") });
+    const ids = JSON.parse(storage.getItem("t3code:prompt-stash:v2")!).state.entries.map(
+      (entry: { id: string }) => entry.id,
+    );
+    assert.deepStrictEqual(ids, ["new", "shared", "old"]);
+  });
+
+  it("keeps V1 stash migration targets next to V2's, with V2 winning for the same entry", () => {
+    const key = "t3code:prompt-stash:migration-targets:v1";
+    const storage = memoryStorage({ [key]: JSON.stringify({ shared: "v2-env", new: "v2-env" }) });
+    mergeLegacyLocalStorage(storage, {
+      [key]: JSON.stringify({ shared: "v1-env", old: "v1-env" }),
+    });
+    assert.deepEqual(JSON.parse(storage.getItem(key)!), {
+      shared: "v2-env",
+      new: "v2-env",
+      old: "v1-env",
+    });
+  });
+
   it("adds V1 drafts for other threads and keeps V2's draft for the same thread", () => {
     const storage = memoryStorage({
       "t3code:composer-drafts:v1": drafts(9, "env:shared", "v2 text"),

@@ -52,6 +52,7 @@ import { cdp, page, userEvent } from "vite-plus/test/browser";
 import "~/components/ChatView";
 import { deriveTimelineWorking } from "~/components/ChatView.logic";
 import { environmentCatalog } from "~/connection/catalog";
+import { usePromptStashStore } from "~/promptStashStore";
 import { __setClientSettingsForTests } from "~/hooks/useSettings";
 import { appAtomRegistry } from "~/rpc/atomRegistry";
 import { environmentThreadDetails } from "~/state/threads";
@@ -643,6 +644,9 @@ it("a stashed prompt ending in a file chip restores with the chip", async () => 
   await vi.waitFor(() => expect(editor.element().textContent).toContain("Check"));
   expect(editor.element().textContent).not.toContain("[package.json](package.json)");
   await expect.element(chip).toBeVisible();
+  for (const entry of usePromptStashStore.getState().entries) {
+    usePromptStashStore.getState().takeEntry(entry.id);
+  }
 });
 
 // regression: #52584 "Ask a question" left the caret before the pull request chip, so `/` opened no menu

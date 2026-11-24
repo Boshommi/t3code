@@ -3418,6 +3418,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     stashPulseKey,
     restoreStashEntryStable,
     deleteStashEntryStable,
+    copyStashToEnvironmentStable,
     toggleStashMenuStable,
   } = useComposerStash({
     environmentId,
@@ -5307,7 +5308,6 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
               {isStashMenuOpen && !composerMenuOpen && (
                 <ComposerCommandMenuLayer anchor={composerMenuAnchor} canOverflowTop>
                   <ComposerStashMenu
-                    environmentId={environmentId}
                     composerFormRef={composerFormRef}
                     entries={stashQueue}
                     stashShortcutLabel={shortcutLabelForCommand(keybindings, "composer.stash", {
@@ -5317,8 +5317,10 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                         modelPickerOpen: false,
                       },
                     })}
+                    environmentId={environmentId}
                     onRestore={restoreStashEntryStable}
                     onDelete={deleteStashEntryStable}
+                    onCopyAll={copyStashToEnvironmentStable}
                     onClose={closeStashMenu}
                   />
                 </ComposerCommandMenuLayer>
