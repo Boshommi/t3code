@@ -6,7 +6,12 @@ import {
   squashAtomCommandFailure,
   type AtomCommandResult,
 } from "@t3tools/client-runtime/state/runtime";
-import type { ContextMenuSource, EnvironmentId, ScopedThreadRef } from "@t3tools/contracts";
+import type {
+  ContextMenuSource,
+  EnvironmentId,
+  ProjectReadFileResult,
+  ScopedThreadRef,
+} from "@t3tools/contracts";
 import { memo, useState, type MouseEvent as ReactMouseEvent } from "react";
 import { useGT } from "gt-react";
 import { FolderIcon } from "lucide-react";
@@ -52,6 +57,8 @@ interface MarkdownFileLinkProps {
   onOpenMedia?: (() => void) | undefined;
   onReveal?: (() => Promise<AtomCommandResult<unknown, unknown>>) | undefined;
   revealLabel?: string | undefined;
+  /** Reads through the environment, so copying works when the file lives on a remote host. */
+  onReadContents?: (() => Promise<ProjectReadFileResult>) | undefined;
 }
 
 const MARKDOWN_FILE_LINK_CLASS_NAME = "chat-markdown-file-link";
@@ -78,6 +85,7 @@ export const MarkdownFileLink = memo(function MarkdownFileLink({
   revealLabel,
   resolveCopyPaths,
   resolveDragPath,
+  onReadContents,
 }: MarkdownFileLinkProps) {
   const gt = useGT();
   const nativeDrag = useNativeFileDrag(environmentId, resolveDragPath);
@@ -248,6 +256,56 @@ export const MarkdownFileLink = memo(function MarkdownFileLink({
     });
   };
 
+  const handleCopyContents = () => {
+    if (!onReadContents) return;
+    const failureTitle = gt("Failed to copy file contents");
+    if (typeof window === "undefined" || !navigator.clipboard?.writeText) {
+      toastManager.add(
+        stackedThreadToast({
+          type: "error",
+          title: failureTitle,
+          description: gt("Clipboard API unavailable."),
+        }),
+      );
+      return;
+    }
+    const file = onReadContents();
+    const text = file.then((result) => result.contents);
+    // Start the write before the read finishes so Safari retains the user gesture.
+    const write =
+      typeof navigator.clipboard.write === "function" && typeof ClipboardItem !== "undefined"
+        ? navigator.clipboard.write([
+            new ClipboardItem({
+              "text/plain": text.then((value) => new Blob([value], { type: "text/plain" })),
+            }),
+          ])
+        : text.then((value) => navigator.clipboard.writeText(value));
+    void Promise.all([file, write]).then(
+      ([result]) => {
+        if (!result.truncated) return;
+        toastManager.add(
+          stackedThreadToast({
+            type: "warning",
+            title: gt("Copied part of the file"),
+            description: gt("Only the beginning of {path} fits on the clipboard.", {
+              path: result.relativePath,
+            }),
+          }),
+        );
+      },
+      (error) => {
+        reportMarkdownActionFailure({ operation: "copy-file-contents", target: targetPath }, error);
+        toastManager.add(
+          stackedThreadToast({
+            type: "error",
+            title: failureTitle,
+            description: error instanceof Error ? error.message : gt("An error occurred."),
+          }),
+        );
+      },
+    );
+  };
+
   const showFileContextMenu = async (
     position: { x: number; y: number },
     source: ContextMenuSource,
@@ -266,6 +324,9 @@ export const MarkdownFileLink = memo(function MarkdownFileLink({
             : []),
           ...(onReveal && revealLabel ? ([{ id: "reveal", label: revealLabel }] as const) : []),
           ...copyItems.map(({ id, label }) => ({ id, label })),
+          ...(onReadContents
+            ? ([{ id: "copy-contents", label: gt("Copy contents") }] as const)
+            : []),
         ] as const,
         position,
         source,
@@ -295,6 +356,10 @@ export const MarkdownFileLink = memo(function MarkdownFileLink({
             ),
           clicked === "copy-relative" ? "Relative path" : "Full path",
         );
+        return;
+      }
+      if (clicked === "copy-contents") {
+        handleCopyContents();
       }
     } catch (cause) {
       reportMarkdownActionFailure(
@@ -436,7 +501,8 @@ function areMarkdownFileLinkPropsEqual(
     previous.onReveal === next.onReveal &&
     previous.resolveCopyPaths === next.resolveCopyPaths &&
     previous.resolveDragPath === next.resolveDragPath &&
-    previous.revealLabel === next.revealLabel
+    previous.revealLabel === next.revealLabel &&
+    previous.onReadContents === next.onReadContents
   );
 }
 

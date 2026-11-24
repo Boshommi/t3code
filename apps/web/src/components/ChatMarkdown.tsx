@@ -641,6 +641,10 @@ function useChatMarkdownState(
     reportFailure: false,
     refresh: true,
   });
+  const readProjectFile = useAtomQueryRunner(projectEnvironment.readFile, {
+    reportFailure: false,
+    refresh: true,
+  });
   const openPreview = useAtomCommand(previewEnvironment.open, {
     reportFailure: false,
   });
@@ -1068,6 +1072,18 @@ function useChatMarkdownState(
             : undefined
         }
         revealLabel={revealInFileManagerLabel}
+        onReadContents={
+          cwd && environmentId !== null && !isAppBundle && !canPreviewMedia
+            ? async () => {
+                const result = await readProjectFile({
+                  environmentId,
+                  input: { cwd, relativePath: (await resolveHostPath()).absolutePath },
+                });
+                if (result._tag === "Failure") throw squashAtomCommandFailure(result);
+                return result.value;
+              }
+            : undefined
+        }
         onOpenInBrowser={
           threadRef &&
           canOperatePreview &&
