@@ -185,6 +185,7 @@ import {
   discoverClaudeSkills,
   readClaudeSettingsEnv,
 } from "../../provider/Drivers/ClaudeSkills.ts";
+import { resolveClaudeSubagentRun } from "../../provider/Drivers/ClaudeAgentDefinitions.ts";
 import {
   compileClaudeModelSelection,
   type CompiledClaudeModelSelection,
@@ -11977,8 +11978,6 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
                 launch?.ownerToolUseId === undefined
                   ? undefined
                   : yield* resolveSubagentByToolUseId(context, launch.ownerToolUseId);
-              // Nested subagents default to their owner's model.
-              const model = launch?.model ?? owner?.task.model ?? undefined;
               if (
                 message.is_backgrounded === true &&
                 !(yield* isNestedSubagentTask(message.task_id))
@@ -11997,6 +11996,35 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
               const isWorkflow =
                 claudeTaskTypeFromSdkMessage(message) === CLAUDE_WORKFLOW_TASK_TYPE;
               const workflowName = isWorkflow ? text(field(message, "workflow_name")) : undefined;
+              // A resume keeps what its first run resolved.
+              const isResume =
+                context.subagentsByTaskId.has(message.task_id) ||
+                (yield* Ref.get(sessionSubagentsByTaskId)).has(message.task_id);
+              const requested = {
+                ...(launch?.model === undefined ? {} : { model: launch.model }),
+                ...(launch?.effort === undefined ? {} : { effort: launch.effort }),
+              };
+              const resolved =
+                isResume || isWorkflow
+                  ? requested
+                  : yield* resolveClaudeSubagentRun({
+                      subagentType: message.subagent_type,
+                      cwd: context.input.runtimePolicy.cwd,
+                      configDir: homePath,
+                      environment: adapterOptions.environment,
+                      requested,
+                    }).pipe(
+                      Effect.provideService(FileSystem.FileSystem, fileSystem),
+                      Effect.provideService(Path.Path, path),
+                    );
+              // Nested subagents default to their owner's model.
+              const model =
+                (resolved.model === undefined
+                  ? undefined
+                  : canonicalClaudeSubagentModel(modelCatalog, resolved.model)) ??
+                owner?.task.model ??
+                undefined;
+              const effort = resolved.effort;
 
               yield* updateClaudeSubagentNode({
                 context,
@@ -12005,7 +12033,7 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
                 ...(message.tool_use_id === undefined ? {} : { toolUseId: message.tool_use_id }),
                 ...(message.prompt === undefined ? {} : { prompt: message.prompt }),
                 ...(model === undefined ? {} : { model }),
-                ...(launch?.effort === undefined ? {} : { effort: launch.effort }),
+                ...(effort === undefined ? {} : { effort }),
                 ...(owner === undefined ? {} : { owner }),
                 ...(isWorkflow
                   ? {
