@@ -79,6 +79,16 @@ Mobile keeps local copies of draft attachments so you can preview them and queue
 
 Quoted text and comments count toward the message length limit and are preserved across copy/paste and [stashed prompts](#prompt-stash).
 
+## Pin an assistant response
+
+On web and desktop, hover a finished response and choose **Pin response**. The
+thread details card then lists the thread's pins under **Pinned**. Select a pin
+to jump back to its response, even if it is in older history. To hide the list,
+turn off **Pinned responses** in **Settings → Appearance → Thread details**.
+
+Pins are saved in this browser or desktop app only. They do not sync to other
+devices or to mobile.
+
 ## Recall a sent prompt
 
 On web and desktop, press `ArrowUp` in an empty composer to recall earlier prompts in the thread. Older prompts load as you reach them. Press `ArrowDown` to move forward. Recall restores prompt text along with thread and machine mentions. Editing a recalled prompt turns it into a normal draft.

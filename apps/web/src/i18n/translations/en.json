@@ -23476,5 +23476,10 @@
   "78ceb92a5b33a779": "Command not run",
   "222ba100543da336": "This connection cannot run commands on this environment.",
   "cf56a8ae091fa917": "Could not run the command",
-  "178c1f055cbd6eaf": "Try again in a moment."
+  "178c1f055cbd6eaf": "Try again in a moment.",
+  "7d081f5ad69d1e8a": "Pinned",
+  "fcbe55123719da72": "Unpin {preview}",
+  "6d2eb298ba73fc4c": "Unpin response",
+  "a5520e8b0401f06d": "Pin response",
+  "308daf55b542a470": "Pinned responses"
 }
