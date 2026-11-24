@@ -1,6 +1,7 @@
 import { workspaceAreaProps } from "../lib/workspaceFocus";
 import { RefreshIcon } from "~/components/ui/refresh-icon";
 import { scopeProjectRef } from "@t3tools/client-runtime/environment";
+import { useAtomValue } from "@effect/atom-react";
 import { createFileRoute, useRouter } from "@tanstack/react-router";
 import { T, useGT } from "gt-react";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
@@ -21,6 +22,7 @@ import {
   useVisibleThreadShells,
 } from "../state/entities";
 import { useEnvironments } from "../state/environments";
+import { environmentServerConfigsAtom } from "../state/server";
 
 function ChatIndexRouteView() {
   const { authGateState } = Route.useRouteContext();
@@ -52,11 +54,20 @@ function IndexDraftLanding() {
       "updated_at",
     )[0] ?? null;
   const attempt = startState.retryRequest;
+  // A draft minted before its environment's settings load would take the built-in defaults.
+  const serverConfigs = useAtomValue(environmentServerConfigsAtom);
+  const settingsLoaded =
+    mostRecentProject !== null && serverConfigs.has(mostRecentProject.environmentId);
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- starts a draft thread in the most recent project and navigates to it while still on the index
   useEffect(() => {
     // Starting a draft after the user has left would replace the page they picked.
-    if (mostRecentProject === null || startedAttemptRef.current === attempt || !isStillOnIndex()) {
+    if (
+      mostRecentProject === null ||
+      !settingsLoaded ||
+      startedAttemptRef.current === attempt ||
+      !isStillOnIndex()
+    ) {
       return;
     }
     const projectRef = scopeProjectRef(mostRecentProject.environmentId, mostRecentProject.id);
@@ -73,7 +84,7 @@ function IndexDraftLanding() {
       .catch(() => {
         setStartState((state) => ({ ...state, failed: true }));
       });
-  }, [attempt, handleNewThread, mostRecentProject]);
+  }, [attempt, handleNewThread, mostRecentProject, settingsLoaded]);
 
   if (mostRecentProject !== null) {
     return startState.failed ? (
