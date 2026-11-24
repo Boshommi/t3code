@@ -92,6 +92,34 @@ it.layer(NodeServices.layer)("service preflight database", (it) => {
       previewDb.close();
       expect(preflight(preview).status).toBe("ready");
 
+      // Fork databases that recorded their own migrations at upstream ids still upgrade.
+      for (const [label, throughId, rows] of [
+        [
+          "fork-68.sqlite",
+          67,
+          [
+            [68, "ProjectionThreadSideMessages"],
+            [69, "PromptStash"],
+          ],
+        ],
+        ["fork-112.sqlite", 111, [[112, "PromptStash"]]],
+      ] as const) {
+        const fork = path.join(path.dirname(databasePath), label);
+        const forkDb = new NodeSqlite.DatabaseSync(fork);
+        forkDb.exec(
+          "CREATE TABLE effect_sql_migrations (migration_id INTEGER PRIMARY KEY, name TEXT)",
+        );
+        const insertFork = forkDb.prepare("INSERT INTO effect_sql_migrations VALUES (?, ?)");
+        for (const [id, name] of migrationManifest.filter(([id]) => id <= throughId)) {
+          insertFork.run(id, name);
+        }
+        for (const [id, name] of rows) {
+          insertFork.run(id, name);
+        }
+        forkDb.close();
+        expect(preflight(fork).status).toBe("ready");
+      }
+
       const newerId = BUILD_MIGRATION_HEAD + 1;
       insert.run(newerId, "FromNightly");
       db.close();

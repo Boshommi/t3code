@@ -14,6 +14,7 @@ import {
   DATABASE_MIGRATIONS_STARTED_MESSAGE,
   formatDatabaseMigrationProgress,
 } from "@t3tools/shared/databaseMigrationLog";
+import { reconciledForkHistory, reconcileForkMigrations } from "./reconcileForkMigrations.ts";
 import {
   reconciledV2PreviewHistory,
   reconcileV2PreviewMigration,
@@ -489,6 +490,7 @@ const migrationEntries = [
   ],
   [167, "RemoteDelegatedTaskIndex", () => import("./Migrations/167_RemoteDelegatedTaskIndex.ts")],
   [168, "TurnPlanningIndexes", () => import("./Migrations/168_TurnPlanningIndexes.ts")],
+  [169, "PromptStash", () => import("./Migrations/169_PromptStash.ts")],
 ] as const;
 
 export const migrationManifest = migrationEntries.map(([id, name]) => [id, name] as const);
@@ -580,9 +582,17 @@ export function checkMigrationHistory(
     };
   }
 
-  // Preview ids move before the migrator skips everything up to the highest recorded id.
+  // Fork and preview ids move before the migrator skips everything up to the highest recorded id.
+  const forkReconciled =
+    throughId < FIRST_V2_MIGRATION_ID ? recorded : reconciledForkHistory(recorded);
+  if (forkReconciled === null) {
+    return {
+      reason:
+        "Cannot upgrade a fork database with unexpected later migrations. Start the build that wrote this database.",
+    };
+  }
   const history =
-    throughId < FIRST_V2_MIGRATION_ID ? recorded : reconciledV2PreviewHistory(recorded);
+    throughId < FIRST_V2_MIGRATION_ID ? forkReconciled : reconciledV2PreviewHistory(forkReconciled);
   if (history === null) {
     return {
       reason:
@@ -600,7 +610,12 @@ export function checkMigrationHistory(
       };
     }
   }
-  return { history, latest, preview: history !== recorded };
+  return {
+    history,
+    latest,
+    fork: forkReconciled !== recorded,
+    preview: history !== forkReconciled,
+  };
 }
 
 export const checkMigrations = Effect.fn("checkMigrations")(function* (throughId?: number) {
@@ -608,7 +623,7 @@ export const checkMigrations = Effect.fn("checkMigrations")(function* (throughId
   const tables = yield* sql`
     SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'effect_sql_migrations'
   `;
-  if (tables.length === 0) return { latest: 0, preview: false };
+  if (tables.length === 0) return { latest: 0, fork: false, preview: false };
   const recorded = yield* sql<MigrationRow>`
     SELECT migration_id AS id, name FROM effect_sql_migrations ORDER BY migration_id
   `;
@@ -625,7 +640,7 @@ export const checkMigrations = Effect.fn("checkMigrations")(function* (throughId
       "Database migration history diverges from this build; recorded migration ids are skipped, not reconciled by name.",
     ).pipe(Effect.annotateLogs({ divergent }));
   }
-  return { latest: result.latest, preview: result.preview };
+  return { latest: result.latest, fork: result.fork, preview: result.preview };
 });
 
 export const isDatabaseBusy = (cause: unknown) =>
@@ -661,12 +676,15 @@ export const runMigrations = Effect.fn("runMigrations")(function* ({
   toMigrationInclusive,
 }: RunMigrationsOptions = {}) {
   const progress = yield* Effect.serviceOption(DatabaseMigrationProgress.DatabaseMigrationProgress);
-  const { latest: latestRecordedId, preview } = yield* checkMigrations(toMigrationInclusive);
+  const { latest: latestRecordedId, fork, preview } = yield* checkMigrations(toMigrationInclusive);
   // The desktop waits past its readiness budget until the finished line follows this one.
-  if (preview || latestRecordedId < (toMigrationInclusive ?? BUILD_MIGRATION_HEAD)) {
+  if (fork || preview || latestRecordedId < (toMigrationInclusive ?? BUILD_MIGRATION_HEAD)) {
     yield* Effect.log(DATABASE_MIGRATIONS_STARTED_MESSAGE);
   }
-  const previewMigrations = preview ? yield* reconcileV2PreviewMigration() : [];
+  const previewMigrations = [
+    ...(fork ? yield* reconcileForkMigrations() : []),
+    ...(preview ? yield* reconcileV2PreviewMigration() : []),
+  ];
   const pending = migrationEntries.filter(
     ([id]) =>
       id > latestRecordedId && (toMigrationInclusive === undefined || id <= toMigrationInclusive),
