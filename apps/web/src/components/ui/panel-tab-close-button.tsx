@@ -23,10 +23,10 @@ export function PanelTabCloseButton({
       onPointerDown={(event) => event.stopPropagation()}
       onClick={onClick}
     >
-      <span className="relative flex size-3 items-center justify-center group-hover/tab:hidden group-focus-visible/close:hidden">
+      <span className="relative flex size-3 items-center justify-center group-hover/tab:hidden group-focus-visible/close:hidden pointer-coarse:hidden">
         {children}
       </span>
-      <X className="hidden size-3 group-hover/tab:block group-focus-visible/close:block" />
+      <X className="hidden size-3 group-hover/tab:block group-focus-visible/close:block pointer-coarse:block" />
     </button>
   );
 

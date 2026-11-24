@@ -1339,6 +1339,13 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
     props.sortable?.isDragging &&
       "bg-sidebar bg-linear-to-b from-sidebar-row-active to-sidebar-row-active text-sidebar-foreground opacity-100 shadow-lg",
   );
+  // Touch never hovers, so the open row shows its hover actions in place of the resting label.
+  // Other rows reach them through the context menu, which a long press opens.
+  const touchHideRestingClassName =
+    props.isActive && "pointer-coarse:absolute pointer-coarse:right-0 pointer-coarse:opacity-0";
+  const touchShowActionsClassName =
+    props.isActive &&
+    "pointer-coarse:pointer-events-auto pointer-coarse:static pointer-coarse:opacity-100";
   const sortable = props.sortable;
   const sortableRootProps = sortable
     ? {
@@ -1905,7 +1912,11 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
     );
     // Outline rows show no time, so the hover controls take their own room instead of covering
     // the traits at the end of the line.
-    const controlsTakeRoom = outline && "group-any-hover/sidebar-row:static";
+    const controlsTakeRoom =
+      outline &&
+      cn("group-any-hover/sidebar-row:static", props.isActive && "pointer-coarse:static");
+    const slimTouchActionClassName =
+      props.isActive && "pointer-coarse:pointer-events-auto pointer-coarse:opacity-100";
     // The label only steps aside for a control that takes its place.
     const hoverControlRenders =
       variantAction === "unsnooze"
@@ -2048,11 +2059,16 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
                   className={cn(
                     "inline-flex justify-end tabular-nums text-secondary-label transition-opacity",
                     hoverControlRenders && "group-any-hover/sidebar-row:opacity-0",
+                    hoverControlRenders && props.isActive && "pointer-coarse:opacity-0",
                     // Snooze and Settle are wider than the time, so they take its place instead of
                     // covering the title. Hidden, it must not take their clicks.
                     hoverControlRenders &&
                       ((variantAction === "settle" && showSnoozeButton) || outline) &&
-                      "group-any-hover/sidebar-row:pointer-events-none group-any-hover/sidebar-row:absolute group-any-hover/sidebar-row:right-0",
+                      cn(
+                        "group-any-hover/sidebar-row:pointer-events-none group-any-hover/sidebar-row:absolute group-any-hover/sidebar-row:right-0",
+                        props.isActive &&
+                          "pointer-coarse:pointer-events-none pointer-coarse:absolute pointer-coarse:right-0",
+                      ),
                     // The open menu takes the row's hover, so it holds the label where hover put it.
                     snoozeMenuOpen && "pointer-events-none absolute right-0 opacity-0",
                   )}
@@ -2100,6 +2116,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
                     className={cn(
                       "pointer-events-none absolute inset-y-0 right-0 -mr-1 inline-flex cursor-pointer items-center gap-1 rounded-md bg-transparent px-1.5 text-xs text-muted-foreground opacity-0 transition-opacity hover:text-foreground focus-visible:pointer-events-auto focus-visible:opacity-100 group-any-hover/sidebar-row:pointer-events-auto group-any-hover/sidebar-row:opacity-100",
                       controlsTakeRoom,
+                      slimTouchActionClassName,
                     )}
                   >
                     <AlarmClockOffIcon className="mb-px size-3" />
@@ -2116,6 +2133,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
                         className={cn(
                           "pointer-events-none absolute inset-y-0 right-0 -mr-1 inline-flex cursor-pointer items-center gap-1 rounded-md bg-transparent px-1.5 text-xs text-muted-foreground opacity-0 transition-opacity hover:text-foreground focus-visible:pointer-events-auto focus-visible:opacity-100 group-any-hover/sidebar-row:pointer-events-auto group-any-hover/sidebar-row:opacity-100",
                           controlsTakeRoom,
+                          slimTouchActionClassName,
                         )}
                       />
                     }
@@ -2132,7 +2150,9 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
                     className={cn(
                       "pointer-events-none absolute inset-y-0 right-0 -mr-2 flex items-stretch self-stretch opacity-0 transition-opacity has-[:focus-visible]:pointer-events-auto has-[:focus-visible]:opacity-100 group-any-hover/sidebar-row:pointer-events-auto group-any-hover/sidebar-row:opacity-100",
                       showSnoozeButton && "group-any-hover/sidebar-row:static",
+                      showSnoozeButton && props.isActive && "pointer-coarse:static",
                       controlsTakeRoom,
+                      slimTouchActionClassName,
                       showSnoozeButton && "has-[:focus-visible]:static",
                       snoozeMenuOpen && "pointer-events-auto static opacity-100",
                     )}
@@ -2270,6 +2290,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
                       ? undefined
                       : cn(
                           "pointer-events-none group-has-[:focus-visible]/sidebar-status-slot:absolute group-has-[:focus-visible]/sidebar-status-slot:right-0 group-has-[:focus-visible]/sidebar-status-slot:opacity-0 group-any-hover/sidebar-row:absolute group-any-hover/sidebar-row:right-0 group-any-hover/sidebar-row:opacity-0",
+                          touchHideRestingClassName,
                           // The open menu takes the row's hover, so it holds the label where hover
                           // put it.
                           snoozeMenuOpen && "absolute right-0 opacity-0",
@@ -2289,6 +2310,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
                       // Mouse clicks leave Settle focused; focus-within would pin controls over
                       // the status label after the pointer leaves. Use focus-visible instead.
                       "pointer-events-none absolute inset-y-0 right-0 flex items-stretch opacity-0 has-[:focus-visible]:pointer-events-auto has-[:focus-visible]:static has-[:focus-visible]:opacity-100 group-any-hover/sidebar-row:pointer-events-auto group-any-hover/sidebar-row:static group-any-hover/sidebar-row:opacity-100",
+                      touchShowActionsClassName,
                       snoozeMenuOpen && "pointer-events-auto static opacity-100",
                     )}
                   >
