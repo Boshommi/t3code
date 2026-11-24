@@ -1,3 +1,7 @@
+import {
+  threadForkTargetMenuId,
+  type ThreadForkTarget,
+} from "@t3tools/client-runtime/state/thread-fork-targets";
 import type { ContextMenuItem } from "@t3tools/contracts/ipc";
 import type { KeybindingCommand } from "@t3tools/contracts/keybindings";
 import type { ThreadGroup } from "@t3tools/contracts/orchestrationV2";
@@ -10,6 +14,8 @@ export type ThreadActionMenuId =
   | "find"
   | "popout"
   | "new-thread-on-branch"
+  | "fork"
+  | `fork:${string}`
   | "turn-into-project"
   | "project-settings"
   | "pin"
@@ -117,6 +123,8 @@ export interface ThreadActionMenuState {
   /** The groups this thread can join. */
   readonly groups?: ReadonlyArray<ThreadGroup>;
   readonly branch: string | null;
+  /** Where "Fork to" can copy the conversation. Empty or absent hides the item. */
+  readonly forkTargets?: ReadonlyArray<ThreadForkTarget>;
   readonly isPinned: boolean;
   readonly isSettled: boolean;
   readonly autoSettleEnabled: boolean;
@@ -450,6 +458,20 @@ export function buildSidebarThreadMenuItems(
       : []),
   ];
   const handOff: ReadonlyArray<ContextMenuItem<ThreadActionMenuId>> = [
+    ...(state.forkTargets && state.forkTargets.length > 0
+      ? [
+          {
+            id: "fork" as const,
+            label: resolve(
+              msg({ context: "submenu of providers to fork the thread onto" })`Fork to`,
+            ),
+            children: state.forkTargets.map((target) => ({
+              id: threadForkTargetMenuId(target),
+              label: target.label,
+            })),
+          },
+        ]
+      : []),
     ...(state.canContinueElsewhere
       ? [
           {
@@ -568,6 +590,21 @@ export function buildThreadActionMenuItems(
             id: "new-thread-on-branch" as const,
             label: resolve(msg`New thread on ${{ branch: state.branch }}`),
             icon: "message-square-plus",
+          },
+        ]
+      : []),
+    ...(state.forkTargets && state.forkTargets.length > 0
+      ? [
+          {
+            id: "fork" as const,
+            label: resolve(
+              msg({ context: "submenu of providers to fork the thread onto" })`Fork to`,
+            ),
+            icon: "git-fork",
+            children: state.forkTargets.map((target) => ({
+              id: threadForkTargetMenuId(target),
+              label: target.label,
+            })),
           },
         ]
       : []),

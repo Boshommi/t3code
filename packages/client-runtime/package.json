@@ -274,6 +274,7 @@
     "./review-diff-reuse": "./src/reviewDiffReuse.ts",
     "./review-guide-tour": "./src/reviewGuideTour.ts",
     "./state/query-persistence": "./src/state/queryPersistence.ts",
+    "./state/thread-fork-targets": "./src/state/threadForkTargets.ts",
     "./pull-request-markdown": "./src/pullRequestMarkdown.ts",
     "./pull-request-checks": "./src/pullRequestChecks.ts",
     "./pull-request-actions": "./src/pullRequestActions.ts",

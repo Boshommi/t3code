@@ -47,6 +47,7 @@ import { issueChoiceLabels } from "@t3tools/client-runtime/issue-presentation";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import type { SnoozePresetSetting } from "@t3tools/contracts/settings";
 import { canMarkThreadUnread } from "@t3tools/client-runtime/state/thread-selection";
+import { threadForkTargetMenuId } from "@t3tools/client-runtime/state/thread-fork-targets";
 import { canSnooze, type SnoozePreset } from "@t3tools/client-runtime/state/thread-settled";
 import { shouldRecedeThreadListRow } from "@t3tools/client-runtime/state/thread-status";
 import { threadChipCopyTarget } from "@t3tools/client-runtime/thread-reference";
@@ -130,6 +131,7 @@ import { ThreadSwipeable, type ThreadSwipeAccessibility } from "../home/thread-s
 import { buildThreadTitleRegenerationMenuItems } from "./thread-title-regeneration-menu";
 import { useCanMoveThreadWorkspace } from "./useThreadWorkspace";
 import { canTurnThreadIntoProject, turnThreadIntoProject } from "./turnThreadIntoProject";
+import { forkThreadTo, readThreadForkTargets } from "./threadForkTo";
 import {
   addThreadToNewGroup,
   joinThreadGroup,
@@ -2023,7 +2025,29 @@ export const ThreadListRow = memo(function ThreadListRow(props: {
           ]
         : []),
     ];
+    const forkTargets = props.providers
+      ? readThreadForkTargets(thread).filter((target) =>
+          props.providers!.some(
+            (provider) => provider.instanceId === target.modelSelection.instanceId,
+          ),
+        )
+      : [];
+    const forkMenuItems: MenuAction[] =
+      forkTargets.length === 0
+        ? []
+        : [
+            {
+              id: "fork",
+              title: gt({ context: "submenu of providers to fork the thread onto" })`Fork to`,
+              image: "arrow.triangle.branch",
+              subactions: forkTargets.map((target) => ({
+                id: threadForkTargetMenuId(target),
+                title: target.label,
+              })),
+            },
+          ];
     const handOffActions: MenuAction[] = [
+      ...(groupsUnderMore ? [] : forkMenuItems),
       ...(canContinueElsewhere
         ? [
             {
@@ -2045,7 +2069,9 @@ export const ThreadListRow = memo(function ThreadListRow(props: {
     ];
     const archiveAction = localized(LEGACY_MENU_ACTIONS[0]!);
     const shared = {
-      secondary: groupsUnderMore ? [...secondaryMetaItems, ...groupMenuItems] : secondaryMetaItems,
+      secondary: groupsUnderMore
+        ? [...secondaryMetaItems, ...groupMenuItems, ...forkMenuItems]
+        : secondaryMetaItems,
       handOff: handOffActions,
     };
     const trailingWithArchive = [...copyActions, ...autoSettleMenuItems, archiveAction];
@@ -2122,9 +2148,10 @@ export const ThreadListRow = memo(function ThreadListRow(props: {
     canTurnIntoProject,
     groupMenuItems,
     onStartMultiSelect,
-    thread.runtime,
+    thread,
     canUnsettle,
     pinMenuItems,
+    props.providers,
     props.settlementSupported,
     reorderMenuItems,
     secondaryMetaItems,
@@ -2133,7 +2160,6 @@ export const ThreadListRow = memo(function ThreadListRow(props: {
     gt,
     m,
     swipeActions.secondary,
-    thread.branch,
   ]);
   const handleMenuAction = useCallback(
     (
@@ -2145,6 +2171,19 @@ export const ThreadListRow = memo(function ThreadListRow(props: {
         return;
       }
       if (nativeEvent.event === "new-thread-on-branch") onNewThreadOnBranch(thread);
+      if (nativeEvent.event.startsWith("fork:")) {
+        const target = readThreadForkTargets(thread).find(
+          (candidate) => threadForkTargetMenuId(candidate) === nativeEvent.event,
+        );
+        if (target) {
+          void forkThreadTo(thread, target.modelSelection, m).then((fork) => {
+            if (fork) onSelectThread(fork);
+          });
+        } else {
+          Dialog.alert(gt`Could not fork thread`, gt`That provider is no longer available.`);
+        }
+        return;
+      }
       if (nativeEvent.event === "group:new") addThreadToNewGroup(thread, m);
       if (nativeEvent.event === "group:remove") removeThreadFromGroup(thread, m);
       if (nativeEvent.event.startsWith("group:join:")) {
@@ -2237,6 +2276,7 @@ export const ThreadListRow = memo(function ThreadListRow(props: {
       gt,
       m,
       onNewThreadOnBranch,
+      onSelectThread,
       onStartMultiSelect,
       thread,
       navigation,
