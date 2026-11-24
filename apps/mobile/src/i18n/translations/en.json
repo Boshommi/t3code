@@ -5630,5 +5630,7 @@
   "ef7f165ede75bda9": "Switch accounts at limits",
   "c3172a6d70ae6d47": "When an account reaches its usage limit, continue the thread on the account with the most quota left. Only accounts that can resume the thread are used.",
   "cf867e912161bab9": "Use Codex resets automatically",
-  "20e09e88ba359ccd": "Spend a banked Codex reset credit when a session or weekly limit has 2% or less remaining. Applies to local accounts and connected usage hubs."
+  "20e09e88ba359ccd": "Spend a banked Codex reset credit when a session or weekly limit has 2% or less remaining. Applies to local accounts and connected usage hubs.",
+  "fe7abe8d28115812": "Spread delegated tasks across accounts",
+  "583ff1399e2168d8": "Start each delegated task on the account with the most quota left among the accounts that share the thread's provider, instead of always the thread's own account."
 }

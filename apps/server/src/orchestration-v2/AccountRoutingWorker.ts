@@ -36,7 +36,7 @@ function accountIdentity(provider: ServerProvider): string | null {
  * conversation, skipping any login that failed on its limit until that limit resets. Accounts
  * without a usage reading are never picked: they may bill per request or be limited unseen.
  */
-function pickRoutingAccount(input: {
+export function pickRoutingAccount(input: {
   readonly limitedInstanceId: ProviderInstanceId;
   readonly models: ReadonlyArray<string>;
   readonly providers: ReadonlyArray<ServerProvider>;

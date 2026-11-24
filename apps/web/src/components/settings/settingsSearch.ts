@@ -508,6 +508,12 @@ export const SETTINGS_SEARCH_ITEMS = [
     searchTerms: [msg("usage quota rate limit reset credit ticket banked redeem")],
   },
   {
+    id: "spread-delegated-tasks",
+    title: msg("Spread delegated tasks across accounts"),
+    to: "/settings/threads",
+    searchTerms: [msg("usage quota subagent delegate balance load multiple accounts")],
+  },
+  {
     id: "auto-resume-limited-threads",
     title: msg("Resume after usage limits"),
     to: "/settings/threads",

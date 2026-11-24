@@ -11,6 +11,7 @@ const SHARED_SERVER_SETTING_KEYS = [
   "autoResumeLimitedThreads",
   "switchLimitedAccounts",
   "autoResetCodexUsage",
+  "spreadDelegatedTasks",
   "snoozeLimitedThreads",
   "snoozePresets",
   "newWorktreesStartFromOrigin",

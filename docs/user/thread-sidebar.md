@@ -310,6 +310,11 @@ never used. The thread notes which account it moved to, and messages queued
 behind the limit move with it. When every compatible account is limited, the
 thread waits until one of them resets.
 
+Enable **Spread delegated tasks across accounts** in the same settings to start
+each task an agent delegates on the compatible account with the most quota
+left, instead of the thread's own account. Only accounts with subscription
+limits are used, and the thread itself stays on its account.
+
 On web and desktop, use **Agents** to follow work delegated to subagents. Click
 a subagent there or on its conversation card to open it in the right panel,
 beside the thread you are in. See

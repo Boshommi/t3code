@@ -113,6 +113,7 @@ export function AutoSettleSettingsRows(props: {
       snoozeLimitedThreads?: boolean;
       switchLimitedAccounts?: boolean;
       autoResetCodexUsage?: boolean;
+      spreadDelegatedTasks?: boolean;
     },
   ) => props.write(patch);
 
@@ -178,6 +179,16 @@ export function AutoSettleSettingsRows(props: {
             value={uniformMobileSetting(displayTargets, "autoResetCodexUsage")}
             disabled={disabledFor("autoResetCodexUsage")}
             onValueChange={(value) => writeToAll({ autoResetCodexUsage: value })}
+          />
+          <SettingsSwitchRow
+            icon="arrow.left.arrow.right"
+            label={gt("Spread delegated tasks across accounts")}
+            subtitle={gt(
+              "Start each delegated task on the account with the most quota left among the accounts that share the thread's provider, instead of always the thread's own account.",
+            )}
+            value={uniformMobileSetting(displayTargets, "spreadDelegatedTasks")}
+            disabled={disabledFor("spreadDelegatedTasks")}
+            onValueChange={(value) => writeToAll({ spreadDelegatedTasks: value })}
           />
         </SettingsSection>
       ) : null}
