@@ -5626,5 +5626,7 @@
   "020a8858e1e6dcef": "Back in {duration}",
   "72c259ca8447ebce": "Back at {time}",
   "ef7f165ede75bda9": "Switch accounts at limits",
-  "c3172a6d70ae6d47": "When an account reaches its usage limit, continue the thread on the account with the most quota left. Only accounts that can resume the thread are used."
+  "c3172a6d70ae6d47": "When an account reaches its usage limit, continue the thread on the account with the most quota left. Only accounts that can resume the thread are used.",
+  "cf867e912161bab9": "Use Codex resets automatically",
+  "20e09e88ba359ccd": "Spend a banked Codex reset credit when a session or weekly limit has 2% or less remaining. Applies to local accounts and connected usage hubs."
 }

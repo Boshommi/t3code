@@ -502,6 +502,12 @@ export const SETTINGS_SEARCH_ITEMS = [
     searchTerms: [msg("usage quota rate limit account rotate failover multiple accounts")],
   },
   {
+    id: "auto-reset-codex-usage",
+    title: msg("Use Codex resets automatically"),
+    to: "/settings/threads",
+    searchTerms: [msg("usage quota rate limit reset credit ticket banked redeem")],
+  },
+  {
     id: "auto-resume-limited-threads",
     title: msg("Resume after usage limits"),
     to: "/settings/threads",

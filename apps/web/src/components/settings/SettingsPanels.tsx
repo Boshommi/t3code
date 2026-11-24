@@ -567,6 +567,9 @@ export function useSettingsRestore(onRestored?: () => void) {
     ...(settings.switchLimitedAccounts !== DEFAULT_UNIFIED_SETTINGS.switchLimitedAccounts
       ? [gt("Switch accounts at limits")]
       : []),
+    ...(settings.autoResetCodexUsage !== DEFAULT_UNIFIED_SETTINGS.autoResetCodexUsage
+      ? [gt("Use Codex resets automatically")]
+      : []),
     ...(!Equal.equals(settings.snoozePresets, DEFAULT_UNIFIED_SETTINGS.snoozePresets)
       ? [gt("Snooze options")]
       : []),
@@ -749,6 +752,7 @@ export function useSettingsRestore(onRestored?: () => void) {
       autoResumeLimitedThreads: DEFAULT_UNIFIED_SETTINGS.autoResumeLimitedThreads,
       snoozeLimitedThreads: DEFAULT_UNIFIED_SETTINGS.snoozeLimitedThreads,
       switchLimitedAccounts: DEFAULT_UNIFIED_SETTINGS.switchLimitedAccounts,
+      autoResetCodexUsage: DEFAULT_UNIFIED_SETTINGS.autoResetCodexUsage,
       snoozePresets: DEFAULT_UNIFIED_SETTINGS.snoozePresets,
       responseStreamingMode: DEFAULT_UNIFIED_SETTINGS.responseStreamingMode,
       enableProviderUpdateChecks: DEFAULT_UNIFIED_SETTINGS.enableProviderUpdateChecks,
@@ -2120,6 +2124,24 @@ export function ThreadsSettingsPanel() {
                 updateSettings({ switchLimitedAccounts: Boolean(checked) })
               }
               aria-label={gt("Switch accounts at limits")}
+            />
+          }
+        />
+        <SettingsRow
+          serverScoped
+          {...setting("auto-reset-codex-usage")}
+          description={gt(
+            "Spend a banked Codex reset credit when a session or weekly limit has 2% or less remaining. Applies to local accounts and connected usage hubs.",
+          )}
+          settingKeys={["autoResetCodexUsage"]}
+          control={
+            <ScopedSwitch
+              settingKeys={["autoResetCodexUsage"]}
+              checked={settings.autoResetCodexUsage}
+              onCheckedChange={(checked) =>
+                updateSettings({ autoResetCodexUsage: Boolean(checked) })
+              }
+              aria-label={gt("Use Codex resets automatically")}
             />
           }
         />
