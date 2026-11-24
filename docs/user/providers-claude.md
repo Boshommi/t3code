@@ -6,36 +6,27 @@ shared provider settings.
 
 ## Separate accounts or configurations
 
-Use a separate Claude config directory for each account. This also works for named
-presets that need different Claude settings or a router connection.
+To add another Claude account, open **Settings > Providers**, choose **Add provider**,
+and pick Claude. Leave the directory fields empty, then choose **Sign in** and open the
+sign-in page in any browser. Paste the code it shows back into T3 Code. This works for
+remote environments too, without a terminal on that machine. **Sign in** on the default
+Claude instance signs in the machine's normal Claude login.
 
-Keep your existing account in the default directory. On the environment's machine,
-create the second login:
+The new account keeps its login in its own **Account directory**
+(`~/.claude-t3/<instance>`) and shares conversations, settings, skills, and agents
+with the default Claude directory, so existing threads can move to it from the model
+picker. User-level MCP servers and project trust live in each account's own
+`.claude.json`. To use the account from the Claude CLI on that machine, run
+`CLAUDE_CONFIG_DIR=~/.claude-t3/<instance> claude`.
 
-```bash
-mkdir -p ~/.claude_personal
-CLAUDE_CONFIG_DIR=~/.claude_personal claude auth login
-```
+To keep a setup fully isolated, including its conversations, give the instance its own
+**CLAUDE_CONFIG_DIR path** and leave **Account directory** empty. This also works for
+named presets that need different Claude settings or a router connection. The setting
+changes `CLAUDE_CONFIG_DIR`, leaving `HOME` and the system keychain location intact.
+Threads can switch only between Claude instances that share a config directory.
 
-Add another Claude instance in **Settings > Providers**:
-
-| Instance        | Binary path | CLAUDE_CONFIG_DIR path |
-| --------------- | ----------- | ---------------------- |
-| Claude Work     | `claude`    | Leave empty            |
-| Claude Personal | `claude`    | `~/.claude_personal`   |
-
-On mobile, tap **Add Claude account** in **Settings > Providers** and enter a name and the
-config folder. The login itself still happens on the environment's machine.
-
-An empty config-directory setting uses Claude Code's normal configuration. The
-custom setting changes `CLAUDE_CONFIG_DIR`, leaving `HOME` and the system keychain
-location intact. Use the same variable for the login command. Setting `HOME`
-instead can put credentials where this provider will not find them.
-
-Check the account reported in provider settings after signing in. Existing
-threads can switch only between Claude instances with the same config directory.
-Separate account directories stay isolated, including their local conversation
-state. Claude does not have Codex's shared-home and shadow-home arrangement.
+On mobile, tap **Add Claude account** in **Settings > Providers** and enter a name and
+the config folder it is signed in with.
 
 For presets that differ only in API keys or endpoints, use the instance's
 **Environment variables**. Variable assignments do not belong in **Launch arguments**.

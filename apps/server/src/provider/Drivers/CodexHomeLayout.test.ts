@@ -6,12 +6,8 @@ import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
 
 import { CodexSettings } from "@t3tools/contracts";
-import {
-  CodexShadowHomeEntryConflictError,
-  CodexShadowHomePathConflictError,
-  materializeCodexShadowHome,
-  resolveCodexHomeLayout,
-} from "./CodexHomeLayout.ts";
+import { materializeCodexShadowHome, resolveCodexHomeLayout } from "./CodexHomeLayout.ts";
+import { ShadowHomeEntryConflictError, ShadowHomePathConflictError } from "./ShadowHome.ts";
 import { symlinksSupported } from "@t3tools/shared/testing/symlinks";
 const decodeCodexSettingsValue = Schema.decodeSync(CodexSettings);
 
@@ -319,7 +315,7 @@ it.layer(NodeServices.layer)("CodexHomeLayout", (it) => {
 
         const error = yield* materializeCodexShadowHome(layout).pipe(Effect.flip);
 
-        expect(error).toBeInstanceOf(CodexShadowHomePathConflictError);
+        expect(error).toBeInstanceOf(ShadowHomePathConflictError);
         expect(error).toMatchObject({
           sharedHomePath: sharedHome,
           effectiveHomePath: sharedHome,
@@ -350,7 +346,7 @@ it.layer(NodeServices.layer)("CodexHomeLayout", (it) => {
 
           const error = yield* materializeCodexShadowHome(layout).pipe(Effect.flip);
 
-          expect(error).toBeInstanceOf(CodexShadowHomeEntryConflictError);
+          expect(error).toBeInstanceOf(ShadowHomeEntryConflictError);
           expect(error).toMatchObject({
             sharedHomePath: sharedHome,
             effectiveHomePath: shadowHome,

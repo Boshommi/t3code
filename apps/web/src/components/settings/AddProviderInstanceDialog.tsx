@@ -54,6 +54,7 @@ import {
   resolveAcpRegistryWizardNavigation,
   resolveWizardNavigation,
   updateProviderIdentityDraft,
+  withClaudeAccountDirectory,
   type ProviderIdentityDraft,
   type WizardNavigation,
 } from "./AddProviderInstanceDialog.logic";
@@ -250,6 +251,8 @@ export function AddProviderInstanceDialog({
 
   const configDraft = configByDriver[driver] ?? EMPTY_CONFIG_DRAFT;
   const isLocalAcp = isAcpRegistry && isManualAcpConfiguration && configDraft.source === "local";
+  // Claude signs in from the app, so a new account goes straight to its sign-in step.
+  const signsInAfterCreate = (isAcpRegistry && !isLocalAcp) || driver === "claudeAgent";
   const localCommandPath =
     typeof configDraft.commandPath === "string" ? configDraft.commandPath.trim() : "";
   const manualAgentId = typeof configDraft.agentId === "string" ? configDraft.agentId.trim() : "";
@@ -399,7 +402,9 @@ export function AddProviderInstanceDialog({
     const config =
       driver === "codex"
         ? { ...configByDriver[driver], setupMode: "existing" }
-        : (configByDriver[driver] ?? {});
+        : driver === "claudeAgent"
+          ? withClaudeAccountDirectory(configByDriver[driver] ?? {}, instanceId)
+          : (configByDriver[driver] ?? {});
     const hasConfig = Object.keys(config).length > 0;
     const normalizedAccentColor = normalizeProviderAccentColor(accentColor);
 
@@ -432,7 +437,7 @@ export function AddProviderInstanceDialog({
       return;
     }
     onCreated?.(brandedId, driver);
-    if (isAcpRegistry && !isLocalAcp) {
+    if (signsInAfterCreate) {
       setCreatedInstanceId(brandedId);
       setIsSaving(false);
       setWizardStep(2);
@@ -810,7 +815,7 @@ export function AddProviderInstanceDialog({
                 >
                   {isSaving
                     ? gt("Adding...")
-                    : isAcpRegistry && !isLocalAcp
+                    : signsInAfterCreate
                       ? gt("Continue to sign-in")
                       : gt("Add instance")}
                 </Button>

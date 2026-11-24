@@ -14,6 +14,9 @@ import { expandHomePath } from "@t3tools/provider-core/server/pathExpansion";
 
 import { claudeAccountConfigPath, readClaudeOauthAccount } from "../claudeResetCredits.ts";
 
+type ClaudeConfigDirSettings = Pick<ClaudeSettings, "homePath"> &
+  Partial<Pick<ClaudeSettings, "shadowHomePath">>;
+
 type ClaudeSkillScope = "user" | "project";
 
 type ClaudeSkillRoot = {
@@ -446,12 +449,14 @@ const pluginSkillRoots = Effect.fn("pluginSkillRoots")(function* (
 
 /** The `<org>_<account>` folder Claude syncs the signed-in account's claude.ai plugins into. */
 const resolveSyncedPluginBucket = Effect.fn("resolveSyncedPluginBucket")(function* (
-  config: Pick<ClaudeSettings, "homePath">,
+  config: ClaudeConfigDirSettings,
   configDirPath: string,
   environment: NodeJS.ProcessEnv,
 ) {
   const accountConfigPath = yield* claudeAccountConfigPath(
-    config.homePath.trim() || environment.CLAUDE_CONFIG_DIR?.trim() ? configDirPath : undefined,
+    config.homePath.trim() || config.shadowHomePath?.trim() || environment.CLAUDE_CONFIG_DIR?.trim()
+      ? configDirPath
+      : undefined,
   );
   const account = yield* readClaudeOauthAccount(accountConfigPath);
   const organizationId = environment.CLAUDE_CODE_ORGANIZATION_UUID ?? account?.organizationUuid;
@@ -653,13 +658,14 @@ const discoverPluginSkillRoots = Effect.fn("discoverPluginSkillRoots")(function*
 });
 
 const resolveClaudeConfigDirPath = Effect.fn("resolveClaudeConfigDirPath")(function* (
-  config: Pick<ClaudeSettings, "homePath">,
+  config: ClaudeConfigDirSettings,
   environment: NodeJS.ProcessEnv,
   cwd?: string,
 ): Effect.fn.Return<string, never, Path.Path> {
   const path = yield* Path.Path;
   const home = yield* HostProcess.HomeDirectory;
-  const homePath = config.homePath.trim();
+  // An account directory links shared settings and skills, and holds the account's own records.
+  const homePath = config.shadowHomePath?.trim() || config.homePath.trim();
   if (homePath.length > 0) {
     return path.resolve(expandHomePath(homePath, home));
   }
@@ -685,7 +691,7 @@ const decodeSettingsEnv = Schema.decodeUnknownEffect(
 
 /** The `env` values T3 Code reads from Claude's user and managed settings; later files win. */
 export const readClaudeSettingsEnv = Effect.fn("readClaudeSettingsEnv")(function* (
-  config: Pick<ClaudeSettings, "homePath">,
+  config: ClaudeConfigDirSettings,
   cwd: string | undefined,
   environment: NodeJS.ProcessEnv,
 ): Effect.fn.Return<typeof SettingsEnv.Type, never, FileSystem.FileSystem | Path.Path> {
@@ -717,7 +723,7 @@ const decodeSettingsRecord = Schema.decodeUnknownEffect(
 
 /** Claude's user settings file as written; undefined when it is missing or not a JSON object. */
 export const readClaudeUserSettings = Effect.fn("readClaudeUserSettings")(function* (
-  config: Pick<ClaudeSettings, "homePath">,
+  config: ClaudeConfigDirSettings,
   cwd: string | undefined,
   environment: NodeJS.ProcessEnv,
 ): Effect.fn.Return<Record<string, unknown> | undefined, never, FileSystem.FileSystem | Path.Path> {
@@ -787,7 +793,7 @@ export function claudeLaunchArgPluginDirectories(launchArgs?: string): ReadonlyA
 
 /** First name wins: managed skills, then user skills, then project skills. */
 export const discoverClaudeSkills = Effect.fn("discoverClaudeSkills")(function* (
-  config: Pick<ClaudeSettings, "homePath"> & Partial<Pick<ClaudeSettings, "launchArgs">>,
+  config: ClaudeConfigDirSettings & Partial<Pick<ClaudeSettings, "launchArgs">>,
   cwd?: string,
   environment?: NodeJS.ProcessEnv,
 ): Effect.fn.Return<ReadonlyArray<ServerProviderSkill>, never, FileSystem.FileSystem | Path.Path> {
