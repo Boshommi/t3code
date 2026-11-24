@@ -138,6 +138,8 @@ interface AcpRegistrySearchStepProps {
   readonly onPrepared: (agent: AcpRegistrySearchAgent) => void;
   readonly onManualConfiguration: () => void;
   readonly onLocalConfiguration?: () => void;
+  /** A local command pre-filled with DeepSeek Harness's `dsh --profile acp`. */
+  readonly onDeepSeekHarnessConfiguration?: () => void;
 }
 
 export function AcpRegistrySearchStep({
@@ -147,6 +149,7 @@ export function AcpRegistrySearchStep({
   onPrepared,
   onManualConfiguration,
   onLocalConfiguration,
+  onDeepSeekHarnessConfiguration,
 }: AcpRegistrySearchStepProps) {
   const gt = useGT();
   const canManageProviders = useEnvironmentScope(environmentId, AuthProvidersManageScope);
@@ -207,6 +210,18 @@ export function AcpRegistrySearchStep({
             variant="outline"
           >
             <T>Local ACP command</T>
+          </Button>
+        ) : null}
+        {onDeepSeekHarnessConfiguration ? (
+          <Button
+            disabled={preparingId !== null}
+            onClick={onDeepSeekHarnessConfiguration}
+            size="sm"
+            type="button"
+            variant="outline"
+          >
+            {/* oxlint-disable-next-line t3code/no-untranslated-copy -- product name */}
+            DeepSeek Harness
           </Button>
         ) : null}
       </form>

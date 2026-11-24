@@ -76,6 +76,12 @@ const DRIVER_OPTIONS = providerClients.definitions.filter(
 const FEATURED_DRIVER_OPTIONS = DRIVER_OPTIONS.filter((option) => option.featured !== false);
 const MORE_DRIVER_OPTIONS = DRIVER_OPTIONS.filter((option) => option.featured === false);
 const EMPTY_CONFIG_DRAFT: Record<string, unknown> = {};
+const DEEPSEEK_HARNESS_LOCAL_ACP = {
+  // oxlint-disable-next-line t3code/no-untranslated-copy -- product name
+  label: "DeepSeek Harness",
+  commandPath: "dsh",
+  commandArgs: ["--profile", "acp"],
+} as const;
 function validateInstanceId(
   id: string,
   existing: ReadonlySet<string>,
@@ -361,17 +367,19 @@ export function AddProviderInstanceDialog({
     setHasAttemptedSubmit(false);
   };
 
-  const handleLocalAcpConfiguration = () => {
+  const handleLocalAcpConfiguration = (preset?: typeof DEEPSEEK_HARNESS_LOCAL_ACP) => {
     setDriver(ACP_REGISTRY_DRIVER_KIND);
     setSelectedAcp(null);
     setIsManualAcpConfiguration(true);
     setConfigByDriver((existing) => ({
       ...existing,
-      [ACP_REGISTRY_DRIVER_KIND]: { source: "local", commandArgs: [] },
+      [ACP_REGISTRY_DRIVER_KIND]: preset
+        ? { source: "local", commandPath: preset.commandPath, commandArgs: [...preset.commandArgs] }
+        : { source: "local", commandArgs: [] },
     }));
     setIdentityByDriver((existing) =>
       updateProviderIdentityDraft(existing, ACP_REGISTRY_DRIVER_KIND, {
-        label: gt("Local ACP"),
+        label: preset?.label ?? gt("Local ACP"),
         instanceIdOverride: null,
       }),
     );
@@ -596,7 +604,10 @@ export function AddProviderInstanceDialog({
                             providerInstances={settings.providerInstances}
                             onPrepared={handleAcpPrepared}
                             onManualConfiguration={handleManualAcpConfiguration}
-                            onLocalConfiguration={handleLocalAcpConfiguration}
+                            onLocalConfiguration={() => handleLocalAcpConfiguration()}
+                            onDeepSeekHarnessConfiguration={() =>
+                              handleLocalAcpConfiguration(DEEPSEEK_HARNESS_LOCAL_ACP)
+                            }
                           />
                           {isAcpRegistry && hasAttemptedSubmit && acpSelectionError ? (
                             <p className="mt-2 text-2xs text-destructive">{acpSelectionError}</p>
