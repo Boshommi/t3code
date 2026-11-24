@@ -33,6 +33,7 @@ import {
   toggleNewProviderEnvironment,
   updateNewProvider,
   updateNewProviderText,
+  withClaudeAccountFolder,
 } from "./newProvider.ts";
 import type { ProvidersEnvironment } from "./providersMatrix.ts";
 
@@ -86,6 +87,27 @@ describe("new provider", () => {
         config: { homePath: "~/.claude-work" },
       },
     });
+  });
+
+  it("gives a Claude account without a folder its own, unless the user chose one", () => {
+    const mac = environment("mac");
+    let form = chooseNewProvider(newProviderForm([mac]), claude, uuid);
+    form = updateNewProvider(form, { label: "Work" });
+    expect(view(form, mac).sent?.instance.config).toEqual({
+      shadowHomePath: "~/.claude-t3/claudeAgent_work",
+    });
+
+    const account = { driver: claude.driverKind, enabled: true };
+    for (const chosen of [
+      { ...account, config: { shadowHomePath: "~/accounts/work" } },
+      {
+        ...account,
+        environment: [{ name: "CLAUDE_CONFIG_DIR", value: "~/.claude-work", sensitive: false }],
+      },
+      { driver: ProviderDriverKind.make("codex"), enabled: true },
+    ]) {
+      expect(withClaudeAccountFolder(chosen, "x")).toBe(chosen);
+    }
   });
 
   it("adds an agent only where its download worked", async () => {

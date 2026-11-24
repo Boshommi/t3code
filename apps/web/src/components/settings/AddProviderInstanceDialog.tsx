@@ -9,6 +9,7 @@ import {
   newProviderInstance,
   newProviderInstanceId,
   newProviderInstanceIdProblem,
+  withClaudeAccountFolder,
   newProviderNameProblem,
   takenProviderInstanceIds,
 } from "@t3tools/client-runtime/new-provider";
@@ -472,7 +473,7 @@ export function AddProviderInstanceDialog({
     const result = await persistProviderInstance({
       operation: "create",
       instanceId: id,
-      instance: newProviderInstance({ ...draft, driver, label }),
+      instance: withClaudeAccountFolder(newProviderInstance({ ...draft, driver, label }), id),
     });
     setIsSaving(false);
     if (result._tag === "Failure") {

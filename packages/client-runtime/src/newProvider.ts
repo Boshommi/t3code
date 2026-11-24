@@ -243,6 +243,27 @@ export function newProviderInstance(draft: NewProviderDraft): ProviderInstanceCo
   };
 }
 
+/**
+ * A new Claude account with no folder of its own gets one that shares conversations with the
+ * default Claude folder, so existing threads can continue on it. A folder the user chose stays.
+ */
+export function withClaudeAccountFolder(
+  instance: ProviderInstanceConfig,
+  instanceId: string,
+): ProviderInstanceConfig {
+  if (instance.driver !== "claudeAgent") return instance;
+  const config = configOf(instance);
+  const isSet = (value: unknown) => typeof value === "string" && value.trim().length > 0;
+  if (
+    isSet(config.homePath) ||
+    isSet(config.shadowHomePath) ||
+    instance.environment?.some(({ name }) => name === "CLAUDE_CONFIG_DIR")
+  ) {
+    return instance;
+  }
+  return { ...instance, config: { ...config, shadowHomePath: `~/.claude-t3/${instanceId}` } };
+}
+
 type ReadyEnvironment = ProvidersEnvironment & {
   readonly config: NonNullable<ProvidersEnvironment["config"]>;
 };
@@ -1084,7 +1105,7 @@ export function newProviderView(
       ? null
       : {
           instanceId: ProviderInstanceId.make(instanceId),
-          instance: edited,
+          instance: withClaudeAccountFolder(edited, instanceId),
         });
   return {
     option,
