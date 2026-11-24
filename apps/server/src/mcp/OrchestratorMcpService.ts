@@ -65,6 +65,7 @@ import {
   type ScheduledTaskUpsertInput,
   scheduledTaskEffectiveSendMode,
   scheduledTaskThreadMode,
+  type ProviderInstanceId,
   type ServerProvider,
   type ServerProviderModel,
   ThreadId,
@@ -77,6 +78,7 @@ import {
 } from "@t3tools/contracts";
 import { expandAssistantCitationsForProvider } from "@t3tools/shared/assistantCitations";
 import { getProviderOptionCurrentValue, withLegacyUltracodeEffort } from "@t3tools/shared/model";
+import { tightestLimitWindow } from "@t3tools/shared/usageLimits";
 import { backgroundWorkHoldsCompletion } from "@t3tools/shared/orchestrationV2PendingBackgroundWork";
 import { runRanAfter } from "@t3tools/shared/orchestrationV2ThreadError";
 import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
@@ -137,6 +139,7 @@ import * as ProviderInstanceRegistry from "../provider/ProviderInstanceRegistry.
 import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
 import * as ScheduledTaskService from "../scheduledTasks/ScheduledTaskService.ts";
 import * as ServerSettings from "../serverSettings.ts";
+import { pickRoutingAccount } from "../orchestration-v2/AccountRoutingWorker.ts";
 import {
   clientModeCeiling,
   type McpInvocationScope,
@@ -605,6 +608,74 @@ function followParentAccount(input: {
     return input.target;
   }
   return { ...input.target, providerInstanceId: parentInstanceId };
+}
+
+interface AccountBalancing {
+  readonly isEnabledForProject: (instanceId: ProviderInstanceId) => boolean;
+  readonly nowMs: number;
+}
+
+/**
+ * A child starts its own conversation, so any login of the parent's harness can take it without
+ * losing prompt cache. Moving it to the one with the most quota left keeps a busy thread from
+ * draining a single account. Accounts without a reading may bill per request, so the parent's
+ * account is kept when either side has none.
+ */
+function balanceDelegatedAccount(
+  input: Parameters<typeof followParentAccount>[0] & AccountBalancing,
+): OrchestratorMcpTarget | undefined {
+  const target = followParentAccount(input);
+  const parentSelection = input.parent.thread.modelSelection;
+  if (
+    target?.providerInstanceId !== undefined &&
+    target.providerInstanceId !== parentSelection.instanceId
+  ) {
+    return target;
+  }
+  const parentProvider = input.providers.find(
+    (provider) => provider.instanceId === parentSelection.instanceId,
+  );
+  if (
+    parentProvider === undefined ||
+    (target?.driverKind !== undefined && target.driverKind !== parentProvider.driver)
+  ) {
+    return target;
+  }
+  const model = target?.model ?? parentSelection.model;
+  const best = pickRoutingAccount({
+    limitedInstanceId: parentSelection.instanceId,
+    models: [model],
+    providers: input.providers,
+    blockedUntil: new Map(),
+    isEnabledForProject: input.isEnabledForProject,
+    nowMs: input.nowMs,
+  });
+  const parentLeft = tightestLimitWindow(parentProvider.usageLimits, input.nowMs)?.remaining;
+  const bestLeft = tightestLimitWindow(best?.usageLimits, input.nowMs)?.remaining;
+  if (
+    best === null ||
+    parentLeft === undefined ||
+    bestLeft === undefined ||
+    bestLeft <= parentLeft
+  ) {
+    return target;
+  }
+  // Options only inherit on the parent's own instance, so carry them over explicitly.
+  const inherited =
+    model === parentSelection.model && target?.options?.length !== 0
+      ? (parentSelection.options ?? [])
+      : [];
+  const options = [
+    ...new Map(
+      [...inherited, ...(target?.options ?? [])].map((selection) => [selection.id, selection]),
+    ).values(),
+  ];
+  return {
+    ...target,
+    providerInstanceId: best.instanceId,
+    model,
+    ...(options.length === 0 && target?.options === undefined ? {} : { options }),
+  };
 }
 
 /** Older persisted selections or providers without descriptors can still hold options a model does not declare. */
@@ -1951,13 +2022,22 @@ const make = Effect.gen(function* () {
       .pipe(Effect.mapError(threadManagementFailure));
 
   const resolveTargetRechecking = (
-    requested: Parameters<typeof resolveTarget>[0] & { readonly cwd: string | undefined },
+    requested: Parameters<typeof resolveTarget>[0] & {
+      readonly cwd: string | undefined;
+      readonly balanceAccounts?: AccountBalancing;
+    },
   ) => {
     // A receipt replay keeps the account the accepted command already chose.
     const input =
       requested.skipProjectEnablementFilter === true
         ? requested
-        : { ...requested, target: followParentAccount(requested) };
+        : {
+            ...requested,
+            target:
+              requested.balanceAccounts === undefined
+                ? followParentAccount(requested)
+                : balanceDelegatedAccount({ ...requested, ...requested.balanceAccounts }),
+          };
     const instanceId =
       input.target?.providerInstanceId ??
       (input.target?.driverKind === undefined
@@ -3410,6 +3490,9 @@ const make = Effect.gen(function* () {
         operation: "delegate-task",
       });
       const isRetryOfAcceptedDelegation = yield* threadManagement.hasReceipt(commandId);
+      const settings = yield* serverSettings.getSettings.pipe(
+        Effect.mapError(() => failure("orchestration_error", "Unable to read server settings.")),
+      );
       const target = yield* resolveTargetRechecking({
         parent,
         target: input.target,
@@ -3417,6 +3500,19 @@ const make = Effect.gen(function* () {
         cwd: yield* parentWorkspaceCwd(parent),
         skipProjectEnablementFilter: isRetryOfAcceptedDelegation,
         skipAgentModeRefusal: isRetryOfAcceptedDelegation,
+        ...(settings.spreadDelegatedTasks
+          ? {
+              balanceAccounts: {
+                isEnabledForProject: (instanceId: ProviderInstanceId) =>
+                  resolveProjectProviderInstanceEnabled(
+                    settings,
+                    parent.thread.projectId,
+                    instanceId,
+                  ),
+                nowMs: yield* Clock.currentTimeMillis,
+              },
+            }
+          : {}),
       });
       const runtimeMode = yield* resolveRuntimeMode(
         parent.thread.runtimeMode,
