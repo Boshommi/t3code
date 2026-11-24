@@ -51,7 +51,11 @@ import { VcsAutomaticFetchInterval } from "./VcsAutomaticFetchInterval.ts";
 import { gitConfigEnv, serverGitConfigEnv, unsetInheritedRepositoryEnv } from "./VcsProcess.ts";
 import { makeWorktreeCheckoutCache } from "./worktreeCheckoutCache.ts";
 import { removeLinkedWorktree } from "./worktreeRemoval.ts";
-import { resolveWorktreesDirectory } from "../worktreesDirectory.ts";
+import {
+  projectWorktreesDirectory,
+  resolveWorktreesDirectory,
+  withProjectWorktreesExcluded,
+} from "../worktreesDirectory.ts";
 import {
   parseRemoteNames,
   parseRemoteNamesInGitOrder,
@@ -5955,6 +5959,30 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
     }
   });
 
+  // `<main checkout>/.t3/worktrees`, kept out of every checkout's status through `info/exclude`.
+  const prepareProjectWorktreesDirectory = Effect.fn("prepareProjectWorktreesDirectory")(function* (
+    commonDir: string,
+  ) {
+    const excludePath = path.join(commonDir, "info", "exclude");
+    yield* Effect.gen(function* () {
+      const existing = yield* fileSystem
+        .readFileString(excludePath)
+        .pipe(Effect.catchReason("PlatformError", "NotFound", () => Effect.succeed("")));
+      const next = withProjectWorktreesExcluded(existing);
+      if (next === existing) return;
+      yield* fileSystem.makeDirectory(path.dirname(excludePath), { recursive: true });
+      yield* fileSystem.writeFileString(excludePath, next);
+    }).pipe(
+      Effect.catch((cause) =>
+        Effect.logWarning("could not exclude in-project worktrees from the main checkout", {
+          excludePath,
+          cause,
+        }),
+      ),
+    );
+    return projectWorktreesDirectory(path.dirname(commonDir), path);
+  });
+
   const createWorktree: GitVcsDriver.GitVcsDriver["Service"]["createWorktree"] = Effect.fn(
     "createWorktree",
   )(function* (input, options) {
@@ -5965,12 +5993,17 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
     const repoName = path.basename(path.resolve(input.cwd));
     let worktreePath = input.path;
     if (worktreePath == null) {
-      const parentDir = resolveWorktreesDirectory(
-        options?.worktreesDirectory ?? "",
-        worktreesDir,
-        path,
-        yield* HostProcess.HomeDirectory,
-      );
+      const setting = options?.worktreesDirectory ?? "";
+      const commonDir = yield* readGitCommonDir(input.cwd);
+      // A linked worktree shares the main checkout's common dir, so its worktrees land there too.
+      // A git dir elsewhere (bare, separate, or a submodule's) has no main checkout to hold them.
+      const projectDir =
+        setting === "" && commonDir !== null && path.basename(commonDir) === ".git"
+          ? yield* prepareProjectWorktreesDirectory(commonDir)
+          : null;
+      const parentDir =
+        projectDir ??
+        resolveWorktreesDirectory(setting, worktreesDir, path, yield* HostProcess.HomeDirectory);
       if (parentDir === null) {
         return yield* new GitCommandError({
           operation: "GitVcsDriver.createWorktree",
@@ -5979,7 +6012,7 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
           detail: `The worktree location "${options?.worktreesDirectory}" must be an absolute folder on this machine, not a drive root. Change it in Settings → Worktrees.`,
         });
       }
-      const identity = `${yield* readGitCommonDir(input.cwd)}\0${targetBranch}`;
+      const identity = `${commonDir}\0${targetBranch}`;
       const hash = yield* digest.digest(Digest.sha256, new TextEncoder().encode(identity));
       // UTF-8 bytes bound UTF-16 length too, leaving room for files on Windows.
       let prefix = "";
@@ -5987,7 +6020,11 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
         if (Buffer.byteLength(prefix + character) > 23) break;
         prefix += character;
       }
-      const basePath = path.join(parentDir, repoName, `${prefix}-${Hex.encode(hash).slice(0, 16)}`);
+      const basePath = path.join(
+        parentDir,
+        ...(projectDir === null ? [repoName] : []),
+        `${prefix}-${Hex.encode(hash).slice(0, 16)}`,
+      );
       // The name is stable per branch, so a folder left by an earlier worktree must not block it.
       worktreePath = basePath;
       for (
