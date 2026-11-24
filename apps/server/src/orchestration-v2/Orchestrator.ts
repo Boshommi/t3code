@@ -264,6 +264,11 @@ import {
 } from "./ThreadForkService.ts";
 import { canShareGroup, newGroupFor } from "./threadGroups.ts";
 import { planThreadDeletion } from "./ThreadDeletion.ts";
+import {
+  isShellCommandTurnItem,
+  runningShellCommandTurnItem,
+  shellCommandTurnItemId,
+} from "./ShellCommands.ts";
 import type * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
 import * as ServerSettings from "../serverSettings.ts";
 import { limitRecoveryCommand } from "./usageLimitRecovery.ts";
@@ -843,6 +848,8 @@ function commandThreadId(command: OrchestrationV2ServerCommand): ThreadId {
     case "link_request.record":
     case "feedback_request.record":
     case "handoff_request.record":
+    case "thread.shell-command.run":
+    case "thread.shell-command.complete":
       return command.threadId;
     case "thread.fork":
     case "thread.merge_back":
@@ -12669,6 +12676,93 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     },
   );
 
+  const dispatchShellCommandRun = Effect.fn("orchestrationV2.dispatch.shellCommandRun")(function* (
+    command: Extract<OrchestrationV2Command, { readonly type: "thread.shell-command.run" }>,
+    events: Ref.Ref<Array<OrchestrationV2DomainEvent>>,
+  ) {
+    const thread = yield* projectionStore
+      .getThread(command.threadId)
+      .pipe(
+        Effect.mapError(
+          (cause) => new OrchestratorProjectionError({ threadId: command.threadId, cause }),
+        ),
+      );
+    if (thread.deletedAt !== null) {
+      return yield* new OrchestratorDispatchError({
+        commandId: command.commandId,
+        commandType: command.type,
+        cause: `Thread ${thread.id} is deleted.`,
+      });
+    }
+    const now = yield* DateTime.now;
+    yield* emit(
+      events,
+      command,
+    )<OrchestrationV2DomainEvent>({
+      type: "turn-item.updated",
+      threadId: thread.id,
+      occurredAt: now,
+      payload: runningShellCommandTurnItem({
+        thread,
+        id: shellCommandTurnItemId(command.commandId),
+        command: command.command,
+        now,
+      }),
+    });
+  });
+
+  const dispatchShellCommandComplete = Effect.fn("orchestrationV2.dispatch.shellCommandComplete")(
+    function* (
+      command: Extract<
+        OrchestrationV2InternalCommand,
+        { readonly type: "thread.shell-command.complete" }
+      >,
+      events: Ref.Ref<Array<OrchestrationV2DomainEvent>>,
+    ) {
+      const { thread, item } = yield* Effect.all({
+        thread: projectionStore.findThread(command.threadId),
+        item: projectionStore.getTurnItem({
+          threadId: command.threadId,
+          itemId: command.turnItemId,
+        }),
+      }).pipe(
+        Effect.mapError(
+          (cause) => new OrchestratorProjectionError({ threadId: command.threadId, cause }),
+        ),
+      );
+      // A deleted thread keeps no new rows, and a row recovery already ended stays ended.
+      if (
+        thread === null ||
+        thread.deletedAt !== null ||
+        item === null ||
+        !isShellCommandTurnItem(item) ||
+        item.status !== "running"
+      ) {
+        return;
+      }
+      const now = yield* DateTime.now;
+      yield* emit(
+        events,
+        command,
+      )<OrchestrationV2DomainEvent>({
+        type: "turn-item.updated",
+        threadId: thread.id,
+        occurredAt: now,
+        payload: {
+          ...item,
+          status: command.status,
+          output: command.output,
+          ...(command.exitCode === undefined ? {} : { exitCode: command.exitCode }),
+          ...(command.outputIndicatesFailure === undefined
+            ? {}
+            : { outputIndicatesFailure: command.outputIndicatesFailure }),
+          completedAt: now,
+          updatedAt: now,
+        },
+      });
+    },
+  );
+
   const dispatchSecretRequestRecord = Effect.fn("orchestrationV2.dispatch.secretRequestRecord")(
     function* (
       command: Extract<OrchestrationV2InternalCommand, { readonly type: "secret_request.record" }>,
@@ -18993,6 +19087,12 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       case "link_request.record":
         yield* dispatchLinkRequestRecord(command, events, effects);
         break;
+      case "thread.shell-command.run":
+        yield* dispatchShellCommandRun(command, events);
+        break;
+      case "thread.shell-command.complete":
+        yield* dispatchShellCommandComplete(command, events);
+        break;
       default:
         return yield* dispatchUnsupported(command);
     }
@@ -19145,6 +19245,8 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           command.type === "queued-run.reorder" ||
           // A group the thread already has changes nothing; a launch claims its command id this way.
           command.type === "thread.group.set" ||
+          // A row recovery ended, or a thread deleted meanwhile, keeps no late result.
+          command.type === "thread.shell-command.complete" ||
           (command.type === "thread.delete" && command.onlyIfUnused === true),
         (_planned) =>
           new OrchestratorDispatchError({

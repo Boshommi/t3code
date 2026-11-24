@@ -27,11 +27,14 @@ export interface TurnItemPositionStoreV2Shape {
     // Keep an existing position even when it lies outside the run's range.
     readonly keepExisting?: boolean;
     readonly moveToEnd?: boolean;
+    // A new run-less item lands in the latest run's range, queued runs included, instead of
+    // before every run, so a client holding a partial timeline does not take it for history.
+    readonly afterLatestRun?: boolean;
   }) => Effect.Effect<number, TurnItemPositionStoreError>;
   readonly normalize: (
     item: OrchestrationV2TurnItem,
     runOrdinal?: number,
-    moveToEnd?: boolean,
+    options?: { readonly moveToEnd?: boolean; readonly afterLatestRun?: boolean },
   ) => Effect.Effect<OrchestrationV2TurnItem, TurnItemPositionStoreError>;
 }
 
@@ -52,13 +55,19 @@ export function preparePosition(
     placement,
     keepExisting,
     moveToEnd,
+    afterLatestRun,
   }: Parameters<TurnItemPositionStoreV2Shape["allocate"]>[0],
 ) {
   const run =
     runOrdinal !== undefined
       ? sql`${runOrdinal}`
-      : sql`(SELECT ordinal FROM orchestration_v2_projection_runs
-    WHERE thread_id = ${threadId} AND run_id = ${runId})`;
+      : runId !== null
+        ? sql`(SELECT ordinal FROM orchestration_v2_projection_runs
+    WHERE thread_id = ${threadId} AND run_id = ${runId})`
+        : afterLatestRun
+          ? sql`(SELECT MAX(ordinal) FROM orchestration_v2_projection_runs
+    WHERE thread_id = ${threadId})`
+          : sql`NULL`;
   const bounds = sql`WITH bounds AS (SELECT ${run} * 1000000 AS base)`;
   const position = sql<{
     readonly ordinal: number;
@@ -124,15 +133,16 @@ export const layer: Layer.Layer<TurnItemPositionStoreV2, never, SqlClient.SqlCli
     return TurnItemPositionStoreV2.of({
       allocate,
       // Per-event normalization shares the enclosing orchestration span.
-      normalize: Effect.fnUntraced(function* (item, runOrdinal, moveToEnd = false) {
+      normalize: Effect.fnUntraced(function* (item, runOrdinal, options) {
         return yield* allocate({
           threadId: item.threadId,
           turnItemId: item.id,
           runId: item.runId,
           // Queued steers keep their submission order until their run starts (see Orchestrator).
           keepExisting: item.status === "pending",
-          moveToEnd,
+          moveToEnd: options?.moveToEnd === true,
           ...(runOrdinal === undefined ? {} : { runOrdinal }),
+          ...(options?.afterLatestRun ? { afterLatestRun: true } : {}),
         }).pipe(Effect.map((ordinal) => (item.ordinal === ordinal ? item : { ...item, ordinal })));
       }),
     });

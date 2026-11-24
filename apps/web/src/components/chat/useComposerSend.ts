@@ -5,6 +5,7 @@ import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import {
   isClearComposerCommand,
   isForkComposerCommand,
+  parseShellCommand,
   parseSideChatCommand,
 } from "@t3tools/shared/composerTrigger";
 import { readWorktreeBaseBranch } from "../../worktreeRepositoryChoiceStore";
@@ -29,6 +30,7 @@ import { isUsageLimitsCommand } from "@t3tools/shared/usageLimits";
 import { isSkillReloadCommand } from "@t3tools/client-runtime/providerSkills";
 import {
   AuthOrchestrationOperateScope,
+  AuthTerminalOperateScope,
   type ComposerContextRecord,
   DEFAULT_MODEL,
   type EnvironmentId,
@@ -40,6 +42,7 @@ import {
   type ThreadId,
   ProviderInteractionMode,
   RuntimeMode,
+  THREAD_SHELL_COMMAND_MAX_CHARS,
 } from "@t3tools/contracts";
 import { wasBootstrapThreadDeleted, wasLaunchThreadIdTaken } from "@t3tools/client-runtime/errors";
 import {
@@ -435,6 +438,9 @@ export function useComposerSend(input: ComposerSendInput) {
   const refreshProviders = useAtomCommand(serverEnvironment.refreshProviders, {
     reportFailure: false,
   });
+  const runThreadShellCommand = useOrchestrationCommand(threadEnvironment.runShellCommand, {
+    reportFailure: false,
+  });
   const refreshLocalStatus = useAtomCommand(vcsEnvironment.refreshLocalStatusForPicker, {
     reportFailure: false,
   });
@@ -632,6 +638,70 @@ export function useComposerSend(input: ComposerSendInput) {
           description: sideChatDisabledReason,
         }),
       );
+      return;
+    }
+    // `!command` runs in the thread's directory and shows up in the transcript. Like `/side`, it
+    // never reaches the agent, so it works while a turn is running.
+    const shellCommand =
+      !directAnnotation &&
+      !queuedRunEdit.isEditing &&
+      !draftHasNonPromptContent(composerDraftTarget)
+        ? parseShellCommand(promptAtSend)
+        : null;
+    if (shellCommand !== null) {
+      const refuse = (title: string, description: string) =>
+        toastManager.add(stackedThreadToast({ type: "warning", title, description }));
+      if (shellCommand.length > THREAD_SHELL_COMMAND_MAX_CHARS) {
+        refuse(
+          m(msg("Command too long")),
+          m(
+            msg`Keep commands under ${{ max: THREAD_SHELL_COMMAND_MAX_CHARS.toLocaleString() }} characters.`,
+          ),
+        );
+        return;
+      }
+      if (!isServerThread) {
+        refuse(
+          m(msg("Send a message first")),
+          m(msg("Commands run in a thread. Start this one, then try again.")),
+        );
+        return;
+      }
+      if (!readEnvironmentScope(environmentId, AuthTerminalOperateScope)) {
+        refuse(
+          m(msg("Command not run")),
+          m(msg("This connection cannot run commands on this environment.")),
+        );
+        return;
+      }
+      setComposerDraftPrompt(composerDraftTarget, "");
+      if (isCurrentRouteThread()) {
+        promptRef.current = "";
+        composerRef.current?.resetCursorState();
+      }
+      const result = await runThreadShellCommand({
+        environmentId,
+        input: { threadId: activeThread.id, command: shellCommand },
+      });
+      if (result._tag === "Failure" && !isAtomCommandInterrupted(result)) {
+        toastManager.add(
+          stackedThreadToast({
+            type: "error",
+            title: m(msg("Could not run the command")),
+            description:
+              thrownErrorMessage(squashAtomCommandFailure(result), m) ??
+              m(msg("Try again in a moment.")),
+          }),
+        );
+        // Give the command back unless the user already started a new draft.
+        const draftAfterFailure = useComposerDraftStore
+          .getState()
+          .getComposerDraft(composerDraftTarget);
+        if ((draftAfterFailure?.prompt ?? "") === "") {
+          setComposerDraftPrompt(composerDraftTarget, promptAtSend);
+          if (isCurrentRouteThread()) promptRef.current = promptAtSend;
+        }
+      }
       return;
     }
     const heldForImages = directAnnotation ? null : holdComposerSend(composerDraftTarget);

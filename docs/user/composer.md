@@ -189,6 +189,17 @@ Type `:skill-name` to use the same skill picker as a text expander on web, deskt
 - After adding or changing skills, plugins, or MCP servers, run **Restart agent session** from the command palette so your next message picks up the new config.
 - Turn on **Settings → Appearance → Thread details → Context window** to view reported context usage. For automatic idle compaction on Claude, see [compact long conversations](./providers-claude.md#compact-long-conversations).
 
+## Run a shell command
+
+On web and desktop, start a message with `!` to run a command instead of sending it
+to the agent, for example `!git status`. It runs once in the thread's working
+directory using your login shell, and the command and its output appear in the
+conversation. The agent does not see the result unless you mention it in a later
+message. Commands stop after two minutes and keep the first 64 KiB of output. They
+work while the agent is working, but need a started thread, and they need terminal
+access when you are connected to a remote environment. `!` followed by a number, such
+as `!12`, stays a message so GitLab merge request references still send.
+
 ## Goals
 
 With Codex, Claude, and OpenCode 2.2.5+, send `/goal <criteria>` (for example, `/goal all tests in packages/api pass`) so the agent keeps working across turns until the goal is met.

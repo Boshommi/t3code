@@ -241,6 +241,15 @@ export function isForkComposerCommand(text: string): boolean {
   return text.trim().toLowerCase() === "/fork";
 }
 
+/**
+ * The command of a `!command` message, which runs in the thread's directory instead of going to
+ * the agent. Null for a bare `!`, and for `!` and a digit, which references a merge request.
+ */
+export function parseShellCommand(text: string): string | null {
+  const match = /^!(?!\d)([\s\S]*\S)/.exec(text.trim());
+  return match?.[1]?.trim() || null;
+}
+
 /** `/side [prompt]`, or its alias `/btw [prompt]`, as the whole message. */
 export function parseSideChatCommand(text: string): { prompt: string } | null {
   const match = /^\/(?:side|btw)(?=\s|$)[^\S\n]*([\s\S]*)$/i.exec(text.trim());

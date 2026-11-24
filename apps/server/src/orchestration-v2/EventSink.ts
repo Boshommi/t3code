@@ -45,6 +45,7 @@ import * as EventStore from "./EventStore.ts";
 import * as ProjectionStore from "./ProjectionStore.ts";
 import * as ProjectStore from "./ProjectStore.ts";
 import * as TurnItemPositionStore from "./TurnItemPositionStore.ts";
+import { isShellCommandTurnItem } from "./ShellCommands.ts";
 
 export class EventSinkWriteError extends Schema.TaggedError<EventSinkWriteError>()(
   "EventSinkWriteError",
@@ -574,7 +575,10 @@ const layerBase: Layer.Layer<
             const payload = yield* turnItemPositions.normalize(
               event.payload,
               event.payload.runId === null ? undefined : runOrdinals.get(event.payload.runId),
-              event.payload.id === moveTurnItemToEnd,
+              {
+                moveToEnd: event.payload.id === moveTurnItemToEnd,
+                afterLatestRun: isShellCommandTurnItem(event.payload),
+              },
             );
             return { ...event, payload };
           }),
