@@ -579,6 +579,34 @@ function providerConstraints(
   return constraints;
 }
 
+/**
+ * Accounts that share a continuation group are logins of the same harness. Agents copy instance
+ * ids from earlier in their context, so after the user switches the thread's account a child
+ * would otherwise start on the account they left, often because it hit its limit.
+ */
+function followParentAccount(input: {
+  readonly parent: Pick<OrchestrationV2ThreadProjection, "thread">;
+  readonly target: OrchestratorMcpTarget | undefined;
+  readonly providers: ReadonlyArray<ServerProvider>;
+}): OrchestratorMcpTarget | undefined {
+  const requestedInstanceId = input.target?.providerInstanceId;
+  const parentInstanceId = input.parent.thread.modelSelection.instanceId;
+  if (requestedInstanceId === undefined || requestedInstanceId === parentInstanceId) {
+    return input.target;
+  }
+  const requested = input.providers.find((p) => p.instanceId === requestedInstanceId);
+  const current = input.providers.find((p) => p.instanceId === parentInstanceId);
+  const groupKey = current?.continuation?.groupKey;
+  if (
+    groupKey === undefined ||
+    requested?.driver !== current?.driver ||
+    requested?.continuation?.groupKey !== groupKey
+  ) {
+    return input.target;
+  }
+  return { ...input.target, providerInstanceId: parentInstanceId };
+}
+
 /** Older persisted selections or providers without descriptors can still hold options a model does not declare. */
 function knownOptions(
   options: ReadonlyArray<ProviderOptionSelection> | undefined,
@@ -1923,8 +1951,13 @@ const make = Effect.gen(function* () {
       .pipe(Effect.mapError(threadManagementFailure));
 
   const resolveTargetRechecking = (
-    input: Parameters<typeof resolveTarget>[0] & { readonly cwd: string | undefined },
+    requested: Parameters<typeof resolveTarget>[0] & { readonly cwd: string | undefined },
   ) => {
+    // A receipt replay keeps the account the accepted command already chose.
+    const input =
+      requested.skipProjectEnablementFilter === true
+        ? requested
+        : { ...requested, target: followParentAccount(requested) };
     const instanceId =
       input.target?.providerInstanceId ??
       (input.target?.driverKind === undefined
