@@ -23767,5 +23767,19 @@
   "d474542c17ada902": "Adicionar substituição",
   "8077d6efcae6cf94": "Carregando issues",
   "cd87cdd348f8dc82": "Não foi possível carregar as issues",
-  "32ad17b5b03867a9": "Pasta onde os novos worktrees são criados, em qualquer unidade, como D:\\worktrees ou ~/worktrees. Os worktrees existentes ficam onde estão. Deixe vazio para criá-los dentro de cada projeto, em .t3/worktrees."
+  "32ad17b5b03867a9": "Pasta onde os novos worktrees são criados, em qualquer unidade, como D:\\worktrees ou ~/worktrees. Os worktrees existentes ficam onde estão. Deixe vazio para criá-los dentro de cada projeto, em .t3/worktrees.",
+  "51e93c384d0d51b7": "Copiar tudo para",
+  "cb3cd02ac191184a": "O servidor precisa de uma atualização",
+  "312d5c720ffabea1": "Sem permissão",
+  "f5c664df215b30c5": "Copiar todos os prompts guardados para {environment}",
+  "19dcbe8d4a7c6a8a": "{environment} ({reason})",
+  "2a2579638f55f9f5": "Não foi possível carregar o prompt guardado",
+  "24e27086ea1205fb": "Verifique a conexão e tente novamente.",
+  "7a9a6e114581601e": "A exclusão não foi salva, então este prompt pode reaparecer. Tente novamente.",
+  "69844833f12dd9aa": "{count, plural, one {{count} prompt com arquivos enviados ficou aqui.} other {{count} prompts com arquivos enviados ficaram aqui.}}",
+  "9c9d4da5b799b5d6": "{count, plural, one {Não foi possível copiar {count} prompt.} other {Não foi possível copiar {count} prompts.}}",
+  "7b11867c01cdead4": "{count, plural, one {{count} prompt guardado copiado para {environment}} other {{count} prompts guardados copiados para {environment}}}",
+  "0ddd2674b89e5996": "Não foi possível salvar o prompt, então o compositor ficou como estava. Verifique a conexão ou libere dados do site e tente novamente.",
+  "d23068d94ae709df": "Prompt guardado",
+  "76c3b6908340c690": "O rascunho mais recente ficou no compositor."
 }

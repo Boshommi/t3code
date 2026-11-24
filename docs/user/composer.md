@@ -102,7 +102,19 @@ Rewinding removes later messages from the active thread and provider history (re
 
 ## Prompt stash
 
-On web and desktop, press `Cmd+S` (macOS) or `Ctrl+S` (Windows/Linux) to stash the current draft and its attachments (wait for uploads to finish first). Press the same shortcut in an empty composer to restore the stash (or open the stash menu if you have multiple).
+On web and desktop, press `Cmd+S` on macOS or `Ctrl+S` on Windows and Linux to save
+the current prompt and its attachments for later. Wait for uploads to finish first.
+With an empty composer, the same shortcut restores a single stash or opens the
+stash menu when there are several. Restoring copies the prompt into the composer; it
+stays stashed until you delete it, and the menu stays open so you can add more. Typing
+closes it.
+
+Stashed prompts are stored on the connected server and shared with the other web and
+desktop clients of that environment. Prompts stashed in this browser by an earlier
+version move to the server automatically, and stay in the browser until the server
+confirms each one. To use them on another environment, open the stash menu and choose it
+under **Copy all to**. Prompts with uploaded files stay where they are, and copying again
+never creates duplicates.
 
 - Holds up to 100 prompts in browser storage; stashes are never auto-deleted.
 - Stashes with uploaded files must be restored in their original environment. Uploads expire after 24 hours; use **Attach again** or remove expired files before sending.

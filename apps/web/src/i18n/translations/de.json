@@ -23829,5 +23829,19 @@
   "d474542c17ada902": "Überschreibung hinzufügen",
   "8077d6efcae6cf94": "Issues werden geladen",
   "cd87cdd348f8dc82": "Issues konnten nicht geladen werden",
-  "32ad17b5b03867a9": "Ordner, in dem neue Worktrees erstellt werden, auf einem beliebigen Laufwerk, etwa D:\\worktrees oder ~/worktrees. Bestehende Worktrees bleiben, wo sie sind. Leer lassen, um sie in jedem Projekt unter .t3/worktrees zu erstellen."
+  "32ad17b5b03867a9": "Ordner, in dem neue Worktrees erstellt werden, auf einem beliebigen Laufwerk, etwa D:\\worktrees oder ~/worktrees. Bestehende Worktrees bleiben, wo sie sind. Leer lassen, um sie in jedem Projekt unter .t3/worktrees zu erstellen.",
+  "51e93c384d0d51b7": "Alle kopieren nach",
+  "cb3cd02ac191184a": "Server braucht ein Update",
+  "312d5c720ffabea1": "Keine Berechtigung",
+  "f5c664df215b30c5": "Alle abgelegten Prompts nach {environment} kopieren",
+  "19dcbe8d4a7c6a8a": "{environment} ({reason})",
+  "2a2579638f55f9f5": "Der abgelegte Prompt konnte nicht geladen werden",
+  "24e27086ea1205fb": "Prüfe die Verbindung und versuche es erneut.",
+  "7a9a6e114581601e": "Das Löschen wurde nicht gespeichert, daher kann dieser Prompt wieder auftauchen. Versuche es erneut.",
+  "69844833f12dd9aa": "{count, plural, one {{count} Prompt mit hochgeladenen Dateien ist hiergeblieben.} other {{count} Prompts mit hochgeladenen Dateien sind hiergeblieben.}}",
+  "9c9d4da5b799b5d6": "{count, plural, one {{count} Prompt konnte nicht kopiert werden.} other {{count} Prompts konnten nicht kopiert werden.}}",
+  "7b11867c01cdead4": "{count, plural, one {{count} abgelegter Prompt nach {environment} kopiert} other {{count} abgelegte Prompts nach {environment} kopiert}}",
+  "0ddd2674b89e5996": "Der Prompt konnte nicht gespeichert werden, daher blieb der Composer unverändert. Prüfe die Verbindung oder gib Websitedaten frei und versuche es erneut.",
+  "d23068d94ae709df": "Prompt abgelegt",
+  "76c3b6908340c690": "Der neuere Entwurf blieb im Composer."
 }

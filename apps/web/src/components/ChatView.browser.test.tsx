@@ -23,6 +23,7 @@ import { AppRoot } from "~/AppRoot";
 // takes 6-11s; importing it here keeps that out of the test's timeout.
 import "~/components/ChatView";
 import { DraftId, readComposerDraftPrompt, useComposerDraftStore } from "~/composerDraftStore";
+import { usePromptStashStore } from "~/promptStashStore";
 import { __setClientSettingsForTests } from "~/hooks/useSettings";
 import { useRightPanelStore } from "~/rightPanelStore";
 import { getRouter } from "~/router";
@@ -447,6 +448,9 @@ it("a stashed prompt ending in a file chip restores with the chip", async () => 
   await vi.waitFor(() => expect(editor.element().textContent).toContain("Check"));
   expect(editor.element().textContent).not.toContain("[package.json](package.json)");
   await expect.element(chip).toBeVisible();
+  for (const entry of usePromptStashStore.getState().entries) {
+    usePromptStashStore.getState().takeEntry(entry.id);
+  }
 });
 
 // regression: #52584 "Ask a question" left the caret before the pull request chip, so `/` opened no menu

@@ -160,6 +160,7 @@ import * as ServerConfig from "./config.ts";
 import * as EnvironmentTheme from "./environmentTheme.ts";
 import * as HomeWidgets from "./homeWidgets.ts";
 import * as Keybindings from "./keybindings.ts";
+import * as PromptStash from "./promptStash.ts";
 import * as ExternalLauncher from "./process/externalLauncher.ts";
 import * as ThreadManagementService from "./orchestration-v2/ThreadManagementService.ts";
 import * as ThreadViewers from "./orchestration-v2/ThreadViewers.ts";
@@ -3442,6 +3443,7 @@ const layerWsRpc = (
         const serverSelfUpdate = yield* ServerSelfUpdate.ServerSelfUpdate;
         const npmRelease = yield* NpmRelease.NpmRelease;
         const config = yield* ServerConfig.ServerConfig;
+        const promptStash = yield* PromptStash.PromptStash;
         const storageCleanup = yield* StorageCleanup.StorageCleanup;
         const databaseStorage = yield* DatabaseStorage.DatabaseStorage;
         const serverSettings = yield* ServerSettings.ServerSettingsService;
@@ -4268,6 +4270,10 @@ const layerWsRpc = (
             ServerSelfUpdate.updateProgressStream(serverSelfUpdate, input),
           [WS_METHODS.serverCommitDesktopUpdate]: (input) =>
             serverSelfUpdate.commitDesktopUpdate(input.requestId),
+          [WS_METHODS.promptStashSubscribe]: () => promptStash.subscribe,
+          [WS_METHODS.promptStashGet]: ({ id }) => promptStash.get(id),
+          [WS_METHODS.promptStashSave]: ({ entry }) => promptStash.save(entry),
+          [WS_METHODS.promptStashDelete]: ({ id }) => promptStash.remove(id),
           [WS_METHODS.serverRunStorageCleanup]: () => storageCleanup.runNow,
           [WS_METHODS.serverGetStorageCleanupReport]: () => storageCleanup.reports,
           [WS_METHODS.serverGetDatabaseStorage]: () => databaseStorage.status,

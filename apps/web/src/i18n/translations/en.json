@@ -23450,5 +23450,19 @@
   "d474542c17ada902": "Add override",
   "8077d6efcae6cf94": "Loading issues",
   "cd87cdd348f8dc82": "Could not load issues",
-  "32ad17b5b03867a9": "Folder where new worktrees are created, on any drive, such as D:\\worktrees or ~/worktrees. Existing worktrees stay where they are. Leave empty to create them inside each project, in .t3/worktrees."
+  "32ad17b5b03867a9": "Folder where new worktrees are created, on any drive, such as D:\\worktrees or ~/worktrees. Existing worktrees stay where they are. Leave empty to create them inside each project, in .t3/worktrees.",
+  "51e93c384d0d51b7": "Copy all to",
+  "cb3cd02ac191184a": "Server needs an update",
+  "312d5c720ffabea1": "No permission",
+  "f5c664df215b30c5": "Copy all stashed prompts to {environment}",
+  "19dcbe8d4a7c6a8a": "{environment} ({reason})",
+  "2a2579638f55f9f5": "Could not load the stashed prompt",
+  "24e27086ea1205fb": "Check the connection and try again.",
+  "7a9a6e114581601e": "The delete was not saved, so this prompt could reappear. Try again.",
+  "69844833f12dd9aa": "{count, plural, one {{count} prompt with uploaded files stayed here.} other {{count} prompts with uploaded files stayed here.}}",
+  "9c9d4da5b799b5d6": "{count, plural, one {{count} prompt could not be copied.} other {{count} prompts could not be copied.}}",
+  "7b11867c01cdead4": "{count, plural, one {Copied {count} stashed prompt to {environment}} other {Copied {count} stashed prompts to {environment}}}",
+  "0ddd2674b89e5996": "The prompt could not be saved, so the composer was left as-is. Check the connection or free up site data and try again.",
+  "d23068d94ae709df": "Prompt stashed",
+  "76c3b6908340c690": "The newer draft was kept in the composer."
 }

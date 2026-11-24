@@ -23758,5 +23758,19 @@
   "d474542c17ada902": "Añadir anulación",
   "8077d6efcae6cf94": "Cargando issues",
   "cd87cdd348f8dc82": "No se pudieron cargar las issues",
-  "32ad17b5b03867a9": "Carpeta donde se crean los nuevos worktrees, en cualquier unidad, como D:\\worktrees o ~/worktrees. Los worktrees existentes se quedan donde están. Déjalo vacío para crearlos dentro de cada proyecto, en .t3/worktrees."
+  "32ad17b5b03867a9": "Carpeta donde se crean los nuevos worktrees, en cualquier unidad, como D:\\worktrees o ~/worktrees. Los worktrees existentes se quedan donde están. Déjalo vacío para crearlos dentro de cada proyecto, en .t3/worktrees.",
+  "51e93c384d0d51b7": "Copiar todo a",
+  "cb3cd02ac191184a": "El servidor necesita una actualización",
+  "312d5c720ffabea1": "Sin permiso",
+  "f5c664df215b30c5": "Copiar todos los prompts del stash a {environment}",
+  "19dcbe8d4a7c6a8a": "{environment} ({reason})",
+  "2a2579638f55f9f5": "No se pudo cargar el prompt del stash",
+  "24e27086ea1205fb": "Comprueba la conexión e inténtalo de nuevo.",
+  "7a9a6e114581601e": "No se guardó la eliminación, así que este prompt podría volver a aparecer. Inténtalo de nuevo.",
+  "69844833f12dd9aa": "{count, plural, one {{count} prompt con archivos subidos se quedó aquí.} other {{count} prompts con archivos subidos se quedaron aquí.}}",
+  "9c9d4da5b799b5d6": "{count, plural, one {No se pudo copiar {count} prompt.} other {No se pudieron copiar {count} prompts.}}",
+  "7b11867c01cdead4": "{count, plural, one {Se copió {count} prompt del stash a {environment}} other {Se copiaron {count} prompts del stash a {environment}}}",
+  "0ddd2674b89e5996": "No se pudo guardar el prompt, así que el compositor se dejó como estaba. Comprueba la conexión o libera datos del sitio e inténtalo de nuevo.",
+  "d23068d94ae709df": "Prompt guardado en el stash",
+  "76c3b6908340c690": "El borrador más reciente se quedó en el compositor."
 }

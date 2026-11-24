@@ -1734,6 +1734,22 @@ export function createServerEnvironmentAtoms<R, E>(
       label: "environment-data:server:home-widgets:live",
       tag: WS_METHODS.homeWidgetsSubscribe,
     }),
+    promptStash: createEnvironmentRpcSubscriptionAtomFamily(runtime, {
+      label: "environment-data:server:prompt-stash",
+      tag: WS_METHODS.promptStashSubscribe,
+    }),
+    getPromptStashEntry: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:prompt-stash-get",
+      tag: WS_METHODS.promptStashGet,
+    }),
+    savePromptStashEntry: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:prompt-stash-save",
+      tag: WS_METHODS.promptStashSave,
+    }),
+    deletePromptStashEntry: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:prompt-stash-delete",
+      tag: WS_METHODS.promptStashDelete,
+    }),
     // A cold transcript scan is measured in seconds, so persist settled daily summaries
     // locally and keep results warm across window switches and revisits. Automatic reads
     // allow the server to reuse a recent superset scan; explicit Refresh forces a fresh scan.

@@ -1,6 +1,11 @@
 import { mSource, msg, T, useGT, useMessages, Var, plural, part } from "gt-react";
-import { BookmarkIcon, FileIcon, FileTextIcon } from "lucide-react";
+import { BookmarkIcon, CopyIcon, FileIcon, FileTextIcon, ImageIcon } from "lucide-react";
 import { memo, useEffect, useEffectEvent, useRef, useState, type RefObject } from "react";
+import {
+  AuthOrchestrationOperateScope,
+  type EnvironmentId,
+  type PromptStashSummary,
+} from "@t3tools/contracts";
 import { assistantCitationsToPlainText } from "@t3tools/shared/assistantCitations";
 import { replaceComposerContextReferences } from "@t3tools/shared/composerContextReferences";
 import { composerFileLinksToPlainText } from "@t3tools/shared/composerInlineTokens";
@@ -9,8 +14,10 @@ import { RelativeTime } from "../RelativeTime";
 import type { MessageResolver } from "~/i18n/messages";
 import { isElementOfAnyWindow, useOwnerWindow } from "~/lib/ownerWindow";
 import { cn } from "~/lib/utils";
+import { useEnvironments } from "~/state/environments";
+import { useEnvironmentsWithScope } from "~/state/session";
 import { markdownProseDirection, type TextDirection } from "~/textDirection";
-import { type PromptStashEntry } from "../../promptStashStore";
+import { Button } from "../ui/button";
 import { ComposerBanner } from "./ComposerBanner";
 
 const SNIPPET_MAX_CHARS = 90;
@@ -52,7 +59,12 @@ function suppressHeldKey(key: "Backspace" | "Enter", composerForm: HTMLFormEleme
   view.addEventListener("blur", () => heldKey.abort(), { signal: heldKey.signal });
 }
 
-function missingImageCount(entry: PromptStashEntry): number {
+export interface StashCopyTarget {
+  readonly id: EnvironmentId;
+  readonly label: string;
+}
+
+function missingImageCount(entry: PromptStashSummary): number {
   return entry.droppedImageNames.length + (entry.unreadableImageNames?.length ?? 0);
 }
 
@@ -61,7 +73,7 @@ function missingImageCount(entry: PromptStashEntry): number {
  * a tilde fence is only a fence at the start of a line.
  */
 export function stashEntrySnippet(
-  entry: PromptStashEntry,
+  entry: PromptStashSummary,
   resolve: MessageResolver = mSource,
 ): { readonly text: string; readonly direction: TextDirection | undefined } {
   const lines = assistantCitationsToPlainText(
@@ -87,9 +99,8 @@ export function stashEntrySnippet(
   return { text, direction: markdownProseDirection(text) };
 }
 
-function stashAttachmentSummary(entry: PromptStashEntry, resolve: MessageResolver): string {
-  const imageCount =
-    entry.attachments.length + missingImageCount(entry) + (entry.pendingImageCount ?? 0);
+function stashAttachmentSummary(entry: PromptStashSummary, resolve: MessageResolver): string {
+  const imageCount = entry.imageCount + missingImageCount(entry) + (entry.pendingImageCount ?? 0);
   const fileCount = entry.files?.length ?? 0;
   const attachmentCount = imageCount + fileCount;
   if (attachmentCount === 0) {
@@ -129,14 +140,26 @@ function stashAttachmentSummary(entry: PromptStashEntry, resolve: MessageResolve
 
 /** Window capture gives the open menu priority over composer key handlers. */
 export const ComposerStashMenu = memo(function ComposerStashMenu(props: {
-  entries: ReadonlyArray<PromptStashEntry>;
+  entries: ReadonlyArray<PromptStashSummary>;
   stashShortcutLabel: string | null;
   composerFormRef: RefObject<HTMLFormElement | null>;
-  onRestore: (entry: PromptStashEntry) => void;
-  onDelete: (entry: PromptStashEntry) => void;
+  /** The environment these prompts are saved on. Omit to hide copying to other environments. */
+  environmentId?: EnvironmentId;
+  onRestore: (entry: PromptStashSummary) => void;
+  onDelete: (entry: PromptStashSummary) => void;
+  onCopyAll?: (target: StashCopyTarget) => void;
   onClose: () => void;
 }) {
-  const { entries, stashShortcutLabel, composerFormRef, onRestore, onDelete, onClose } = props;
+  const {
+    entries,
+    stashShortcutLabel,
+    composerFormRef,
+    environmentId,
+    onRestore,
+    onDelete,
+    onCopyAll,
+    onClose,
+  } = props;
   const view = useOwnerWindow();
   const gt = useGT();
   const m = useMessages();
@@ -273,7 +296,7 @@ export const ComposerStashMenu = memo(function ComposerStashMenu(props: {
       view.document.removeEventListener("pointerdown", onPointerDown, true);
       view.removeEventListener("keydown", onKeyDown, true);
     };
-  }, [view]);
+  }, [composerFormRef, view]);
 
   return (
     <ComposerBanner.Root
@@ -354,17 +377,7 @@ export const ComposerStashMenu = memo(function ComposerStashMenu(props: {
                     </button>
                   </ComposerBanner.Content>
                   <ComposerBanner.Actions>
-                    {entry.pendingImageCount ? (
-                      <span className="shrink-0 text-muted-foreground">
-                        {gt`${plural(
-                          { count: entry.pendingImageCount },
-                          {
-                            one: part`saving ${{ count: entry.pendingImageCount }} image…`,
-                            other: part`saving ${{ count: entry.pendingImageCount }} images…`,
-                          },
-                        )}`}
-                      </span>
-                    ) : missingImageCount(entry) > 0 ? (
+                    {missingImageCount(entry) > 0 ? (
                       <span className="shrink-0 text-warning-foreground">
                         {gt`${plural(
                           { count: missingImageCount(entry) },
@@ -375,17 +388,10 @@ export const ComposerStashMenu = memo(function ComposerStashMenu(props: {
                         )}`}
                       </span>
                     ) : null}
-                    {entry.attachments.length > 0 ? (
-                      <span className="flex shrink-0 items-center -space-x-1.5">
-                        {entry.attachments.slice(0, 3).map((attachment) => (
-                          <img
-                            key={attachment.id}
-                            src={attachment.dataUrl}
-                            alt=""
-                            aria-hidden="true"
-                            className="size-4 rounded border border-border/70 object-cover"
-                          />
-                        ))}
+                    {entry.imageCount > 0 ? (
+                      <span className="flex shrink-0 items-center gap-1 text-muted-foreground">
+                        <ImageIcon className="size-3" aria-hidden />
+                        {entry.imageCount}
                       </span>
                     ) : null}
                     {(entry.files?.length ?? 0) > 0 ? (
@@ -413,6 +419,65 @@ export const ComposerStashMenu = memo(function ComposerStashMenu(props: {
           )}
         </ComposerBanner.Children>
       </ComposerBanner.Scroll>
+      {entries.length > 0 && environmentId && onCopyAll ? (
+        <StashCopyFooter environmentId={environmentId} onCopyAll={onCopyAll} />
+      ) : null}
     </ComposerBanner.Root>
   );
 });
+
+/** Pinned below the list. Environments that cannot take copies stay listed, disabled, with why. */
+function StashCopyFooter(props: {
+  environmentId: EnvironmentId;
+  onCopyAll: (target: StashCopyTarget) => void;
+}) {
+  const gt = useGT();
+  const { environments } = useEnvironments();
+  const targets = environments.filter(
+    (environment) => environment.environmentId !== props.environmentId,
+  );
+  const writable = useEnvironmentsWithScope(targets, AuthOrchestrationOperateScope);
+  if (targets.length === 0) return null;
+  return (
+    <ComposerBanner.Row>
+      <ComposerBanner.Icon>
+        <CopyIcon />
+      </ComposerBanner.Icon>
+      <ComposerBanner.Content className="text-muted-foreground">
+        {gt({ context: "followed by a list of environments" })`Copy all to`}
+      </ComposerBanner.Content>
+      <ComposerBanner.Actions>
+        {targets.map((environment) => {
+          const unavailableReason =
+            environment.connection.phase !== "connected" || environment.serverConfig === null
+              ? gt`Not connected`
+              : environment.serverConfig.environment.capabilities.promptStash !== true
+                ? gt`Server needs an update`
+                : !writable.has(environment.environmentId)
+                  ? gt`No permission`
+                  : null;
+          return (
+            <Button
+              key={environment.environmentId}
+              size="micro"
+              variant="outline"
+              disabled={unavailableReason !== null}
+              title={unavailableReason ?? undefined}
+              // Labelled buttons keep Enter from restoring the highlighted prompt.
+              aria-label={gt`Copy all stashed prompts to ${{ environment: environment.label }}`}
+              // Keep focus in the composer, like the rest of the menu.
+              onPointerDown={(event) => event.preventDefault()}
+              onClick={() =>
+                props.onCopyAll({ id: environment.environmentId, label: environment.label })
+              }
+            >
+              {unavailableReason
+                ? gt`${{ environment: environment.label }} (${{ reason: unavailableReason }})`
+                : environment.label}
+            </Button>
+          );
+        })}
+      </ComposerBanner.Actions>
+    </ComposerBanner.Row>
+  );
+}

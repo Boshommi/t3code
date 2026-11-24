@@ -23591,5 +23591,19 @@
   "d474542c17ada902": "Lägg till åsidosättning",
   "8077d6efcae6cf94": "Läser in ärenden",
   "cd87cdd348f8dc82": "Kunde inte läsa in ärenden",
-  "32ad17b5b03867a9": "Mapp där nya worktrees skapas, på valfri enhet, till exempel D:\\worktrees eller ~/worktrees. Befintliga worktrees ligger kvar där de är. Lämna tomt för att skapa dem i varje projekt, i .t3/worktrees."
+  "32ad17b5b03867a9": "Mapp där nya worktrees skapas, på valfri enhet, till exempel D:\\worktrees eller ~/worktrees. Befintliga worktrees ligger kvar där de är. Lämna tomt för att skapa dem i varje projekt, i .t3/worktrees.",
+  "51e93c384d0d51b7": "Kopiera alla till",
+  "cb3cd02ac191184a": "Servern behöver uppdateras",
+  "312d5c720ffabea1": "Behörighet saknas",
+  "f5c664df215b30c5": "Kopiera alla undanlagda promptar till {environment}",
+  "19dcbe8d4a7c6a8a": "{environment} ({reason})",
+  "2a2579638f55f9f5": "Kunde inte läsa in den undanlagda prompten",
+  "24e27086ea1205fb": "Kontrollera anslutningen och försök igen.",
+  "7a9a6e114581601e": "Borttagningen sparades inte, så den här prompten kan dyka upp igen. Försök igen.",
+  "69844833f12dd9aa": "{count, plural, one {{count} prompt med uppladdade filer stannade här.} other {{count} promptar med uppladdade filer stannade här.}}",
+  "9c9d4da5b799b5d6": "{count, plural, one {{count} prompt kunde inte kopieras.} other {{count} promptar kunde inte kopieras.}}",
+  "7b11867c01cdead4": "{count, plural, one {Kopierade {count} undanlagd prompt till {environment}} other {Kopierade {count} undanlagda promptar till {environment}}}",
+  "0ddd2674b89e5996": "Prompten kunde inte sparas, så redigeraren lämnades som den var. Kontrollera anslutningen eller frigör webbplatsdata och försök igen.",
+  "d23068d94ae709df": "Prompten har lagts undan",
+  "76c3b6908340c690": "Det nyare utkastet behölls i redigeraren."
 }

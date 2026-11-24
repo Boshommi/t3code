@@ -23866,5 +23866,19 @@
   "d474542c17ada902": "Ajouter un remplacement",
   "8077d6efcae6cf94": "Chargement des tickets",
   "cd87cdd348f8dc82": "Impossible de charger les tickets",
-  "32ad17b5b03867a9": "Dossier où les nouveaux worktrees sont créés, sur n’importe quel disque, comme D:\\worktrees ou ~/worktrees. Les worktrees existants restent où ils sont. Laissez vide pour les créer dans chaque projet, sous .t3/worktrees."
+  "32ad17b5b03867a9": "Dossier où les nouveaux worktrees sont créés, sur n’importe quel disque, comme D:\\worktrees ou ~/worktrees. Les worktrees existants restent où ils sont. Laissez vide pour les créer dans chaque projet, sous .t3/worktrees.",
+  "51e93c384d0d51b7": "Tout copier vers",
+  "cb3cd02ac191184a": "Le serveur doit être mis à jour",
+  "312d5c720ffabea1": "Aucune autorisation",
+  "f5c664df215b30c5": "Copier tous les prompts mis de côté vers {environment}",
+  "19dcbe8d4a7c6a8a": "{environment} ({reason})",
+  "2a2579638f55f9f5": "Impossible de charger le prompt mis de côté",
+  "24e27086ea1205fb": "Vérifiez la connexion et réessayez.",
+  "7a9a6e114581601e": "La suppression n’a pas été enregistrée, ce prompt pourrait donc réapparaître. Réessayez.",
+  "69844833f12dd9aa": "{count, plural, one {{count} prompt avec des fichiers importés est resté ici.} other {{count} prompts avec des fichiers importés sont restés ici.}}",
+  "9c9d4da5b799b5d6": "{count, plural, one {{count} prompt n’a pas pu être copié.} other {{count} prompts n’ont pas pu être copiés.}}",
+  "7b11867c01cdead4": "{count, plural, one {{count} prompt mis de côté copié vers {environment}} other {{count} prompts mis de côté copiés vers {environment}}}",
+  "0ddd2674b89e5996": "Le prompt n’a pas pu être enregistré, le compositeur a donc été laissé tel quel. Vérifiez la connexion ou libérez des données du site, puis réessayez.",
+  "d23068d94ae709df": "Prompt mis de côté",
+  "76c3b6908340c690": "Le brouillon plus récent a été conservé dans le compositeur."
 }
