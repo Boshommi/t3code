@@ -7579,6 +7579,8 @@
   "e7abdf39d9394202": "Back shortly",
   "020a8858e1e6dcef": "Back in {duration}",
   "72c259ca8447ebce": "Back at {time}",
+  "ef7f165ede75bda9": "Switch accounts at limits",
+  "c3172a6d70ae6d47": "When an account reaches its usage limit, continue the thread on the account with the most quota left. Only accounts that can resume the thread are used.",
   "76d971e4bb0bb02c": "T3 Connect-inloggningen lästes inte in.",
   "55253b2649fa3c7a": "Den här enhetens T3 Connect-inloggning lästes inte in",
   "c2ab471c74abf17c": "Läs in igen eller starta om T3 Code på den här enheten.",

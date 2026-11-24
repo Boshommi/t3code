@@ -7835,6 +7835,8 @@
   "e7abdf39d9394202": "Back shortly",
   "020a8858e1e6dcef": "Back in {duration}",
   "72c259ca8447ebce": "Back at {time}",
+  "ef7f165ede75bda9": "Switch accounts at limits",
+  "c3172a6d70ae6d47": "When an account reaches its usage limit, continue the thread on the account with the most quota left. Only accounts that can resume the thread are used.",
   "76d971e4bb0bb02c": "T3 Connect のサインイン情報を読み込めませんでした。",
   "55253b2649fa3c7a": "このデバイスの T3 Connect のサインイン情報を読み込めませんでした",
   "c2ab471c74abf17c": "このデバイスで T3 Code を再読み込みまたは再起動してください。",

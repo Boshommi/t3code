@@ -7839,6 +7839,8 @@
   "e7abdf39d9394202": "Back shortly",
   "020a8858e1e6dcef": "Back in {duration}",
   "72c259ca8447ebce": "Back at {time}",
+  "ef7f165ede75bda9": "Switch accounts at limits",
+  "c3172a6d70ae6d47": "When an account reaches its usage limit, continue the thread on the account with the most quota left. Only accounts that can resume the thread are used.",
   "76d971e4bb0bb02c": "La connexion T3 Connect ne s’est pas chargée.",
   "55253b2649fa3c7a": "La connexion T3 Connect de cet appareil ne s’est pas chargée",
   "c2ab471c74abf17c": "Rechargez ou redémarrez T3 Code sur cet appareil.",
