@@ -32,6 +32,7 @@ import {
 } from "@t3tools/contracts";
 import { toServerClock } from "@t3tools/client-runtime/clock";
 import type { SnoozePresetSetting } from "@t3tools/contracts/settings";
+import { threadForkTargetMenuId } from "@t3tools/client-runtime/state/thread-fork-targets";
 import { canSnooze } from "@t3tools/client-runtime/state/thread-settled";
 import { threadChipCopyTarget } from "@t3tools/client-runtime/thread-reference";
 import type { MenuAction } from "@react-native-menu/menu";
@@ -74,6 +75,7 @@ import { useSwipeRowDormant } from "../home/swipe-row-activation";
 import { ThreadSwipeable } from "../home/thread-swipe-actions";
 import { buildThreadTitleRegenerationMenuItems } from "./thread-title-regeneration-menu";
 import { canTurnThreadIntoProject, turnThreadIntoProject } from "./turnThreadIntoProject";
+import { forkThreadTo, readThreadForkTargets } from "./threadForkTo";
 import { threadCanArchive } from "../home/threadArchive";
 import { useCanShareWithGuest } from "./useCanShareWithGuest";
 import {
@@ -1098,6 +1100,31 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
       isRegeneratingTitle,
     ],
   );
+  // Filtering by the row's provider list keeps the menu in step with it without
+  // subscribing rows to provider status pushes; the model is resolved again on press.
+  const listProviders = props.providers;
+  const forkMenuItems = useMemo<MenuAction[]>(() => {
+    const targets = listProviders
+      ? readThreadForkTargets(thread).filter((target) =>
+          listProviders.some(
+            (provider) => provider.instanceId === target.modelSelection.instanceId,
+          ),
+        )
+      : [];
+    return targets.length === 0
+      ? []
+      : [
+          {
+            id: "fork",
+            title: gt("Fork to", { $context: "submenu of providers to fork the thread onto" }),
+            image: "arrow.triangle.branch",
+            subactions: targets.map((target) => ({
+              id: threadForkTargetMenuId(target),
+              title: target.label,
+            })),
+          },
+        ];
+  }, [gt, listProviders, thread]);
   const menuActions = useMemo<MenuAction[]>(() => {
     const nested = Platform.OS === "ios";
     const localized = (action: MenuAction): MenuAction => ({ ...action, title: m(action.title) });
@@ -1111,6 +1138,7 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
             },
           ]
         : []),
+      ...forkMenuItems,
       { id: "copy-thread", title: gt("Copy thread"), image: "text.bubble" },
       { id: "copy-thread-id", title: gt("Copy thread ID"), image: "doc.on.doc" },
       ...(canShareWithGuest
@@ -1197,6 +1225,7 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
     autoSettleMenuItems,
     canShareWithGuest,
     canUnsettle,
+    forkMenuItems,
     pinMenuItems,
     props.settlementSupported,
     reorderMenuItems,
@@ -1211,6 +1240,19 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
   const handleMenuAction = useCallback(
     ({ nativeEvent }: { readonly nativeEvent: { readonly event: string } }) => {
       if (nativeEvent.event === "new-thread-on-branch") onNewThreadOnBranch(thread);
+      if (nativeEvent.event.startsWith("fork:")) {
+        const target = readThreadForkTargets(thread).find(
+          (candidate) => threadForkTargetMenuId(candidate) === nativeEvent.event,
+        );
+        if (target) {
+          void forkThreadTo(thread, target.modelSelection).then((fork) => {
+            if (fork) onSelectThread(fork);
+          });
+        } else {
+          Dialog.alert(gt("Could not fork thread"), gt("That provider is no longer available."));
+        }
+        return;
+      }
       if (nativeEvent.event === "settle") handleSettle();
       if (nativeEvent.event === "unsettle") handleUnsettle();
       if (nativeEvent.event === "unsnooze") handleUnsnooze();
@@ -1275,6 +1317,7 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
       gt,
       m,
       onNewThreadOnBranch,
+      onSelectThread,
       thread,
       navigation,
       handleArchive,

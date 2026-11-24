@@ -12803,5 +12803,9 @@
   "7b11867c01cdead4": "{count, plural, one {{count} спрятанный промпт скопирован в {environment}} few {{count} спрятанных промпта скопированы в {environment}} many {{count} спрятанных промптов скопировано в {environment}} other {{count} спрятанного промпта скопировано в {environment}}}",
   "0ddd2674b89e5996": "Не удалось сохранить промпт, поэтому поле ввода осталось без изменений. Проверьте подключение или освободите данные сайта и попробуйте снова.",
   "d23068d94ae709df": "Промпт спрятан",
-  "76c3b6908340c690": "Более новый черновик остался в поле ввода."
+  "76c3b6908340c690": "Более новый черновик остался в поле ввода.",
+  "1157ca7cf56be5c5": "Fork to",
+  "7056b06e13ab04ef": "Could not fork thread",
+  "3b3c6d42d7b877c7": "Fork created",
+  "22f85eb5f3b721e6": "Its thread data did not reach this client. Reconnect and open it from the sidebar."
 }

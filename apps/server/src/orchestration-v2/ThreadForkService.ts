@@ -1,5 +1,6 @@
 import {
   ContextTransferId,
+  ModelSelection,
   OrchestrationV2Actor,
   OrchestrationV2AppThread,
   OrchestrationV2ContextSourcePoint,
@@ -60,6 +61,8 @@ export interface ThreadForkServiceV2Shape {
     readonly targetThreadId: ThreadId;
     readonly title?: string;
     readonly sideChat?: boolean;
+    /** Starts the fork on another provider instance or model; defaults to the source's. */
+    readonly targetModelSelection?: ModelSelection;
     readonly createdBy: OrchestrationV2Actor;
     readonly creationSource: OrchestrationV2CreationSource;
     readonly createdAt: DateTime.Utc;
@@ -106,8 +109,11 @@ export const layer: Layer.Layer<ThreadForkServiceV2> = Layer.succeed(
         workflowRun: _workflowRun,
         ...inherited
       } = input.sourceProjection.thread;
+      const modelSelection = input.targetModelSelection ?? inherited.modelSelection;
       const targetThread: OrchestrationV2AppThread = {
         ...inherited,
+        providerInstanceId: modelSelection.instanceId,
+        modelSelection,
         // PR context follows the conversation; watching remains the source thread's responsibility.
         pullRequests: input.sourceProjection.thread.pullRequests?.map(
           ({ watch: _watch, ...link }) => link,
@@ -161,6 +167,7 @@ export const layer: Layer.Layer<ThreadForkServiceV2> = Layer.succeed(
         // Only native forks retain this context; portable handoffs rebuild it.
         sourceTokenUsage:
           (sourceRun?.status === "completed" || sourceRun?.status === "waiting") &&
+          modelSelection.instanceId === sourceRun.providerInstanceId &&
           input.sourceProviderThread?.nativeThreadRef?.strength === "strong"
             ? input.sourceTokenUsage
             : undefined,

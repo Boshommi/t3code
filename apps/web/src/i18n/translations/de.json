@@ -12803,5 +12803,9 @@
   "7b11867c01cdead4": "{count, plural, one {{count} abgelegter Prompt nach {environment} kopiert} other {{count} abgelegte Prompts nach {environment} kopiert}}",
   "0ddd2674b89e5996": "Der Prompt konnte nicht gespeichert werden, daher blieb der Composer unverändert. Prüfe die Verbindung oder gib Websitedaten frei und versuche es erneut.",
   "d23068d94ae709df": "Prompt abgelegt",
-  "76c3b6908340c690": "Der neuere Entwurf blieb im Composer."
+  "76c3b6908340c690": "Der neuere Entwurf blieb im Composer.",
+  "1157ca7cf56be5c5": "Fork to",
+  "7056b06e13ab04ef": "Could not fork thread",
+  "3b3c6d42d7b877c7": "Fork created",
+  "22f85eb5f3b721e6": "Its thread data did not reach this client. Reconnect and open it from the sidebar."
 }

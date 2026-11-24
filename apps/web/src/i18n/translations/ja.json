@@ -12744,5 +12744,9 @@
   "7b11867c01cdead4": "{count, plural, other {退避したプロンプト {count} 件を {environment} にコピーしました}}",
   "0ddd2674b89e5996": "プロンプトを保存できなかったため、コンポーザーはそのままにしました。接続を確認するか、サイトデータを空けてからもう一度お試しください。",
   "d23068d94ae709df": "プロンプトを退避しました",
-  "76c3b6908340c690": "新しい下書きはコンポーザーに残しました。"
+  "76c3b6908340c690": "新しい下書きはコンポーザーに残しました。",
+  "1157ca7cf56be5c5": "Fork to",
+  "7056b06e13ab04ef": "Could not fork thread",
+  "3b3c6d42d7b877c7": "Fork created",
+  "22f85eb5f3b721e6": "Its thread data did not reach this client. Reconnect and open it from the sidebar."
 }

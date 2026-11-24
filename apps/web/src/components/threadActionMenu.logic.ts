@@ -1,4 +1,8 @@
 import type { ContextMenuItem } from "@t3tools/contracts";
+import {
+  threadForkTargetMenuId,
+  type ThreadForkTarget,
+} from "@t3tools/client-runtime/state/thread-fork-targets";
 import type { SnoozePreset } from "@t3tools/client-runtime/state/thread-settled";
 import { msg } from "gt-react";
 
@@ -7,6 +11,8 @@ import { m, type MessageResolver } from "../i18n/messages";
 export type ThreadActionMenuId =
   | "find"
   | "new-thread-on-branch"
+  | "fork"
+  | `fork:${string}`
   | "filter-by-project"
   | "turn-into-project"
   | "project-settings"
@@ -99,6 +105,8 @@ export interface ThreadActionMenuState {
   /** False where no inline title editor is rendered, such as sidebar search results. */
   readonly canRename?: boolean;
   readonly branch: string | null;
+  /** Where "Fork to" can copy the conversation. Empty or absent hides the item. */
+  readonly forkTargets?: ReadonlyArray<ThreadForkTarget>;
   readonly projectFilter: {
     readonly label: string;
     readonly isActive: boolean;
@@ -157,6 +165,21 @@ export function buildThreadActionMenuItems(
             id: "new-thread-on-branch" as const,
             label: resolve(msg("New thread on {branch}", { branch: state.branch })),
             icon: "message-square-plus",
+          },
+        ]
+      : []),
+    ...(state.forkTargets && state.forkTargets.length > 0
+      ? [
+          {
+            id: "fork" as const,
+            label: resolve(
+              msg("Fork to", { $context: "submenu of providers to fork the thread onto" }),
+            ),
+            icon: "git-fork",
+            children: state.forkTargets.map((target) => ({
+              id: threadForkTargetMenuId(target),
+              label: target.label,
+            })),
           },
         ]
       : []),
