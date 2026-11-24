@@ -22149,5 +22149,11 @@
   "308daf55b542a470": "Pinned responses",
   "378ead89c24ba35a": "Failed to copy file contents",
   "19649116f8bb6465": "Copied part of the file",
-  "580c001cff738f13": "Only the beginning of {path} fits on the clipboard."
+  "580c001cff738f13": "Only the beginning of {path} fits on the clipboard.",
+  "1559726dcb4884da": "T3 Code is running as an installed app.",
+  "80c7ae5166ff1ecb": "Open T3 Code in its own window, with unread counts on the app icon.",
+  "042e59392e77d984": "Use your browser's install option, or Share, then Add to Home Screen on iPhone and iPad, to open T3 Code in its own window.",
+  "b848773fd942cc02": "Install",
+  "53ff656cc0c3a7ab": "Install app",
+  "ecc69b5e87b72f32": "pwa progressive web app home screen dock window offline badge"
 }

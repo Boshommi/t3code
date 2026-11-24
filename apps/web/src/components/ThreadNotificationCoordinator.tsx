@@ -30,6 +30,7 @@ import {
   hasNotificationSound,
   playNotificationSound,
   setNotificationBadge,
+  showSystemNotification,
   threadNotificationTag,
   unlockNotificationAudio,
 } from "../threadNotifications";
@@ -96,20 +97,25 @@ export function startThreadNotifications(
 
   const visitedAtMs = (thread: EnvironmentThreadShell) =>
     thread.lastVisitedAt ? Date.parse(thread.lastVisitedAt) : Number.NEGATIVE_INFINITY;
-  const trackNotification = (
+  const notify = (
     environmentId: EnvironmentId,
     thread: EnvironmentThreadShell,
-    notification: Notification,
+    options: Parameters<typeof showSystemNotification>[0],
   ) => {
-    const tag = threadNotificationTag(environmentId, thread.id);
-    pending.get(tag)?.notification.close();
-    pending.set(tag, {
-      environmentId,
-      threadId: thread.id,
-      notification,
-      visitedAtMs: visitedAtMs(thread),
+    const key = threadNotificationTag(environmentId, thread.id);
+    // Close the previous one first: a worker notification fetched by tag is a handle to the
+    // newest one with that tag, so closing it afterwards would close the new one.
+    pending.get(key)?.notification.close();
+    pending.delete(key);
+    showSystemNotification(options, (notification) => {
+      pending.set(key, {
+        environmentId,
+        threadId: thread.id,
+        notification,
+        visitedAtMs: visitedAtMs(thread),
+      });
+      setNotificationBadge(pending.size);
     });
-    setNotificationBadge(pending.size);
   };
   // Visits are only recorded while a window is focused, so a later visit means another client read it.
   const closeVisitedPending = (environmentId: EnvironmentId, thread: EnvironmentThreadShell) => {
@@ -265,31 +271,25 @@ export function startThreadNotifications(
     )
       return;
     const windows = isWindowsPlatform(navigator.platform);
-    const tag = threadNotificationTag(environmentId, thread.id);
-    try {
-      const notification = new Notification(title, {
-        body: thread.title,
-        // Windows closes a toast that reuses a tag as soon as it shows, so its click never fires;
-        // trackNotification closes the thread's previous one instead.
-        tag: windows ? `${tag}-${(notificationSequence += 1)}` : tag,
-        silent: true,
-        // Windows drops clicks after a toast moves into Notification Center.
-        requireInteraction: kind === "completion" && windows,
-      });
-      trackNotification(environmentId, thread, notification);
-      notification.addEventListener("click", () => {
-        notification.close();
+    const baseTag = threadNotificationTag(environmentId, thread.id);
+    const threadRoute = {
+      to: "/$environmentId/$threadId",
+      params: { environmentId, threadId: thread.id },
+    } as const;
+    notify(environmentId, thread, {
+      title,
+      body: thread.title,
+      // Windows closes a toast that reuses a tag as soon as it shows, so its click never fires;
+      // notify closes the thread's previous one instead.
+      tag: windows ? `${baseTag}-${(notificationSequence += 1)}` : baseTag,
+      // Windows drops clicks after a toast moves into Notification Center.
+      requireInteraction: kind === "completion" && windows,
+      url: router.buildLocation(threadRoute).href,
+      onClick: () => {
         if (revealThreadPopout(threadRef)) return;
-        window.focus();
-        void window.desktopBridge?.revealWindow().catch(() => undefined);
-        void router.navigate({
-          to: "/$environmentId/$threadId",
-          params: { environmentId, threadId: thread.id },
-        });
-      });
-    } catch {
-      // Some browsers expose Notification but reject desktop presentation.
-    }
+        void router.navigate(threadRoute);
+      },
+    });
   };
 
   const observeThreads = (
