@@ -124,6 +124,20 @@
               chrome: "oklch(0.225975 0.031062 293.741)",
             },
           },
+          "liquid-glass": {
+            light: {
+              background: "oklch(0.970714 0.002651 286.35)",
+              foreground: "oklch(0.231576 0.003805 286.099)",
+              accent: "oklch(0.602765 0.217712 257.424)",
+              chrome: "oklch(0.970714 0.002651 286.35)",
+            },
+            dark: {
+              background: "oklch(0.22728 0.003823 286.092)",
+              foreground: "oklch(0.970714 0.002651 286.35)",
+              accent: "oklch(0.624254 0.205577 255.486)",
+              chrome: "oklch(0.22728 0.003823 286.092)",
+            },
+          },
         };
         const BUILT_IN_THEME_MODES = Object.fromEntries(
           Object.entries(BUILT_IN_THEME_PALETTES).map(([id, palettes]) => [
@@ -140,6 +154,7 @@
           "ocean",
           "ember",
           "iris",
+          "liquid-glass",
           "t3-chat-dark",
           "t3-grove",
           "t3-ocean",

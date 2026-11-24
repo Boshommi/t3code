@@ -12,6 +12,13 @@ Customize T3 Code's theme, light/dark appearance, math rendering, motion, and cu
 
 To replace the desktop interface with your own build or try live edits, see [Custom frontends on desktop](./custom-frontends.md).
 
+## Liquid Glass
+
+On web and desktop, the **Liquid Glass** theme floats the sidebar as a rounded glass panel and gives
+menus, dialogs, and the composer a shared glass edge, while messages and other content stay solid.
+**Glass opacity** in Appearance sets how solid the glass is. Reduce Transparency in your system
+settings makes it fully solid.
+
 ## Composer context
 
 Git-backed projects show branch and worktree controls below the composer before the first message. Turn on **Settings → Appearance → Composer context** (web and desktop) to keep those controls visible after the thread starts.

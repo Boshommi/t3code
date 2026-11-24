@@ -5,9 +5,17 @@ import * as NodePath from "node:path";
 import { THEME_CSS_HOOKS } from "@t3tools/shared/themeCss";
 import { expect, it } from "vite-plus/test";
 
+import { BUILT_IN_THEME_DEFINITIONS } from "./themePalette";
+
 const sourceDirectory = import.meta.dirname;
 const source = NodeFS.readdirSync(sourceDirectory, { recursive: true, encoding: "utf8" })
-  .filter((file) => /\.(tsx?|css)$/.test(file) && !file.includes(".test."))
+  // Built-in theme styles use hooks without providing them.
+  .filter(
+    (file) =>
+      /\.(tsx?|css)$/.test(file) &&
+      !file.includes(".test.") &&
+      !file.startsWith(`themes${NodePath.sep}`),
+  )
   .map((file) => NodeFS.readFileSync(NodePath.join(sourceDirectory, file), "utf8"))
   .join("\n");
 
@@ -26,3 +34,28 @@ it.each(THEME_CSS_HOOKS.map((hook) => hook.selector))(
     expect(source).toMatch(sourcePattern(selector));
   },
 );
+
+/** The hooks a stylesheet's selectors name, read from the text before each `{` so values cannot match. */
+function selectorHooks(css: string): ReadonlyArray<string> {
+  const preludes = css
+    .replace(/\/\*[\s\S]*?\*\//g, "")
+    .split("{")
+    .slice(0, -1)
+    .map((part) => part.slice(Math.max(part.lastIndexOf("}"), part.lastIndexOf(";")) + 1));
+  return [
+    ...new Set(
+      preludes.flatMap(
+        (prelude) => prelude.match(/\[data-slot="[a-z-]+"\]|\[data-[a-z-]+|\.[a-z][a-z-]*/g) ?? [],
+      ),
+    ),
+  ];
+}
+
+// Built-in themes ship with the app, so a renamed hook would silently drop part of their look.
+it.each(
+  BUILT_IN_THEME_DEFINITIONS.flatMap((theme) =>
+    selectorHooks(theme.css ?? "").map((selector) => [theme.id, selector]),
+  ),
+)("%s styles %s, which is still in the web source", (_themeId, selector) => {
+  expect(source).toMatch(sourcePattern(selector));
+});
