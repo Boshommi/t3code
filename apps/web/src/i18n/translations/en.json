@@ -23490,5 +23490,6 @@
   "042e59392e77d984": "Use your browser's install option, or Share, then Add to Home Screen on iPhone and iPad, to open T3 Code in its own window.",
   "b848773fd942cc02": "Install",
   "53ff656cc0c3a7ab": "Install app",
-  "ecc69b5e87b72f32": "pwa progressive web app home screen dock window offline badge"
+  "ecc69b5e87b72f32": "pwa progressive web app home screen dock window offline badge",
+  "5300f273f44ad5ec": "agents cli codex claude cursor grok fx kiro opencode antigravity deepseek harness dsh google sign in sign out install subscription instances authentication api key models configuration binary path config directory codex_home shadow home endpoint arguments environment variables display name accent color custom favorite hidden auto compact native sessions import resume"
 }
