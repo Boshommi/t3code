@@ -750,6 +750,17 @@ export interface AcpAdapterV2Flavor {
    */
   readonly supportsImagePrompts?: boolean;
   /**
+   * Final say over a completed assistant message's text and attachments, e.g. to keep images it
+   * shows from a provider-owned folder with the thread.
+   */
+  readonly completeAssistantMessage?: (input: {
+    readonly threadId: ThreadId;
+    readonly text: string;
+  }) => Effect.Effect<{
+    readonly text: string;
+    readonly attachments: ReadonlyArray<ChatAttachment>;
+  }>;
+  /**
    * True when this session's native system prompt carries T3's PR-linking instructions, so
    * turns omit them. Must use the same negotiated check that sent them on session setup.
    */
@@ -3290,6 +3301,10 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
           if (kind !== "reasoning") {
             const messageId = providerMessageId(segment.nativeItemId);
             const messageNodeId = kind === "user" ? context.input.rootNodeId : nodeId;
+            const content =
+              completed && kind === "assistant" && flavor.completeAssistantMessage
+                ? yield* flavor.completeAssistantMessage({ threadId: context.input.threadId, text })
+                : { text, attachments: [] };
             const message: OrchestrationV2ConversationMessage = {
               createdBy: kind === "user" ? "user" : "agent",
               creationSource: "provider",
@@ -3298,8 +3313,8 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
               runId: context.input.runId,
               nodeId: messageNodeId,
               role: kind,
-              text,
-              attachments: [],
+              text: content.text,
+              attachments: content.attachments,
               streaming: !completed,
               createdAt: segment.startedAt,
               updatedAt: now,
@@ -3354,7 +3369,10 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
                       updatedAt: now,
                       type: "assistant_message",
                       messageId,
-                      text,
+                      text: content.text,
+                      ...(content.attachments.length === 0
+                        ? {}
+                        : { attachments: content.attachments }),
                       streaming: !completed,
                     },
                   },

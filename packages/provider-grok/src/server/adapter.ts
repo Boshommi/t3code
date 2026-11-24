@@ -59,6 +59,8 @@ import {
   XAiExitPlanModeRequest,
 } from "./xaiAcpExtension.ts";
 import { mergeProviderInstanceEnvironment } from "@t3tools/provider-core/server/instanceEnvironment";
+import { expandHomePath } from "@t3tools/provider-core/server/pathExpansion";
+import { persistGrokSessionImages } from "./sessionImages.ts";
 import { acpPermissionDisposition } from "@t3tools/provider-acp/server/clientPolicy";
 import {
   findModelConfigOption,
@@ -456,9 +458,27 @@ export function makeGrokAcpAdapterFlavor(
 export const makeGrokAdapterV2 = Effect.fn("makeGrokAdapterV2")(function* (
   options: GrokAdapterV2Options,
 ) {
+  const homeDirectory = yield* HostProcess.HomeDirectory;
+  const path = yield* Path.Path;
+  const sessionsDirectory = path.resolve(
+    expandHomePath(
+      options.environment.GROK_HOME?.trim() || path.join(homeDirectory, ".grok"),
+      homeDirectory,
+    ),
+    "sessions",
+  );
+  const sessionImageServices = yield* Effect.context<
+    FileSystem.FileSystem | Path.Path | ProviderHost.ProviderHost
+  >();
   return yield* makeAcpAdapterV2({
     instanceId: options.instanceId,
-    flavor: makeGrokAcpAdapterFlavor(options, yield* HostProcess.HomeDirectory),
+    flavor: {
+      ...makeGrokAcpAdapterFlavor(options, homeDirectory),
+      completeAssistantMessage: ({ threadId, text }) =>
+        persistGrokSessionImages({ sessionsDirectory, threadId, text }).pipe(
+          Effect.provideContext(sessionImageServices),
+        ),
+    },
     selfInvocation: options.selfInvocation,
     ...(options.nativeLogging === undefined ? {} : { nativeLogging: options.nativeLogging }),
     ...(options.continuationRequests === undefined

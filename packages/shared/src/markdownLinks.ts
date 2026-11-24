@@ -251,6 +251,15 @@ export function safeDecodeURIComponent(value: string): string {
   }
 }
 
+/**
+ * Decodes a markdown filesystem destination but keeps `%2F`: Grok names a session folder after
+ * its cwd as one encoded segment (`%2Fhome%2Fproj`), which a full decode turns into nested
+ * folders that do not exist.
+ */
+function decodeMarkdownFilesystemPath(value: string): string {
+  return value.replace(/(?:%(?!2F)[0-9A-F]{2})+/gi, safeDecodeURIComponent);
+}
+
 export function normalizeMarkdownLinkDestination(value: string): string {
   const trimmed = value.trim();
   return trimmed.startsWith("<") && trimmed.endsWith(">") ? trimmed.slice(1, -1) : trimmed;
@@ -279,10 +288,10 @@ export function markdownDestinationHostPath(source: string): string | null {
     const target = parseFileUrlHref(source);
     return target === null
       ? null
-      : stripSlashPrefixedWindowsDrive(safeDecodeURIComponent(target.path));
+      : stripSlashPrefixedWindowsDrive(decodeMarkdownFilesystemPath(target.path));
   }
   return stripSlashPrefixedWindowsDrive(
-    safeDecodeURIComponent(splitMarkdownLinkSearchAndHash(source).path),
+    decodeMarkdownFilesystemPath(splitMarkdownLinkSearchAndHash(source).path),
   );
 }
 
@@ -414,7 +423,7 @@ export function parseMarkdownFileLink(href: string): FilePathPosition | null {
   const source =
     (normalized.toLowerCase().startsWith("file:") ? parseFileUrlHref(normalized) : null) ??
     splitMarkdownLinkSearchAndHash(normalized);
-  const path = stripSlashPrefixedWindowsDrive(safeDecodeURIComponent(source.path.trim()));
+  const path = stripSlashPrefixedWindowsDrive(decodeMarkdownFilesystemPath(source.path.trim()));
   const hash = safeDecodeURIComponent(source.hash.trim());
   if (path.length === 0 || hasExternalScheme(path)) return null;
 
