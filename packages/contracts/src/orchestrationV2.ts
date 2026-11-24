@@ -3299,6 +3299,9 @@ export const OrchestrationV2DomainEventJson = Schema.Union([
 ]);
 export type OrchestrationV2DomainEventJson = typeof OrchestrationV2DomainEventJson.Type;
 
+/** Longest `!command` the composer can run in a thread's directory. */
+export const THREAD_SHELL_COMMAND_MAX_CHARS = 8_192;
+
 export const OrchestrationV2Command = Schema.Union([
   Schema.Struct({
     type: Schema.Literal("thread.stop"),
@@ -3835,6 +3838,17 @@ export const OrchestrationV2Command = Schema.Union([
     threadId: ThreadId,
     modelSelection: ModelSelection,
   }),
+  /**
+   * A `!command` from the composer: runs once in the thread's directory and
+   * lands as a run-less command_execution item. It never reaches the agent.
+   * Needs terminal-operate scope as well as orchestration-operate.
+   */
+  Schema.Struct({
+    type: Schema.Literal("thread.shell-command.run"),
+    commandId: CommandId,
+    threadId: ThreadId,
+    command: TrimmedNonEmptyString.check(Schema.isMaxLength(THREAD_SHELL_COMMAND_MAX_CHARS)),
+  }),
 ]);
 export type OrchestrationV2Command = typeof OrchestrationV2Command.Type;
 
@@ -4042,6 +4056,17 @@ const OrchestrationV2InternalCommand = Schema.Union([
     delivery: Schema.optional(OrchestrationV2SecretRequestDelivery),
     fields: Schema.optional(Schema.Array(OrchestrationV2SecretRequestField)),
     secretStatus: OrchestrationV2SecretRequestStatus,
+  }),
+  /** Internal so no client can write a `!command`'s output without it having run. */
+  Schema.Struct({
+    type: Schema.Literal("thread.shell-command.complete"),
+    commandId: CommandId,
+    threadId: ThreadId,
+    turnItemId: TurnItemId,
+    status: Schema.Literals(["completed", "failed"]),
+    output: Schema.String,
+    exitCode: Schema.optional(Schema.Int),
+    outputIndicatesFailure: Schema.optional(Schema.Boolean),
   }),
   /** Internal so no client can mark a report sent without it being stored and sent. */
   Schema.Struct({

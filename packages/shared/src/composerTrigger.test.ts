@@ -4,6 +4,7 @@ import { assert, describe, expect, it } from "vite-plus/test";
 
 import {
   detectComposerTrigger,
+  parseShellCommand,
   parseSideChatCommand,
   serializeComposerFileLink,
 } from "./composerTrigger.ts";
@@ -189,5 +190,22 @@ describe("parseSideChatCommand", () => {
     expect(parseSideChatCommand("/sidebar")).toBeNull();
     expect(parseSideChatCommand("/btwx")).toBeNull();
     expect(parseSideChatCommand("ask /side later")).toBeNull();
+  });
+});
+
+describe("parseShellCommand", () => {
+  it("returns the command after a leading !, keeping its line breaks", () => {
+    expect(parseShellCommand("!ls -la")).toBe("ls -la");
+    expect(parseShellCommand("  ! git status \n")).toBe("git status");
+    expect(parseShellCommand("!echo a\necho b")).toBe("echo a\necho b");
+    expect(parseShellCommand("! 2to3 app.py")).toBe("2to3 app.py");
+  });
+
+  it("ignores a bare !, a merge request reference, and text that does not start with !", () => {
+    expect(parseShellCommand("!")).toBeNull();
+    expect(parseShellCommand("!   ")).toBeNull();
+    expect(parseShellCommand("!12 needs a rebase")).toBeNull();
+    expect(parseShellCommand("run !ls")).toBeNull();
+    expect(parseShellCommand("/btw !ls")).toBeNull();
   });
 });

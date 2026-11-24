@@ -34,6 +34,7 @@ import {
   forkSideChat,
   forkThreadFromRun,
   forkThreadTo,
+  runThreadShellCommand,
   markThreadUnread,
   mergeThreadBack,
   promoteQueuedRun,
@@ -410,6 +411,12 @@ export function createThreadEnvironmentAtoms<R, E>(
         mode: "serial",
         key: ({ environmentId, input }) => JSON.stringify([environmentId, input.sourceThreadId]),
       },
+    }),
+    runShellCommand: createEnvironmentCommand(runtime, {
+      label: "environment-data:commands:thread:run-shell-command",
+      execute: runThreadShellCommand,
+      scheduler,
+      concurrency,
     }),
     forkTo: createEnvironmentCommand(runtime, {
       label: "environment-data:commands:thread:fork-to",

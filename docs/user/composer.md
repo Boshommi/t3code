@@ -337,6 +337,17 @@ once the provider reports usage.
 Claude instances can also compact idle threads for you. See
 [compact long conversations](./providers-claude.md#compact-long-conversations).
 
+## Run a shell command
+
+On web and desktop, start a message with `!` to run a command instead of sending it
+to the agent, for example `!git status`. It runs once in the thread's working
+directory using your login shell, and the command and its output appear in the
+conversation. The agent does not see the result unless you mention it in a later
+message. Commands stop after two minutes and keep the first 64 KiB of output. They
+work while the agent is working, but need a started thread, and they need terminal
+access when you are connected to a remote environment. `!` followed by a number, such
+as `!12`, stays a message so GitLab merge request references still send.
+
 ## Goals
 
 With Codex, Claude, and OpenCode 2.2.5 or later, send `/goal` followed by what "done" means, for example

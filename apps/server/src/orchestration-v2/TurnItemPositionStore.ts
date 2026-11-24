@@ -26,10 +26,14 @@ export interface TurnItemPositionStoreV2Shape {
     readonly placement?: "append" | "run_start";
     // Keep an existing position even when it lies outside the run's range.
     readonly keepExisting?: boolean;
+    // A new run-less item lands in the latest run's range, queued runs included, instead of
+    // before every run, so a client holding a partial timeline does not take it for history.
+    readonly afterLatestRun?: boolean;
   }) => Effect.Effect<number, TurnItemPositionStoreError>;
   readonly normalize: (
     item: OrchestrationV2TurnItem,
     runOrdinal?: number,
+    options?: { readonly afterLatestRun?: boolean },
   ) => Effect.Effect<OrchestrationV2TurnItem, TurnItemPositionStoreError>;
 }
 
@@ -53,6 +57,7 @@ export const layer: Layer.Layer<TurnItemPositionStoreV2, never, SqlClient.SqlCli
           runOrdinal: suppliedRunOrdinal,
           placement = "append",
           keepExisting = false,
+          afterLatestRun = false,
         }) {
           const existing = yield* sql<{ readonly ordinal: number }>`
           SELECT ordinal
@@ -61,14 +66,22 @@ export const layer: Layer.Layer<TurnItemPositionStoreV2, never, SqlClient.SqlCli
           LIMIT 1
         `;
           const runRows =
-            runId === null || suppliedRunOrdinal !== undefined
+            suppliedRunOrdinal !== undefined
               ? []
-              : yield* sql<{ readonly ordinal: number }>`
+              : runId !== null
+                ? yield* sql<{ readonly ordinal: number }>`
                 SELECT ordinal
                 FROM orchestration_v2_projection_runs
                 WHERE thread_id = ${threadId} AND run_id = ${runId}
                 LIMIT 1
-              `;
+              `
+                : afterLatestRun && existing[0] === undefined
+                  ? yield* sql<{ readonly ordinal: number | null }>`
+                SELECT MAX(ordinal) AS ordinal
+                FROM orchestration_v2_projection_runs
+                WHERE thread_id = ${threadId}
+              `
+                  : [];
           const runOrdinal = suppliedRunOrdinal ?? runRows[0]?.ordinal ?? null;
           const lowerBound = runOrdinal === null ? 0 : runOrdinal * 1_000_000;
           const upperBound = runOrdinal === null ? 999_999 : lowerBound + 999_999;
@@ -140,7 +153,7 @@ export const layer: Layer.Layer<TurnItemPositionStoreV2, never, SqlClient.SqlCli
     return TurnItemPositionStoreV2.of({
       allocate,
       // Per-event normalization shares the enclosing orchestration span.
-      normalize: Effect.fnUntraced(function* (item, runOrdinal) {
+      normalize: Effect.fnUntraced(function* (item, runOrdinal, options) {
         return yield* allocate({
           threadId: item.threadId,
           turnItemId: item.id,
@@ -148,6 +161,7 @@ export const layer: Layer.Layer<TurnItemPositionStoreV2, never, SqlClient.SqlCli
           // Queued steers keep their submission order until their run starts (see Orchestrator).
           keepExisting: item.status === "pending",
           ...(runOrdinal === undefined ? {} : { runOrdinal }),
+          ...(options?.afterLatestRun ? { afterLatestRun: true } : {}),
         }).pipe(Effect.map((ordinal) => (item.ordinal === ordinal ? item : { ...item, ordinal })));
       }),
     });
