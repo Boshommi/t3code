@@ -163,6 +163,7 @@ const AUTO_SETTLE_SETTING_KEYS: ReadonlySet<string> = new Set([
   "snoozeLimitedThreads",
   "switchLimitedAccounts",
   "autoResetCodexUsage",
+  "spreadDelegatedTasks",
 ]);
 
 function planServerSettingsWrites(
