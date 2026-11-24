@@ -15,6 +15,7 @@ import type {
   ServerProvider,
 } from "@t3tools/contracts";
 import {
+  AuthSettingsWriteScope,
   CommandId,
   DEFAULT_PROVIDER_INTERACTION_MODE,
   MessageId,
@@ -44,6 +45,8 @@ import { appAtomRegistry } from "../../state/atom-registry";
 import { projectEnvironment } from "../../state/projects";
 import { useLinkedEnvironments } from "../../state/peerLinks";
 import { useEnvironmentQuery } from "../../state/query";
+import { serverEnvironment } from "../../state/server";
+import { readEnvironmentScope } from "../../state/session";
 import { useAtomCommand } from "../../state/use-atom-command";
 import {
   appendComposerDraftAttachments,
@@ -399,6 +402,10 @@ export function NewTaskFlowProvider(
   const { choices: worktreeRepositoryChoices, tracksGitRepositories } =
     useWorktreeRepositoryChoices(props.active === false ? null : selectedProject);
   const projectSettings = projectDefaults.projectSettings;
+  const updateServerSettings = useAtomCommand(serverEnvironment.updateSettings, {
+    label: "remember start from origin",
+    reportFailure: false,
+  });
   const canChooseWorkspace = !isScratchDraft;
   const defaultWorkspaceMode: WorkspaceMode = projectDefaults.defaultWorkspaceMode;
   const branchState = usePaginatedBranches({
@@ -739,6 +746,20 @@ export function NewTaskFlowProvider(
           : {}),
       },
     });
+    // The next worktree starts the way the last one was picked, unless the project pins it.
+    // Clients without settings access keep the choice on the draft only.
+    const environmentId = selectedProject?.environmentId;
+    if (
+      environmentId !== undefined &&
+      projectSettings.sources.newWorktreesStartFromOrigin === "environment" &&
+      projectSettings.settings.newWorktreesStartFromOrigin !== value &&
+      readEnvironmentScope(environmentId, AuthSettingsWriteScope)
+    ) {
+      void updateServerSettings({
+        environmentId,
+        input: { patch: { newWorktreesStartFromOrigin: value } },
+      });
+    }
   };
 
   const setWorktreeRepositories = (repositoryPaths: ReadonlyArray<string>) => {

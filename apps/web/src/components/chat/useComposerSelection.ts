@@ -1,9 +1,12 @@
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
-import type { UnifiedSettings } from "@t3tools/contracts";
+import { AuthSettingsWriteScope, type UnifiedSettings } from "@t3tools/contracts";
+import type { ProjectSettingSources } from "@t3tools/shared/projectSettings";
 import { useMessages } from "gt-react";
 import type { Dispatch } from "react";
 import type { ComposerThreadTarget, DraftSessionState } from "../../composerDraftStore";
 import { useStableCallback } from "../../hooks/useStableCallback";
+import { useUpdateEnvironmentSettings } from "../../hooks/useSettings";
+import { readEnvironmentScope } from "../../state/session";
 import { useApplyThreadModelPick } from "./useApplyThreadModelPick";
 import {
   type EnvironmentId,
@@ -43,6 +46,7 @@ interface ComposerSelectionInput {
   readonly activeRuntime: ReturnType<typeof deriveThreadStructureRuntime>;
   readonly activeProjectSettings: {
     readonly settings: { readonly newWorktreesStartFromOrigin: boolean };
+    readonly sources: Pick<ProjectSettingSources, "newWorktreesStartFromOrigin">;
   };
   readonly settings: UnifiedSettings;
   readonly providerStatuses: ReadonlyArray<ServerProvider>;
@@ -94,6 +98,18 @@ export function useComposerSelection(input: ComposerSelectionInput) {
   const setComposerDraftRuntimeMode = useComposerDraftStore((store) => store.setRuntimeMode);
   const setDraftThreadContext = useComposerDraftStore((store) => store.setDraftThreadContext);
   const applyThreadModelPick = useApplyThreadModelPick();
+  const updateEnvironmentSettings = useUpdateEnvironmentSettings(environmentId);
+  // The next worktree starts the way the last one was picked, unless the project pins it.
+  // Clients without settings access keep the choice on the draft only.
+  const rememberStartFromOrigin = useStableCallback((nextStartFromOrigin: boolean) => {
+    if (
+      activeProjectSettings.sources.newWorktreesStartFromOrigin === "environment" &&
+      settings.newWorktreesStartFromOrigin !== nextStartFromOrigin &&
+      readEnvironmentScope(environmentId, AuthSettingsWriteScope)
+    ) {
+      updateEnvironmentSettings({ newWorktreesStartFromOrigin: nextStartFromOrigin });
+    }
+  });
 
   const handleRuntimeModeChange = (mode: RuntimeMode) => {
     if (mode === runtimeMode) return;
@@ -273,13 +289,12 @@ export function useComposerSelection(input: ComposerSelectionInput) {
           ? current
           : { ...current, [activeThreadId]: nextStartFromOrigin },
       );
-      return;
-    }
-    if (isLocalDraftThread) {
+    } else if (isLocalDraftThread) {
       setDraftThreadContext(composerDraftTarget, {
         startFromOrigin: nextStartFromOrigin,
       });
     }
+    rememberStartFromOrigin(nextStartFromOrigin);
   };
   return {
     getModelDisabledReason,

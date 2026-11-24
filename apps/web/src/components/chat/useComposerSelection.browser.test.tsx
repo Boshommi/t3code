@@ -18,6 +18,18 @@ import { page } from "vite-plus/test/browser";
 
 const mocks = vi.hoisted(() => ({
   setModelSelection: null as ((value: unknown) => Promise<AtomCommandResult<void, unknown>>) | null,
+  updateSettings: null as ((patch: unknown) => void) | null,
+  canWriteSettings: true,
+}));
+
+vi.mock(import("../../hooks/useSettings"), async (importOriginal) => ({
+  ...(await importOriginal()),
+  useUpdateEnvironmentSettings: (() => (patch: unknown) => mocks.updateSettings?.(patch)) as never,
+}));
+
+vi.mock(import("../../state/session"), async (importOriginal) => ({
+  ...(await importOriginal()),
+  readEnvironmentScope: () => mocks.canWriteSettings,
 }));
 
 vi.mock(import("../../state/use-orchestration-command"), async (importOriginal) => ({
@@ -48,10 +60,13 @@ import { useComposerSelection } from "./useComposerSelection";
 // Kept alive so a shell set before the hook mounts is still there when it saves a pick.
 const shellAtom = Atom.family((_threadId: string) => Atom.make<unknown>(null).pipe(Atom.keepAlive));
 
-function setup() {
+function setup(options: { canWriteSettings?: boolean } = {}) {
   const setModelSelection = vi.fn<(value: unknown) => Promise<AtomCommandResult<void, unknown>>>();
+  const updateSettings = vi.fn<(patch: unknown) => void>();
   mocks.setModelSelection = setModelSelection;
-  return { setModelSelection };
+  mocks.updateSettings = updateSettings;
+  mocks.canWriteSettings = options.canWriteSettings ?? true;
+  return { setModelSelection, updateSettings };
 }
 
 const environmentId = EnvironmentId.make("environment-local");
@@ -91,7 +106,10 @@ function Picker(props: {
     draftThread: null,
     activeThread: props.thread,
     activeRuntime: props.runtime,
-    activeProjectSettings: { settings: { newWorktreesStartFromOrigin: false } },
+    activeProjectSettings: {
+      settings: { newWorktreesStartFromOrigin: false },
+      sources: { newWorktreesStartFromOrigin: "environment" },
+    },
     settings: DEFAULT_UNIFIED_SETTINGS,
     providerStatuses: providers,
     lockedProvider: null,
@@ -228,4 +246,66 @@ it("keeps a queued edit's model pick in its own draft", async () => {
   );
   expect(store.getComposerDraft(threadRef)).toBeNull();
   expect(setModelSelection).not.toHaveBeenCalled();
+});
+
+function OriginToggle(props: {
+  thread: EnvironmentThreadShell;
+  source: "environment" | "project";
+  remembered: boolean;
+}) {
+  const { onStartFromOriginChange } = useComposerSelection({
+    environmentId,
+    composerDraftTarget: scopeThreadRef(environmentId, props.thread.id),
+    draftThread: null,
+    activeThread: props.thread,
+    activeRuntime: null,
+    activeProjectSettings: {
+      settings: { newWorktreesStartFromOrigin: props.remembered },
+      sources: { newWorktreesStartFromOrigin: props.source },
+    },
+    settings: { ...DEFAULT_UNIFIED_SETTINGS, newWorktreesStartFromOrigin: props.remembered },
+    providerStatuses: providers,
+    lockedProvider: null,
+    supportsProviderSwitchingViaHandoff: true,
+    multipleModelSelections: null,
+    runtimeMode: "full-access",
+    isLocalDraftThread: false,
+    canOverrideServerThreadEnvMode: true,
+    setPendingServerThreadEnvModeEntry: () => {},
+    setPendingServerThreadStartFromOriginByThreadId: () => {},
+    scheduleComposerFocus: () => {},
+  });
+  return (
+    <button type="button" onClick={() => onStartFromOriginChange(true)}>
+      Start from origin
+    </button>
+  );
+}
+
+it("remembers Start from origin as the default for the next worktree", async () => {
+  const { updateSettings } = setup();
+  await using _screen = await render(
+    <OriginToggle thread={cursorThread("thread-origin")} source="environment" remembered={false} />,
+  );
+  await page.getByRole("button", { name: "Start from origin" }).click();
+
+  expect(updateSettings.mock.calls).toEqual([[{ newWorktreesStartFromOrigin: true }]]);
+});
+
+it("leaves the default alone when the project pins it", async () => {
+  const { updateSettings } = setup();
+  await using _pinned = await render(
+    <OriginToggle thread={cursorThread("thread-pinned")} source="project" remembered={false} />,
+  );
+  await page.getByRole("button", { name: "Start from origin" }).click();
+  expect(updateSettings).not.toHaveBeenCalled();
+});
+
+it("keeps the choice on the thread only when the client cannot write settings", async () => {
+  const { updateSettings } = setup({ canWriteSettings: false });
+  await using _screen = await render(
+    <OriginToggle thread={cursorThread("thread-denied")} source="environment" remembered={false} />,
+  );
+  await page.getByRole("button", { name: "Start from origin" }).click();
+  expect(updateSettings).not.toHaveBeenCalled();
 });

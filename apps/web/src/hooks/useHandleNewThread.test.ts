@@ -379,6 +379,31 @@ describe("useNewThreadHandler", () => {
     );
   });
 
+  it("reopens a stored empty draft without resetting its workspace when resumed", async () => {
+    testState.reset(
+      {
+        draftId: "draft-existing",
+        environmentId: "environment-ssh",
+        promotedTo: null,
+        threadId: "thread-existing",
+      },
+      { envMode: "local", startFromOrigin: false },
+    );
+
+    const opened = await useNewThreadHandler()(
+      { environmentId: "environment-ssh", projectId: "project-remote" } as never,
+      { replace: true, resumeEmptyDraft: true },
+    );
+
+    expect(opened?.draftId).toBe("draft-existing");
+    expect(testState.draftStore.setDraftThreadContext).not.toHaveBeenCalled();
+    const [, , , context] = testState.draftStore.setLogicalProjectDraftThreadId.mock.calls[0]!;
+    expect(context).not.toHaveProperty("envMode");
+    expect(context).not.toHaveProperty("startFromOrigin");
+    expect(context).not.toHaveProperty("runtimeMode");
+    expect(readPendingWorkspaceDefault(opened!.draftId)).toBeNull();
+  });
+
   it("opens the draft without waiting on a project file from an offline machine", async () => {
     testState.reset(null, { envMode: null, startFromOrigin: false });
     testState.disconnect("environment-ssh");
