@@ -22263,5 +22263,8 @@
   "ecc69b5e87b72f32": "pwa progressive web app home screen dock window offline badge",
   "5300f273f44ad5ec": "智能体 cli codex claude cursor grok fx kiro opencode antigravity google 登录 退出登录 安装 订阅 实例 身份验证 api 密钥 模型 配置 可执行文件 路径 配置目录 codex_home 影子主目录 端点 参数 环境变量 显示名称 强调色 自定义 收藏 隐藏 自动压缩 原生 运行实例 导入 恢复 deepseek harness dsh",
   "563c5a17710776c3": "Account directory",
-  "1a727df475c89a52": "Account-specific Claude config directory. Keeps this login separate while sharing conversations and settings from the CLAUDE_CONFIG_DIR path."
+  "1a727df475c89a52": "Account-specific Claude config directory. Keeps this login separate while sharing conversations and settings from the CLAUDE_CONFIG_DIR path.",
+  "4d9f05fa09cf6ec2": "Limit reached",
+  "e7abdf39d9394202": "Back shortly",
+  "020a8858e1e6dcef": "Back in {duration}"
 }

@@ -23881,5 +23881,8 @@
   "ecc69b5e87b72f32": "pwa progressive web app home screen dock window offline badge",
   "5300f273f44ad5ec": "agentes cli codex claude cursor grok fx kiro opencode antigravity google entrar sair instalar assinatura instâncias autenticação chave de api modelos configuração caminho do binário diretório de configuração codex_home shadow home endpoint argumentos variáveis de ambiente nome de exibição cor de destaque personalizado favorito oculto compactação automática sessões nativas importar retomar deepseek harness dsh",
   "563c5a17710776c3": "Account directory",
-  "1a727df475c89a52": "Account-specific Claude config directory. Keeps this login separate while sharing conversations and settings from the CLAUDE_CONFIG_DIR path."
+  "1a727df475c89a52": "Account-specific Claude config directory. Keeps this login separate while sharing conversations and settings from the CLAUDE_CONFIG_DIR path.",
+  "4d9f05fa09cf6ec2": "Limit reached",
+  "e7abdf39d9394202": "Back shortly",
+  "020a8858e1e6dcef": "Back in {duration}"
 }

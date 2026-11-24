@@ -13,6 +13,7 @@ import {
   type LimitPool,
   type LimitPresentations,
   providersWithLimits,
+  type QuotaAlert,
   type ResetCreditChoice,
   resetCountdown,
   unshownFailedHubAccounts,
@@ -138,6 +139,24 @@ export function formatDuration(ms: number, resolve: M = mSource): string {
   if (hours > 0) return resolve(msg`${{ hours }}h ${{ minutes }}m`);
   // Time still left under a minute counts as a minute, so a countdown never reads "0m" early.
   return resolve(msg`${{ minutes: remaining > 0 ? Math.max(1, minutes) : 0 }}m`);
+}
+
+/**
+ * "18% left", "Back in 3h 5m", "Back shortly", or "Limit reached" when an exhausted window has no
+ * reset time.
+ * @public
+ */
+export function quotaAlertLabel(alert: QuotaAlert, now: number, resolve: M = mSource): string {
+  if (alert.level === "low") {
+    return resolve(msg`${{ remaining: alert.remaining }}% left`);
+  }
+  if (alert.backAt === null) return resolve(msg("Limit reached"));
+  if (alert.backAt - now < MINUTE) return resolve(msg("Back shortly"));
+  return resolve(
+    msg({
+      context: "an account whose usage limit ran out becomes usable again",
+    })`Back in ${{ duration: formatDuration(alert.backAt - now, resolve) }}`,
+  );
 }
 
 /** @public */

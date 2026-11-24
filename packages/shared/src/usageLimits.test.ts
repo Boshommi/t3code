@@ -4,6 +4,7 @@ import {
   ProviderDriverKind,
   ProviderInstanceId,
   type ServerProvider,
+  type ServerProviderUsageWindow,
   UsageLimitSourceId,
 } from "@t3tools/contracts";
 import { describe, expect, it } from "vite-plus/test";
@@ -20,10 +21,13 @@ import {
   exhaustedUsageWindow,
   paceOf,
   paceRemainingPercent,
+  quotaAlert,
+  tightestLimitWindow,
   usageLimitDisplayPercent,
   resolveNewThreadModelSelection,
   unshownFailedHubAccounts,
 } from "./usageLimits.ts";
+import { quotaAlertLabel } from "./usageLimitsCopy.ts";
 
 const now = Date.parse("2026-09-03T12:00:00.000Z");
 
@@ -1316,5 +1320,90 @@ describe("sameUsageLimitCommandCoverage", () => {
     ];
     expect(sameUsageLimitCommandCoverage(withCodex, withCodexLater)).toBe(true);
     expect(sameUsageLimitCommandCoverage(withCodex, [{ ...base, accounts: [] }])).toBe(false);
+  });
+});
+
+describe("tightestLimitWindow", () => {
+  const weekly = { ...window, id: "seven_day", kind: "weekly" as const, label: "Weekly" };
+  const limits = (windows: ReadonlyArray<ServerProviderUsageWindow>) => ({
+    checkedAt: "2026-09-03T11:00:00.000Z",
+    windows,
+  });
+
+  it("reports the window that runs out first", () => {
+    expect(
+      tightestLimitWindow(limits([window, { ...weekly, usedPercent: 78 }]), now),
+    ).toMatchObject({ window: { id: "seven_day" }, remaining: 22 });
+  });
+
+  it("treats a window past its reset as refilled", () => {
+    expect(
+      tightestLimitWindow(
+        limits([{ ...window, usedPercent: 100, resetsAt: "2026-09-03T11:00:00.000Z" }]),
+        now,
+      )?.remaining,
+    ).toBe(100);
+  });
+
+  it("has no answer without a reading", () => {
+    expect(tightestLimitWindow(undefined, now)).toBeNull();
+    expect(tightestLimitWindow(limits([]), now)).toBeNull();
+    expect(
+      tightestLimitWindow(
+        { ...limits([window]), unavailable: { reason: "probeFailed" as const } },
+        now,
+      ),
+    ).toBeNull();
+  });
+});
+
+describe("quotaAlert", () => {
+  const weekly = { ...window, id: "seven_day", kind: "weekly" as const, label: "Weekly" };
+  const limits = (windows: ReadonlyArray<ServerProviderUsageWindow>) => ({
+    checkedAt: "2026-09-03T11:00:00.000Z",
+    windows,
+  });
+
+  it("stays quiet while every window has room", () => {
+    expect(quotaAlert(limits([window, { ...weekly, usedPercent: 79 }]), now)).toBeNull();
+    expect(quotaAlert(undefined, now)).toBeNull();
+  });
+
+  it("warns when the tightest window runs low", () => {
+    const alert = quotaAlert(limits([window, { ...weekly, usedPercent: 82 }]), now);
+    expect(alert).toEqual({ level: "low", remaining: 18 });
+    expect(quotaAlertLabel(alert!, now)).toBe("18% left");
+  });
+
+  it("is back once every exhausted window has reset", () => {
+    const alert = quotaAlert(
+      limits([
+        { ...window, usedPercent: 100 },
+        { ...weekly, usedPercent: 100, resetsAt: "2026-09-03T15:05:00.000Z" },
+      ]),
+      now,
+    );
+    expect(alert).toEqual({ level: "empty", backAt: Date.parse("2026-09-03T15:05:00.000Z") });
+    expect(quotaAlertLabel(alert!, now)).toBe("Back in 3h 5m");
+  });
+
+  it("is back shortly within the last minute", () => {
+    expect(quotaAlertLabel({ level: "empty", backAt: now + 30_000 }, now)).toBe("Back shortly");
+  });
+
+  it("ignores an exhausted window that already reset", () => {
+    expect(
+      quotaAlert(
+        limits([{ ...window, usedPercent: 100, resetsAt: "2026-09-03T11:00:00.000Z" }]),
+        now,
+      ),
+    ).toBeNull();
+  });
+
+  it("has no return time when an exhausted window has no reset", () => {
+    const { resetsAt: _, ...noReset } = window;
+    const alert = quotaAlert(limits([{ ...noReset, usedPercent: 100 }]), now);
+    expect(alert).toEqual({ level: "empty", backAt: null });
+    expect(quotaAlertLabel(alert!, now)).toBe("Limit reached");
   });
 });

@@ -1,5 +1,7 @@
 import { Toolbar } from "@base-ui/react/toolbar";
 import { type ProviderInstanceId } from "@t3tools/contracts";
+import { quotaAlert, tightestLimitWindow } from "@t3tools/shared/usageLimits";
+import { quotaAlertLabel } from "@t3tools/shared/usageLimitsCopy";
 import { memo, type Dispatch, type SetStateAction, useLayoutEffect, useRef, useState } from "react";
 import { msg, T, useMessages } from "gt-react";
 import { PlusIcon, StarIcon } from "lucide-react";
@@ -7,6 +9,7 @@ import { ProviderInstanceIcon } from "./ProviderInstanceIcon";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import { cn } from "~/lib/utils";
 import type { MessageResolver } from "../../i18n/messages";
+import { AccountQuotaDot, useQuotaNow } from "./AccountQuota";
 import {
   isProviderInstancePickerReady,
   shouldShowInstanceBadge,
@@ -55,6 +58,7 @@ const ModelPickerSidebarItem = memo(function ModelPickerSidebarItem(props: {
   badgeText: string | undefined;
   selected: boolean;
   hovered: boolean;
+  quotaNow: number;
   disabledInstanceIds: ReadonlySet<ProviderInstanceId> | undefined;
   selectableUnavailableInstanceIds: ReadonlySet<ProviderInstanceId> | undefined;
   getDisabledInstanceTooltip: ((entry: ProviderInstanceEntry) => string) | undefined;
@@ -73,6 +77,14 @@ const ModelPickerSidebarItem = memo(function ModelPickerSidebarItem(props: {
     : isContextDisabled
       ? (props.getDisabledInstanceTooltip?.(props.entry) ?? props.entry.displayName)
       : props.entry.displayName;
+  const limits = isUnavailable ? undefined : props.entry.snapshot.usageLimits;
+  const alert = quotaAlert(limits, props.quotaNow);
+  const tightest = tightestLimitWindow(limits, props.quotaNow);
+  const quotaText = alert
+    ? quotaAlertLabel(alert, props.quotaNow, props.messageResolver)
+    : tightest
+      ? props.messageResolver(msg`${{ remaining: tightest.remaining }}% left`)
+      : null;
 
   const button = (
     <Toolbar.Button
@@ -98,7 +110,13 @@ const ModelPickerSidebarItem = memo(function ModelPickerSidebarItem(props: {
       focusableWhenDisabled={!isDisabled}
       aria-pressed={props.selected}
       type="button"
-      aria-label={isUnavailable || isContextDisabled ? tooltip : props.entry.displayName}
+      aria-label={
+        isUnavailable || isContextDisabled
+          ? tooltip
+          : alert && quotaText
+            ? `${props.entry.displayName} · ${quotaText}`
+            : props.entry.displayName
+      }
     >
       <ProviderInstanceIcon
         driverKind={props.entry.driverKind}
@@ -118,6 +136,7 @@ const ModelPickerSidebarItem = memo(function ModelPickerSidebarItem(props: {
               : "color-mix(in oklab, var(--muted) 30%, transparent)"
         }
       />
+      {alert ? <AccountQuotaDot alert={alert} /> : null}
     </Toolbar.Button>
   );
 
@@ -132,7 +151,7 @@ const ModelPickerSidebarItem = memo(function ModelPickerSidebarItem(props: {
           sideOffset={PICKER_TOOLTIP_SIDE_OFFSET}
           align="center"
         >
-          {tooltip}
+          {quotaText ? `${tooltip} · ${quotaText}` : tooltip}
         </TooltipPopup>
       </Tooltip>
     </div>
@@ -156,6 +175,7 @@ export const ModelPickerSidebar = memo(function ModelPickerSidebar(props: {
   const m = useMessages();
   const showFavorites = props.showFavorites ?? true;
   const [hoveredInstanceId, setHoveredInstanceId] = useState<ProviderInstanceId | null>(null);
+  const quotaNow = useQuotaNow();
   const sidebarContentRef = useRef<HTMLDivElement>(null);
   const [selectedIndicatorTop, setSelectedIndicatorTop] = useState<number | null>(null);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- reads the selected provider item's DOM offset to position the selection indicator
@@ -241,6 +261,7 @@ export const ModelPickerSidebar = memo(function ModelPickerSidebar(props: {
               badgeText={props.badgeTextByInstanceId.get(entry.instanceId)}
               selected={props.selectedInstanceId === entry.instanceId}
               hovered={hoveredInstanceId === entry.instanceId}
+              quotaNow={quotaNow}
               disabledInstanceIds={props.disabledInstanceIds}
               selectableUnavailableInstanceIds={props.selectableUnavailableInstanceIds}
               getDisabledInstanceTooltip={props.getDisabledInstanceTooltip}

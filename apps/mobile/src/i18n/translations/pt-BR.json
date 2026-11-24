@@ -14536,5 +14536,9 @@
   "1157ca7cf56be5c5": "Fork to",
   "7056b06e13ab04ef": "Could not fork thread",
   "9077783034acd215": "That provider is no longer available.",
-  "34ac787256018981": "It did not reach this device. Reconnect and open it from the thread list."
+  "34ac787256018981": "It did not reach this device. Reconnect and open it from the thread list.",
+  "4d9f05fa09cf6ec2": "Limit reached",
+  "e7abdf39d9394202": "Back shortly",
+  "020a8858e1e6dcef": "Back in {duration}",
+  "72c259ca8447ebce": "Back at {time}"
 }
