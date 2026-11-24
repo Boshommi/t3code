@@ -300,6 +300,9 @@ export const layer = McpToolAccess.toLayer(ThreadToolkit, {
               targetThreadId,
               sourcePoint,
               ...(title === undefined ? {} : { title }),
+              ...(input.modelSelection === undefined
+                ? {}
+                : { modelSelection: input.modelSelection }),
               createdBy: "agent",
               creationSource: "mcp",
             })

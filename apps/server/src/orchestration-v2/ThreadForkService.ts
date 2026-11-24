@@ -1,5 +1,6 @@
 import {
   ContextTransferId,
+  ModelSelection,
   OrchestrationV2Actor,
   OrchestrationV2AppThread,
   OrchestrationV2ContextSourcePoint,
@@ -64,6 +65,8 @@ export interface ThreadForkServiceV2Shape {
     readonly sideChat?: boolean;
     /** The group the fork joins: its source's, or one made for both. Not for a side chat. */
     readonly group?: ThreadGroup;
+    /** Starts the fork on another provider instance or model; defaults to the source's. */
+    readonly targetModelSelection?: ModelSelection;
     readonly createdBy: OrchestrationV2Actor;
     readonly creationSource: OrchestrationV2CreationSource;
     readonly createdAt: DateTime.Utc;
@@ -114,8 +117,11 @@ export const layer: Layer.Layer<ThreadForkServiceV2> = Layer.succeed(
         ...inherited
       } = input.sourceProjection.thread;
       const contextThreadId = input.sideChat ? null : sideChatContextThreadId(sourceLineage);
+      const modelSelection = input.targetModelSelection ?? inherited.modelSelection;
       const targetThread: OrchestrationV2AppThread = {
         ...inherited,
+        providerInstanceId: modelSelection.instanceId,
+        modelSelection,
         ...(input.group === undefined ? {} : { group: input.group }),
         // PR context follows the conversation; watches and review ownership stay with the source.
         pullRequests: input.sourceProjection.thread.pullRequests?.map(
@@ -172,6 +178,7 @@ export const layer: Layer.Layer<ThreadForkServiceV2> = Layer.succeed(
         // Only native forks retain this context; portable handoffs rebuild it.
         sourceTokenUsage:
           (sourceRun?.status === "completed" || sourceRun?.status === "waiting") &&
+          modelSelection.instanceId === sourceRun.providerInstanceId &&
           input.sourceProviderThread?.nativeThreadRef?.strength === "strong"
             ? input.sourceTokenUsage
             : undefined,

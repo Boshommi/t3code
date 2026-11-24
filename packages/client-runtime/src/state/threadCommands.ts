@@ -33,6 +33,7 @@ import {
   interruptThreadTurn,
   forkSideChat,
   forkThreadFromRun,
+  forkThreadTo,
   markThreadUnread,
   mergeThreadBack,
   promoteQueuedRun,
@@ -298,6 +299,7 @@ export function createThreadEnvironmentAtoms<R, E>(
     stopSession: threadCommand("stop-session", stopThreadSession),
     forkFromRun: threadCommand("fork-from-run", forkThreadFromRun, (input) => input.sourceThreadId),
     forkSideChat: threadCommand("fork-side-chat", forkSideChat, (input) => input.sourceThreadId),
+    forkTo: threadCommand("fork-to", forkThreadTo, (input) => input.sourceThreadId),
     mergeBack: createEnvironmentCommand(runtime, {
       label: "environment-data:commands:thread:merge-back",
       execute: mergeThreadBack,

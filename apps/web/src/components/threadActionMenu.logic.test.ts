@@ -1,3 +1,4 @@
+import { ProviderInstanceId } from "@t3tools/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
 import type { ContextMenuItem } from "@t3tools/contracts";
@@ -113,5 +114,20 @@ describe("buildSidebarThreadMenuItems", () => {
       "archive",
       "delete",
     ]);
+  });
+
+  it("lists fork targets under Fork to, and hides it when there are none", () => {
+    const forkTargets = [
+      {
+        label: "Claude",
+        modelSelection: { instanceId: ProviderInstanceId.make("claudeAgent"), model: "opus" },
+      },
+    ];
+    const fork = (state: Partial<ThreadActionMenuState>) =>
+      buildThreadActionMenuItems({ ...baseState, ...state }).find((item) => item.id === "fork");
+    expect(fork({ forkTargets })?.children).toEqual([{ id: "fork:claudeAgent", label: "Claude" }]);
+    expect(fork({ forkTargets, canOperate: false })?.children?.[0]?.disabled).toBe(true);
+    expect(fork({ forkTargets: [] })).toBeUndefined();
+    expect(fork({})).toBeUndefined();
   });
 });

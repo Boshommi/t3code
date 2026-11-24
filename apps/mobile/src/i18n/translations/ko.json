@@ -13694,5 +13694,9 @@
   "1200e62a6d540c14": [["hop"], " · 확인 안 됨"],
   "35191466396e93e0": ["지금 +", ["percent"], "%"],
   "eb1790e015a8b351": ["+", ["percent"], "% 곧 초기화됨"],
-  "8e371011c030c973": [["duration"], " 후 +", ["percent"], "%"]
+  "8e371011c030c973": [["duration"], " 후 +", ["percent"], "%"],
+  "1157ca7cf56be5c5": "Fork to",
+  "7056b06e13ab04ef": "Could not fork thread",
+  "9077783034acd215": "That provider is no longer available.",
+  "34ac787256018981": "It did not reach this device. Reconnect and open it from the thread list."
 }
