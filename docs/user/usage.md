@@ -49,7 +49,7 @@ t3 usage cost --since 2026-09-01 --until 2026-09-26
 
 - **In chat**: Run `/usage-limits` in the composer to view the current model's snapshot without running the agent, or enable **Settings → Appearance → Thread details → Usage limits** (web/desktop). Drag the grip at an item's left edge to move it on the thread details card.
 - **Low-quota indicators**: Once the current account drops to 20% or less in any window, the composer's model control shows what is left (or when it is back once exhausted). In the web/desktop model picker, accounts that are low or out show a dot on the rail and a footer line for the selected account's tightest window (hover to see every window).
-- **Reset credits**: Click an account segment/row to inspect plan details and redeem banked Codex/Claude reset credits via **Use reset** (Claude resets unavailable on macOS Keychain logins).
+- **Reset credits**: Click an account segment/row to inspect plan details and redeem banked Codex/Claude reset credits via **Use reset** (Claude resets unavailable on macOS Keychain logins). Enable **Settings → Threads → Use Codex resets automatically** (off by default) to spend a banked credit automatically when a Codex session or weekly allowance has 2% or less remaining, including accounts on connected usage hubs.
 - **Provider notes**:
   - **OpenCode**: OpenCode 2 servers with usage reporting show Go allowances and Console budgets for the connected workspace. Local servers can also report Go usage from a Go API key (`OPENCODE_API_KEY`).
   - **Grok Build**: Reports monthly Auto + API quotas via `CURSOR_AUTH_TOKEN` or default-endpoint sign-in/`CURSOR_API_KEY`.

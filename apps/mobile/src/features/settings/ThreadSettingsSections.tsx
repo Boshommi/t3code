@@ -209,6 +209,7 @@ export function AutoSettleSettingsRows(props: {
       autoResumeLimitedThreads?: boolean;
       snoozeLimitedThreads?: boolean;
       switchLimitedAccounts?: boolean;
+      autoResetCodexUsage?: boolean;
     },
   ) => props.write(patch);
 
@@ -258,6 +259,14 @@ export function AutoSettleSettingsRows(props: {
             value={uniformMobileSetting(displayTargets, "switchLimitedAccounts")}
             disabled={disabledFor("switchLimitedAccounts")}
             onValueChange={(value) => writeToAll({ switchLimitedAccounts: value })}
+          />
+          <SettingsSwitchRow
+            icon="arrow.clockwise"
+            label={gt`Use Codex resets automatically`}
+            subtitle={gt`Spend a banked Codex reset credit when a session or weekly limit has 2% or less remaining. Applies to local accounts and connected usage hubs.`}
+            value={uniformMobileSetting(displayTargets, "autoResetCodexUsage")}
+            disabled={disabledFor("autoResetCodexUsage")}
+            onValueChange={(value) => writeToAll({ autoResetCodexUsage: value })}
           />
         </SettingsSection>
       ) : null}
