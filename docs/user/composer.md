@@ -163,6 +163,16 @@ if a short passage appears too often. Tap a quote in a draft to add
 or edit its comment, or to remove it. To open the source message, tap a quote in
 a draft or sent message, then choose **Go to message**.
 
+## Pin an assistant response
+
+On web and desktop, hover a finished response and choose **Pin response**. The
+thread details card then lists the thread's pins under **Pinned**. Select a pin
+to jump back to its response, even if it is in older history. To hide the list,
+turn off **Pinned responses** in **Settings → Appearance → Thread details**.
+
+Pins are saved in this browser or desktop app only. They do not sync to other
+devices or to mobile.
+
 ## Recall a sent prompt
 
 Press `ArrowUp` in an empty composer to bring back the last prompt you sent in this thread. Press
