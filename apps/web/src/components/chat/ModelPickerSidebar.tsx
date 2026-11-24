@@ -1,5 +1,7 @@
 import { Toolbar } from "@base-ui/react/toolbar";
 import { type ProviderInstanceId } from "@t3tools/contracts";
+import { quotaAlert, tightestLimitWindow } from "@t3tools/shared/usageLimits";
+import { quotaAlertLabel } from "@t3tools/shared/usageLimitsCopy";
 import { memo, useLayoutEffect, useRef, useState } from "react";
 import { msg, T, useMessages } from "gt-react";
 import { StarIcon } from "lucide-react";
@@ -7,6 +9,7 @@ import { ProviderInstanceIcon } from "./ProviderInstanceIcon";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import { cn } from "~/lib/utils";
 import type { MessageResolver } from "../../i18n/messages";
+import { AccountQuotaDot, useQuotaNow } from "./AccountQuota";
 import {
   isProviderInstancePickerReady,
   shouldShowInstanceBadge,
@@ -63,6 +66,7 @@ export const ModelPickerSidebar = memo(function ModelPickerSidebar(props: {
   };
   const showFavorites = props.showFavorites ?? true;
   const [hoveredInstanceId, setHoveredInstanceId] = useState<ProviderInstanceId | null>(null);
+  const quotaNow = useQuotaNow();
   const sidebarContentRef = useRef<HTMLDivElement>(null);
   const [selectedIndicatorTop, setSelectedIndicatorTop] = useState<number | null>(null);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- reads the selected provider item's DOM offset to position the selection indicator
@@ -158,6 +162,14 @@ export const ModelPickerSidebar = memo(function ModelPickerSidebar(props: {
               : isContextDisabled
                 ? (props.getDisabledInstanceTooltip?.(entry) ?? entry.displayName)
                 : entry.displayName;
+            const limits = isUnavailable ? undefined : entry.snapshot.usageLimits;
+            const alert = quotaAlert(limits, quotaNow);
+            const tightest = tightestLimitWindow(limits, quotaNow);
+            const quotaText = alert
+              ? quotaAlertLabel(alert, quotaNow, m)
+              : tightest
+                ? m(msg("{remaining}% left", { remaining: tightest.remaining }))
+                : null;
 
             const button = (
               <Toolbar.Button
@@ -179,7 +191,13 @@ export const ModelPickerSidebar = memo(function ModelPickerSidebar(props: {
                 focusableWhenDisabled={!isDisabled}
                 aria-pressed={isSelected}
                 type="button"
-                aria-label={isUnavailable || isContextDisabled ? tooltip : entry.displayName}
+                aria-label={
+                  isUnavailable || isContextDisabled
+                    ? tooltip
+                    : alert && quotaText
+                      ? `${entry.displayName} · ${quotaText}`
+                      : entry.displayName
+                }
               >
                 <ProviderInstanceIcon
                   driverKind={entry.driverKind}
@@ -199,6 +217,7 @@ export const ModelPickerSidebar = memo(function ModelPickerSidebar(props: {
                   }
                   {...(entry.accentColor ? { badgeClassName: "h-3 min-w-3 px-0.5 text-5xs" } : {})}
                 />
+                {alert ? <AccountQuotaDot alert={alert} /> : null}
               </Toolbar.Button>
             );
 
@@ -221,7 +240,7 @@ export const ModelPickerSidebar = memo(function ModelPickerSidebar(props: {
                     sideOffset={PICKER_TOOLTIP_SIDE_OFFSET}
                     align="center"
                   >
-                    {tooltip}
+                    {quotaText ? `${tooltip} · ${quotaText}` : tooltip}
                   </TooltipPopup>
                 </Tooltip>
               </div>

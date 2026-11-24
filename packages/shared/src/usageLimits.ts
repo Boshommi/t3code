@@ -754,6 +754,55 @@ export function remainingPercent(window: ServerProviderUsageWindow): number {
   return Math.round(100 - Math.max(0, Math.min(100, window.usedPercent)));
 }
 
+/**
+ * The window that runs out first decides how much an account can still do.
+ * A window whose reset time has passed counts as refilled, since a reading can
+ * be older than its reset. Null when the account reports no windows.
+ */
+export function tightestLimitWindow(
+  limits: ServerProviderUsageLimits | undefined,
+  now: number,
+): { readonly window: ServerProviderUsageWindow; readonly remaining: number } | null {
+  if (limits === undefined || limitsNotice(limits) !== null) return null;
+  let tightest: { readonly window: ServerProviderUsageWindow; readonly remaining: number } | null =
+    null;
+  for (const window of limits.windows) {
+    const resetsAt = resetMillis(window);
+    const remaining = resetsAt !== null && resetsAt <= now ? 100 : remainingPercent(window);
+    if (tightest === null || remaining < tightest.remaining) tightest = { window, remaining };
+  }
+  return tightest;
+}
+
+/**
+ * At or below this share left, clients start pointing out an account's quota.
+ * @public
+ */
+export const LOW_QUOTA_PERCENT = 20;
+
+export type QuotaAlert =
+  | { readonly level: "low"; readonly remaining: number }
+  /** `backAt` is when every exhausted window has reset, or null when one has no reset time. */
+  | { readonly level: "empty"; readonly backAt: number | null };
+
+/** Only accounts that are running low or out are worth a glance; healthy ones stay quiet. */
+export function quotaAlert(
+  limits: ServerProviderUsageLimits | undefined,
+  now: number,
+): QuotaAlert | null {
+  const tightest = tightestLimitWindow(limits, now);
+  if (tightest === null || tightest.remaining > LOW_QUOTA_PERCENT) return null;
+  if (tightest.remaining > 0) return { level: "low", remaining: tightest.remaining };
+  let backAt: number | null = 0;
+  for (const window of limits?.windows ?? []) {
+    const resetsAt = resetMillis(window);
+    if (resetsAt !== null && resetsAt <= now) continue;
+    if (remainingPercent(window) > 0) continue;
+    backAt = resetsAt === null || backAt === null ? null : Math.max(backAt, resetsAt);
+  }
+  return { level: "empty", backAt };
+}
+
 function resetMillis(window: ServerProviderUsageWindow): number | null {
   if (window.resetsAt === undefined) return null;
   const at = Date.parse(window.resetsAt);

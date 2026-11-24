@@ -13,6 +13,7 @@ import {
   type LimitPool,
   type LimitPresentations,
   providersWithLimits,
+  type QuotaAlert,
   type ResetCreditChoice,
   resetCountdown,
   unshownFailedHubAccounts,
@@ -136,6 +137,29 @@ export function formatDuration(ms: number, resolve: MFunctionType = mFallback): 
   if (days > 0) return resolve(msg("{days}d {hours}h", { days, hours }));
   if (hours > 0) return resolve(msg("{hours}h {minutes}m", { hours, minutes }));
   return resolve(msg("{minutes}m", { minutes }));
+}
+
+/**
+ * "18% left", "Back in 3h 5m", "Back shortly", or "Limit reached" when an exhausted window has no
+ * reset time.
+ * @public
+ */
+export function quotaAlertLabel(
+  alert: QuotaAlert,
+  now: number,
+  resolve: MFunctionType = mFallback,
+): string {
+  if (alert.level === "low") {
+    return resolve(msg("{remaining}% left", { remaining: alert.remaining }));
+  }
+  if (alert.backAt === null) return resolve(msg("Limit reached"));
+  if (alert.backAt - now < MINUTE) return resolve(msg("Back shortly"));
+  return resolve(
+    msg("Back in {duration}", {
+      duration: formatDuration(alert.backAt - now, resolve),
+      $context: "an account whose usage limit ran out becomes usable again",
+    }),
+  );
 }
 
 /** @public */

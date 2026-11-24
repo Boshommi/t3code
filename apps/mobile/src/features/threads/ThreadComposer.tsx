@@ -692,6 +692,7 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
         modelOption={currentModelOption}
         selection={currentModelSelection}
         provider={selectedProviderStatus?.driver}
+        usageLimits={selectedProviderStatus?.usageLimits}
         reportedSelection={props.reportedModelSelection}
         prompt={draftMessage}
         surfaceColor={composerPanel}
