@@ -556,6 +556,9 @@ export function useSettingsRestore(onRestored?: () => void) {
     ...(settings.snoozeLimitedThreads !== DEFAULT_UNIFIED_SETTINGS.snoozeLimitedThreads
       ? [gt`Snooze until limits reset`]
       : []),
+    ...(settings.switchLimitedAccounts !== DEFAULT_UNIFIED_SETTINGS.switchLimitedAccounts
+      ? [gt`Switch accounts at limits`]
+      : []),
     ...(!sameSnoozePresets(settings.snoozePresets, DEFAULT_UNIFIED_SETTINGS.snoozePresets)
       ? [gt`Snooze options`]
       : []),
@@ -755,6 +758,7 @@ export function useSettingsRestore(onRestored?: () => void) {
       sidebarAutoSettleOnMerge: DEFAULT_UNIFIED_SETTINGS.sidebarAutoSettleOnMerge,
       autoResumeLimitedThreads: DEFAULT_UNIFIED_SETTINGS.autoResumeLimitedThreads,
       snoozeLimitedThreads: DEFAULT_UNIFIED_SETTINGS.snoozeLimitedThreads,
+      switchLimitedAccounts: DEFAULT_UNIFIED_SETTINGS.switchLimitedAccounts,
       snoozePresets: DEFAULT_UNIFIED_SETTINGS.snoozePresets,
       responseStreamingMode: DEFAULT_UNIFIED_SETTINGS.responseStreamingMode,
       enableProviderUpdateChecks: DEFAULT_UNIFIED_SETTINGS.enableProviderUpdateChecks,
@@ -2199,6 +2203,22 @@ export function ThreadsSettingsPanel() {
                 updateSettings({ snoozeLimitedThreads: Boolean(checked) })
               }
               aria-label={gt`Snooze until limits reset`}
+            />
+          }
+        />
+        <SettingsRow
+          serverScoped
+          {...setting("switch-limited-accounts")}
+          description={gt`When an account reaches its usage limit, continue the thread on the account with the most quota left. Only accounts that can resume the thread are used.`}
+          settingKeys={["switchLimitedAccounts"]}
+          control={
+            <ScopedSwitch
+              settingKeys={["switchLimitedAccounts"]}
+              checked={settings.switchLimitedAccounts}
+              onCheckedChange={(checked) =>
+                updateSettings({ switchLimitedAccounts: Boolean(checked) })
+              }
+              aria-label={gt`Switch accounts at limits`}
             />
           }
         />
