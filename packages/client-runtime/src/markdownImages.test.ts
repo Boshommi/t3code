@@ -11,6 +11,12 @@ describe("classifyMarkdownImageSource", () => {
       "C:\\Users\\dara\\project\\images\\result.png",
     ],
     ["file:///workspace/project/image%20one.png", null, "/workspace/project/image one.png"],
+    // Grok's session folder is one `%2F`-encoded segment on disk.
+    [
+      "file:///home/me/.grok/sessions/%2Fhome%2Fme/1/images/1.png",
+      null,
+      "/home/me/.grok/sessions/%2Fhome%2Fme/1/images/1.png",
+    ],
   ])("maps %s to a workspace file", (source, workspaceRoot, path) => {
     expect(classifyMarkdownImageSource(source, workspaceRoot)).toEqual({
       _tag: "WorkspaceFile",
