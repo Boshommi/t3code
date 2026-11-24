@@ -84,11 +84,18 @@ const ACP_COMMAND_FORM = pickAcpFields("commandPath");
 const ACP_ID_FORM = pickAcpFields("agentId");
 const ACP_ID_ADVANCED_FORM = pickAcpFields("commandPath", "authMethodId");
 
+const DEEPSEEK_HARNESS = {
+  // oxlint-disable-next-line t3code/no-untranslated-copy -- product name
+  label: "DeepSeek Harness",
+  commandPath: "dsh",
+  commandArgs: ["--profile", "acp"],
+} as const;
+
 /** What is being added: a built-in provider, or one of the three ways to add another agent. */
 type Choice =
   | { readonly kind: "provider"; readonly driver: ProviderDriverKind }
   | { readonly kind: "agent"; readonly agent: AcpRegistrySearchAgent }
-  | { readonly kind: "command" }
+  | { readonly kind: "command"; readonly preset?: typeof DEEPSEEK_HARNESS }
   | { readonly kind: "agentId" };
 
 const choiceKey = (choice: Choice): string =>
@@ -96,7 +103,9 @@ const choiceKey = (choice: Choice): string =>
     ? choice.driver
     : choice.kind === "agent"
       ? `agent:${choice.agent.id}`
-      : choice.kind;
+      : choice.kind === "command" && choice.preset
+        ? `command:${choice.preset.commandPath}`
+        : choice.kind;
 
 interface Draft {
   /** Null while the name is the suggested one. */
@@ -116,7 +125,11 @@ const newDraft = (choice: Choice): Draft => ({
     choice.kind === "agent"
       ? acpRegistryAgentConfig(choice.agent)
       : choice.kind === "command"
-        ? { source: "local", commandArgs: [] }
+        ? {
+            source: "local",
+            ...(choice.preset ? { commandPath: choice.preset.commandPath } : {}),
+            commandArgs: [...(choice.preset?.commandArgs ?? [])],
+          }
         : undefined,
   environment: [],
 });
@@ -364,7 +377,9 @@ export function AddProviderInstanceDialog({
       ? defaultNewProviderName(driver, taken)
       : choice.kind === "agent"
         ? choice.agent.name
-        : "";
+        : choice.kind === "command"
+          ? (choice.preset?.label ?? "")
+          : "";
   const label = draft.label ?? suggestedLabel;
   const instanceId = newProviderInstanceId(
     {
@@ -521,7 +536,7 @@ export function AddProviderInstanceDialog({
       : choice.kind === "agent"
         ? choice.agent.name
         : choice.kind === "command"
-          ? gt`Local command`
+          ? (choice.preset?.label ?? gt`Local command`)
           : gt`Registry ID`;
   const managedFields = driverLocks && { keys: driverLocks.configKeys, reason: driverLocks.reason };
   const setConfig = (config: Record<string, unknown> | undefined) => updateDraft({ config });
@@ -604,6 +619,9 @@ export function AddProviderInstanceDialog({
                       onPrepared={(agent) => openDetails({ kind: "agent", agent })}
                       onManualConfiguration={() => openDetails({ kind: "agentId" })}
                       onLocalConfiguration={() => openDetails({ kind: "command" })}
+                      onDeepSeekHarnessConfiguration={() =>
+                        openDetails({ kind: "command", preset: DEEPSEEK_HARNESS })
+                      }
                       searchInputRef={searchRef}
                     />
                   ) : null}

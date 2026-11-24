@@ -141,6 +141,8 @@ interface AcpRegistrySearchStepProps {
   readonly onPrepared: (agent: AcpRegistrySearchAgent) => void;
   readonly onManualConfiguration: () => void;
   readonly onLocalConfiguration: () => void;
+  /** A local command pre-filled with DeepSeek Harness's `dsh --profile acp`. */
+  readonly onDeepSeekHarnessConfiguration: () => void;
   readonly searchInputRef?: Ref<HTMLInputElement>;
 }
 
@@ -152,6 +154,7 @@ export function AcpRegistrySearchStep({
   onManualConfiguration,
   onLocalConfiguration,
   searchInputRef,
+  onDeepSeekHarnessConfiguration,
 }: AcpRegistrySearchStepProps) {
   const gt = useGT();
   const canManageProviders = useEnvironmentScope(environmentId, AuthProvidersManageScope);
@@ -192,6 +195,10 @@ export function AcpRegistrySearchStep({
           <MenuPopup align="end">
             <MenuItem onClick={onLocalConfiguration}>
               <T>Run a local command</T>
+            </MenuItem>
+            <MenuItem onClick={onDeepSeekHarnessConfiguration}>
+              {/* oxlint-disable-next-line t3code/no-untranslated-copy -- product name */}
+              DeepSeek Harness
             </MenuItem>
             <MenuItem onClick={onManualConfiguration}>
               <T>Enter a registry ID</T>

@@ -58,6 +58,7 @@ vi.mock(import("./AcpRegistrySearchStep"), async (original) => ({
     onPrepared: (agent: AcpRegistrySearchAgent) => void;
     onManualConfiguration: () => void;
     onLocalConfiguration: () => void;
+    onDeepSeekHarnessConfiguration: () => void;
   }) => (
     <div>
       <button type="button" onClick={() => props.onPrepared(preparedAgent)}>
@@ -68,6 +69,9 @@ vi.mock(import("./AcpRegistrySearchStep"), async (original) => ({
       </button>
       <button type="button" onClick={props.onLocalConfiguration}>
         Use local command
+      </button>
+      <button type="button" onClick={props.onDeepSeekHarnessConfiguration}>
+        Use DeepSeek Harness
       </button>
     </div>
   )) as never,
@@ -282,6 +286,26 @@ describe("AddProviderInstanceDialog environment routing", () => {
     expect(actions.toast).toHaveBeenCalledWith({
       type: "success",
       title: "Deepseek Harness added",
+    });
+    expect(signInStep()).toBeNull();
+  });
+
+  it("pre-fills DeepSeek Harness as a local command", async () => {
+    setup();
+    await using _screen = await render(dialog());
+    await click("Use DeepSeek Harness");
+    expect(input("#add-provider-command-commandPath").value).toBe("dsh");
+    await click("Add provider");
+
+    expect(settingsHooks.mutate).toHaveBeenCalledWith({
+      operation: "create",
+      instanceId: "acpRegistry_deepseek_harness",
+      instance: {
+        driver: "acpRegistry",
+        enabled: true,
+        displayName: "DeepSeek Harness",
+        config: { source: "local", commandPath: "dsh", commandArgs: ["--profile", "acp"] },
+      },
     });
     expect(signInStep()).toBeNull();
   });
