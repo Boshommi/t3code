@@ -271,9 +271,15 @@ export class TerminalManager extends Context.Service<
 
     readonly closeOnSettle: (input: { readonly threadId: string }) => Effect.Effect<void>;
 
+    /**
+     * Closes the thread's shells that sit at a prompt, keeping their history so reopening the
+     * same terminal restores its scrollback. With `idleSinceMs`, a terminal with output after
+     * that instant, or one a client is attached to, stays open too.
+     */
     readonly closeIdle: (input: {
       readonly threadId: string;
       readonly terminalId?: string;
+      readonly idleSinceMs?: number;
     }) => Effect.Effect<void>;
 
     readonly hasActiveSubprocess: (input: { readonly threadId: string }) => Effect.Effect<boolean>;
@@ -5008,7 +5014,10 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
           (session): session is TerminalSessionState & { pid: number } =>
             session.status === "running" &&
             Number.isInteger(session.pid) &&
-            (input.terminalId === undefined || session.terminalId === input.terminalId),
+            (input.terminalId === undefined || session.terminalId === input.terminalId) &&
+            (input.idleSinceMs === undefined ||
+              (Date.parse(session.updatedAt) <= input.idleSinceMs &&
+                !terminalViewers.has(toSessionKey(session.threadId, session.terminalId)))),
         );
         if (running.length === 0) return;
         const marks = new Map(
