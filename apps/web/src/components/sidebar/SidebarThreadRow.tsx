@@ -593,6 +593,19 @@ type SortableThreadRowBag = Pick<
 export const draftSurfaceClassName = "bg-warning/4 hover:bg-warning/8";
 /** Stronger inside a colored group, whose own tint mutes the amber. */
 const groupedDraftSurfaceClassName = "bg-warning/8 hover:bg-warning/12";
+
+/**
+ * The open row's fill matched hovered and multi-selected rows, so the open thread got lost in a
+ * busy list. Fill stays for hover and selection; this bar alone marks the open row.
+ */
+export function SidebarOpenRowMarker() {
+  return (
+    <span
+      aria-hidden
+      className="pointer-events-none absolute top-1/2 left-0 z-20 h-5 w-1 -translate-y-1/2 rounded-r-full bg-success"
+    />
+  );
+}
 export const draftPenClassName = "size-3 shrink-0 text-warning-foreground";
 
 /** A card's height in rem, from the lines it shows; summed in px at the 16px default. */
@@ -1311,7 +1324,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
       !props.isActive &&
       "[&:not(:hover):not(:focus-within)_*:not(.live-activity-focus_*)]:text-secondary-label",
     props.isActive
-      ? "bg-sidebar-row-active text-sidebar-foreground light:ring-1 light:ring-inset light:ring-sidebar-border/70 forced-colors:outline-2 forced-colors:outline-solid forced-colors:-outline-offset-2"
+      ? "bg-transparent text-sidebar-foreground hover:bg-sidebar-row-hover forced-colors:outline-2 forced-colors:outline-solid forced-colors:-outline-offset-2"
       : isSelected || props.sweepAction !== null
         ? "bg-sidebar-row-selected text-sidebar-foreground light:ring-1 light:ring-inset light:ring-sidebar-border/70"
         : hasUnsentDraft
@@ -1994,6 +2007,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
             />
           }
         >
+          {props.isActive ? <SidebarOpenRowMarker /> : null}
           {/* `contents` keeps one-line rows a single flex row. */}
           <div className={multiline ? "flex h-6 min-w-0 items-center gap-2.5" : "contents"}>
             {inFolder || !shows("projectIcon") ? null : (
@@ -2221,6 +2235,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
           />
         }
       >
+        {props.isActive ? <SidebarOpenRowMarker /> : null}
         {/* Set through a class, not an inline height: without app CSS (browser tests), the
             unstyled contents would overflow a fixed height onto the next card. */}
         <div

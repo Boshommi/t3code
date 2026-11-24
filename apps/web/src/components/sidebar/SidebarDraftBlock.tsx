@@ -34,6 +34,7 @@ import {
 import {
   draftPenClassName,
   draftSurfaceClassName,
+  SidebarOpenRowMarker,
   JUMP_HINT_SLOT_CLASS_NAME,
   JumpHintBadge,
   sidebarCardHeightRem,
@@ -229,9 +230,9 @@ const SidebarDraftRow = memo(function SidebarDraftRow(props: {
         data-testid="sidebar-draft-row"
         className={cn(
           "group/sidebar-row relative w-full cursor-pointer overflow-hidden rounded-md text-left text-sidebar-foreground outline-none select-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
-          props.isActive
-            ? "bg-sidebar-row-active forced-colors:outline-2 forced-colors:outline-solid forced-colors:-outline-offset-2"
-            : draftSurfaceClassName,
+          draftSurfaceClassName,
+          props.isActive &&
+            "forced-colors:outline-2 forced-colors:outline-solid forced-colors:-outline-offset-2",
           isFileDragOver && "ring-1 ring-inset ring-primary/70",
         )}
         {...fileDropHandlers}
@@ -239,6 +240,7 @@ const SidebarDraftRow = memo(function SidebarDraftRow(props: {
         onContextMenu={handleContextMenu}
         onKeyDown={handleKeyDown}
       >
+        {props.isActive ? <SidebarOpenRowMarker /> : null}
         <div
           className="relative z-10 h-(--sidebar-card-height) px-(--sidebar-row-content-inset) py-(--sidebar-content-inset)"
           style={{ "--sidebar-card-height": props.cardHeight } as CSSProperties}
