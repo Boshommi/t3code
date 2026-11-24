@@ -1,10 +1,15 @@
 import type { ModelSelection } from "@t3tools/contracts/modelSelection";
 import type { ProviderDriverKind } from "@t3tools/contracts/providerInstance";
+import type { ServerProviderUsageLimits } from "@t3tools/contracts/providerUsageLimits";
+import { quotaAlert } from "@t3tools/shared/usageLimits";
+import { quotaAlertLabel } from "@t3tools/shared/usageLimitsCopy";
 import { useGT, useMessages } from "gt-react-native";
 import {
   buildTraitsTriggerDisplay,
   getPromptControlledTraits,
 } from "@t3tools/client-runtime/model-traits";
+import { formatMessageTimestamp } from "@t3tools/shared/messageTimestamp";
+import { useNowMinuteMs } from "../lib/clock";
 import type { ModelOption } from "../lib/modelOptions";
 import { resolveProviderOptionDescriptors } from "../lib/providerOptions";
 import { AppText as Text } from "./ui/AppText";
@@ -21,10 +26,29 @@ export function ComposerModelControl(props: {
   readonly disabled?: boolean;
   readonly size?: "regular" | "large";
   readonly iconOnly?: boolean;
+  /** The selected account's limits, mentioned only once they run low or out. */
+  readonly usageLimits?: ServerProviderUsageLimits | undefined;
   readonly onPress: () => void;
 }) {
   const gt = useGT();
   const m = useMessages();
+  const now = useNowMinuteMs();
+  const quota = quotaAlert(props.usageLimits, now);
+  // A clock time fits the narrow control and does not change every minute like a countdown.
+  const quotaLabel = !quota
+    ? null
+    : quota.level === "low" || quota.backAt === null
+      ? quotaAlertLabel(quota, now, m)
+      : gt({
+          context: "an account whose usage limit ran out becomes usable again",
+        })`Back at ${{ time: formatMessageTimestamp(new Date(quota.backAt).toISOString(), now) }}`;
+  const quotaText = quotaLabel ? (
+    <Text
+      className={quota?.level === "empty" ? "text-danger-foreground" : "text-warning-foreground"}
+    >
+      {quotaLabel}
+    </Text>
+  ) : null;
   const descriptors = resolveProviderOptionDescriptors({
     capabilities: props.modelOption?.capabilities,
     selections: props.selection?.options,
@@ -60,6 +84,7 @@ export function ComposerModelControl(props: {
         label,
         badge?.showBadge ? badge.displayName : null,
         summary,
+        quotaLabel,
       ]
         .filter(Boolean)
         .join(", ")}
@@ -101,9 +126,11 @@ export function ComposerModelControl(props: {
             numberOfLines={1}
           >
             {shortLabel}
+            {quotaText ? " · " : ""}
+            {quotaText}
             {summary ? ` · ${summary}` : ""}
           </Text>
-        ) : summary ? (
+        ) : summary || quotaText ? (
           <Text
             className={
               props.size === "large"
@@ -112,6 +139,8 @@ export function ComposerModelControl(props: {
             }
             numberOfLines={1}
           >
+            {quotaText}
+            {summary && quotaText ? " · " : ""}
             {summary}
           </Text>
         ) : undefined
