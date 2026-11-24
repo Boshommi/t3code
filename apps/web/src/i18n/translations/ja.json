@@ -22715,5 +22715,8 @@
   "fcbe55123719da72": "Unpin {preview}",
   "6d2eb298ba73fc4c": "Unpin response",
   "a5520e8b0401f06d": "Pin response",
-  "308daf55b542a470": "Pinned responses"
+  "308daf55b542a470": "Pinned responses",
+  "378ead89c24ba35a": "Failed to copy file contents",
+  "19649116f8bb6465": "Copied part of the file",
+  "580c001cff738f13": "Only the beginning of {path} fits on the clipboard."
 }
