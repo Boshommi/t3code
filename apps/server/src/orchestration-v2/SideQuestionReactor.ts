@@ -62,6 +62,7 @@ function sideAnswerErrorText(error: unknown): string {
     : text || "Couldn't answer this side question. Try again.";
 }
 
+/** @public Service construction is part of the canonical Effect module API. */
 export const make = Effect.gen(function* () {
   const engine = yield* Orchestrator.OrchestratorV2;
   const projections = yield* ProjectionStore.ProjectionStoreV2;

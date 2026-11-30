@@ -34,7 +34,7 @@ export interface CodexSideQuestionInput {
 }
 
 /** First prompt of a fork that must rebuild a side thread's earlier exchanges. */
-export function buildSideQuestionPrompt(
+function buildSideQuestionPrompt(
   history: CodexSideQuestionInput["history"],
   question: string,
 ): string {

@@ -43,7 +43,7 @@ export type ForwardPlan =
   | { readonly kind: "start"; readonly remotePort: number };
 
 /** The URL on this computer that reaches a remote URL through a forward. */
-export function forwardedUrl(remoteUrl: string, localPort: number): string {
+function forwardedUrl(remoteUrl: string, localPort: number): string {
   const url = new URL(remoteUrl);
   // The forward listens on 127.0.0.1, which `localhost` also reaches.
   if (url.hostname !== "127.0.0.1") url.hostname = "localhost";
@@ -82,7 +82,7 @@ export function unforwardedUrl(
 }
 
 /** Forwards the desktop main process holds open, mirrored for the UI. */
-export const usePortForwardStore = create<{
+const usePortForwardStore = create<{
   readonly forwards: ReadonlyArray<DesktopPortForward>;
 }>(() => ({ forwards: [] }));
 

@@ -551,7 +551,7 @@ export function tightestLimitWindow(
 }
 
 /** At or below this share left, clients start pointing out an account's quota. */
-export const LOW_QUOTA_PERCENT = 20;
+const LOW_QUOTA_PERCENT = 20;
 
 export type QuotaAlert =
   | { readonly level: "low"; readonly remaining: number }

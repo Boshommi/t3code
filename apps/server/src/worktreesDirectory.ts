@@ -13,7 +13,7 @@ import * as ServerSettings from "./serverSettings.ts";
  * checkout at `<checkout>/.t3/worktrees/<branch>`, falling back to `defaultDir` when
  * the git folder is not `<checkout>/.git`. This folder stays managed after the setting changes.
  */
-export const PROJECT_WORKTREES_SEGMENTS = [".t3", "worktrees"] as const;
+const PROJECT_WORKTREES_SEGMENTS = [".t3", "worktrees"] as const;
 
 export function projectWorktreesDirectory(projectRoot: string, path: Path.Path): string {
   return path.join(projectRoot, ...PROJECT_WORKTREES_SEGMENTS);
