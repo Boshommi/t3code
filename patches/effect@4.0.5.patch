@@ -1,0 +1,28 @@
+diff --git a/dist/rpc/RpcGroup.d.ts b/dist/rpc/RpcGroup.d.ts
+index 3c71aa61d3e105a6c5d479b59a3be9d969d04e18..67a94bb0f0bb6dcb551ff3b6a569f93a012666ba 100644
+--- a/dist/rpc/RpcGroup.d.ts
++++ b/dist/rpc/RpcGroup.d.ts
+@@ -141,7 +141,7 @@ export type HandlerFrom<Rpc extends Rpc.Any, Tag extends Rpc["_tag"]> = Extract<
+  * @category utility types
+  * @since 4.0.0
+  */
+-export type HandlersServices<Rpcs extends Rpc.Any, Handlers> = keyof Handlers extends infer K ? K extends keyof Handlers & string ? HandlerServices<Rpcs, K, Handlers[K]> : never : never;
++export type HandlersServices<Rpcs extends Rpc.Any, Handlers> = Rpcs extends Rpc.Any ? Rpcs["_tag"] extends keyof Handlers ? HandlerServices<Rpcs, Rpcs["_tag"], Handlers[Rpcs["_tag"]]> : never : never;
+ /**
+  * Computes the services required by a single RPC handler, excluding services
+  * provided by middleware and `Scope` where the server supplies it.
+diff --git a/src/rpc/RpcGroup.ts b/src/rpc/RpcGroup.ts
+index 1c91a06095b0241a1a868a1803ff52772e995358..049ecce9f8a8f6519e415d5c6b3688b0ffe1c931 100644
+--- a/src/rpc/RpcGroup.ts
++++ b/src/rpc/RpcGroup.ts
+@@ -211,8 +211,8 @@ export type HandlerFrom<Rpc extends Rpc.Any, Tag extends Rpc["_tag"]> = Extract<
+  * @category utility types
+  * @since 4.0.0
+  */
+-export type HandlersServices<Rpcs extends Rpc.Any, Handlers> = keyof Handlers extends infer K ?
+-  K extends keyof Handlers & string ? HandlerServices<Rpcs, K, Handlers[K]> : never :
++export type HandlersServices<Rpcs extends Rpc.Any, Handlers> = Rpcs extends Rpc.Any ?
++  Rpcs["_tag"] extends keyof Handlers ? HandlerServices<Rpcs, Rpcs["_tag"], Handlers[Rpcs["_tag"]]> : never :
+   never
+ 
+ /**

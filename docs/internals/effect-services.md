@@ -150,6 +150,15 @@ optional-service layer. Don't route around the layer with an imperative runtime.
   or `catchIf` with a schema predicate. `Effect.catch` is for handling the whole channel; `catchIf`
   is for structural checks like a platform error code.
 
+## Patched RPC handler types
+
+[`patches/effect@4.0.5.patch`](../../patches/effect@4.0.5.patch) rewrites
+`RpcGroup.HandlersServices` to walk each RPC once. Upstream, every handler re-scans the whole RPC
+union, so the cost grows with the square of the method count. Past 200 WebSocket RPCs, TypeScript
+exceeds its instantiation budget and quietly uses `any`. The only symptom is TS377030
+("any in the requirements channel") on `Ws.layer` in `server.ts`. When you bump Effect, keep the
+patch until upstream ships a linear version.
+
 ## Before you push
 
 - Does any handler you touched do more than decode, call, and map errors?

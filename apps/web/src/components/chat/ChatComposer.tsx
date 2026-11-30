@@ -440,6 +440,8 @@ function SnapShotAttachmentFrame({
 const COMPOSER_PULL_REQUEST_LIST_LIMIT = 99;
 const isEnvironmentRequestInvalidError = Schema.is(EnvironmentRequestInvalidError);
 const COMPOSER_PULL_REQUEST_RESULT_LIMIT = 12;
+const COMPOSER_PROMPT_SEARCH_RESULT_LIMIT = 30;
+const PROMPT_SUGGESTION_THREAD_MESSAGES = 40;
 const EMPTY_PULL_REQUEST_LIST_TARGETS: ReadonlyArray<EnvironmentQueryTarget<PullRequestListInput>> =
   [];
 
@@ -1082,9 +1084,15 @@ import {
 } from "../../types";
 import {
   buildComposerPromptHistoryEntries,
+  recallableComposerPrompt,
   stepComposerPromptHistory,
   type ComposerPromptHistoryPosition,
 } from "./composerPromptHistory";
+import {
+  buildPromptSuggestionCorpus,
+  findPromptCompletion,
+  searchPromptSuggestions,
+} from "./composerPromptSuggestions";
 import type { PendingUserInputDraftAnswer } from "../../pendingUserInput";
 import type {
   LatestProposedPlanState,
@@ -1513,6 +1521,7 @@ export interface ChatComposerProps {
   activeThread: Thread | undefined;
   activeThreadShell: ThreadShell | null;
   promptHistoryMessages: ReadonlyArray<ChatMessage>;
+  promptSuggestionProjectId: ProjectId | null;
   isServerThread: boolean;
   isLocalDraftThread: boolean;
   forceExpandedOnMobile: boolean;
@@ -1911,6 +1920,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     activeThreadEnvironmentId: _activeThreadEnvironmentId,
     activeThread,
     promptHistoryMessages,
+    promptSuggestionProjectId,
     isServerThread: _isServerThread,
     isLocalDraftThread: _isLocalDraftThread,
     forceExpandedOnMobile,
@@ -2650,7 +2660,60 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       ? []
       : composerPullRequestsFromLinks(threadPullRequests ?? [], pullRequestProjectId);
 
+  const canSuggestPrompts =
+    activePendingApproval === null && pendingUserInputs.length === 0 && !isLiteralPendingAnswer;
+  // Keyed by draft target so a search left open does not follow a thread switch.
+  const [promptSearchTargetKey, setPromptSearchTargetKey] = useState<string | null>(null);
+  const isPromptSearchOpen =
+    canSuggestPrompts && promptSearchTargetKey === composerTargetKey(composerDraftTarget);
+  // Fetched only once the composer is in use, so browsing projects over a
+  // relay does not download every project's prompt list.
+  const recentProjectPrompts = useEnvironmentQuery(
+    promptSuggestionProjectId === null || !(isComposerFocused || isPromptSearchOpen)
+      ? null
+      : orchestrationEnvironment.recentPrompts({
+          environmentId,
+          input: { projectId: promptSuggestionProjectId },
+        }),
+  );
+  // Depends only on the fetched list, so the compiler caches it across the
+  // per-delta renders of a streaming turn.
+  const recallableProjectPrompts = (recentProjectPrompts.data?.prompts ?? []).map((text) =>
+    recallableComposerPrompt(text),
+  );
+  const wantsInlineCompletion =
+    canSuggestPrompts && isComposerFocused && !composerTrigger && prompt.trim().length > 0;
+  // Built only while a suggestion can show: the thread's messages change on
+  // every streamed delta. Older prompts are already in the project list, so
+  // the thread only adds its latest messages.
+  const promptSuggestionCorpus =
+    canSuggestPrompts && (isPromptSearchOpen || wantsInlineCompletion)
+      ? buildPromptSuggestionCorpus(
+          buildComposerPromptHistoryEntries(
+            promptHistoryMessages.slice(-PROMPT_SUGGESTION_THREAD_MESSAGES),
+          ),
+          recallableProjectPrompts,
+        )
+      : [];
+  const inlineCompletion =
+    wantsInlineCompletion && !isPromptSearchOpen
+      ? findPromptCompletion(promptSuggestionCorpus, prompt)
+      : null;
+
   const composerMenuItems = ((): ComposerCommandItem[] => {
+    if (isPromptSearchOpen) {
+      return searchPromptSuggestions(
+        promptSuggestionCorpus,
+        prompt,
+        COMPOSER_PROMPT_SEARCH_RESULT_LIMIT,
+      ).map((suggestion) => ({
+        id: `prompt:${suggestion}`,
+        type: "prompt",
+        prompt: suggestion,
+        label: suggestion.replace(/\s+/g, " "),
+        description: "",
+      }));
+    }
     if (!composerTrigger) return [];
     if (composerTrigger.kind === "path") {
       return [
@@ -2821,10 +2884,12 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     return [];
   })();
 
-  const composerMenuOpen = Boolean(composerTrigger);
-  const composerMenuSearchKey = composerTrigger
-    ? `${composerSuggestionListId}:${composerTrigger.kind}:${composerTrigger.query.trim().toLowerCase()}`
-    : null;
+  const composerMenuOpen = Boolean(composerTrigger) || isPromptSearchOpen;
+  const composerMenuSearchKey = isPromptSearchOpen
+    ? `${composerSuggestionListId}:prompt:${prompt.trim().toLowerCase()}`
+    : composerTrigger
+      ? `${composerSuggestionListId}:${composerTrigger.kind}:${composerTrigger.query.trim().toLowerCase()}`
+      : null;
   const activeComposerMenuItemId = resolveComposerMenuActiveItemId({
     items: composerMenuItems,
     highlightedItemId: composerHighlightedItemId,
@@ -2870,6 +2935,9 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
         pullRequestTriggerNumber !== debouncedPullRequestNumber ||
         exactPullRequestLookup.isPending));
   const composerMenuEmptyState = (() => {
+    if (isPromptSearchOpen) {
+      return recentProjectPrompts.isPending ? "Loading past prompts..." : "No matching prompts.";
+    }
     if (composerTriggerKind === "skill") {
       return "No skills found. Try / to browse provider commands.";
     }
@@ -3837,6 +3905,14 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     };
   };
 
+  const replacePromptFromHistory = (nextPrompt: string) => {
+    promptRef.current = nextPrompt;
+    setComposerDraftPrompt(composerDraftTarget, nextPrompt);
+    setComposerCursor(collapseExpandedComposerCursor(nextPrompt, nextPrompt.length));
+    setComposerTrigger(null);
+    setComposerHighlightedItemId(null);
+  };
+
   const { onUsageLimitsCommand } = props;
   const onSelectComposerItem = (item: ComposerCommandItem) => {
     if (composerSelectLockRef.current) return;
@@ -3844,6 +3920,11 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     window.requestAnimationFrame(() => {
       composerSelectLockRef.current = false;
     });
+    if (item.type === "prompt") {
+      setPromptSearchTargetKey(null);
+      replacePromptFromHistory(item.prompt);
+      return;
+    }
     const { snapshot, trigger } = resolveActiveComposerTrigger();
     if (!trigger) return;
     if (item.type === "path") {
@@ -4052,6 +4133,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     dispatchMode?: ComposerDispatchMode,
     submissionIntent?: ComposerSubmissionIntent,
   ) => {
+    setPromptSearchTargetKey(null);
     if (
       noProviderAvailable ||
       isSendDisabled ||
@@ -4195,14 +4277,6 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
   // otherwise turn B's own draft into a browsing position.
   const promptHistoryTargetKey = composerTargetKey(composerDraftTarget);
 
-  const replacePromptFromHistory = (nextPrompt: string) => {
-    promptRef.current = nextPrompt;
-    setComposerDraftPrompt(composerDraftTarget, nextPrompt);
-    setComposerCursor(collapseExpandedComposerCursor(nextPrompt, nextPrompt.length));
-    setComposerTrigger(null);
-    setComposerHighlightedItemId(null);
-  };
-
   const navigatePromptHistory = (
     direction: "backward" | "forward",
     event: KeyboardEvent,
@@ -4257,6 +4331,43 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       if (!planModeUiEnabled) return false;
       toggleInteractionMode();
       return true;
+    }
+    // Claimed even when search is unavailable: the default Ctrl+R otherwise
+    // reloads the app on Windows and Linux.
+    if (
+      resolveShortcutCommand(event, keybindings, { context: { composerFocus: true } }) ===
+      "composer.searchPromptHistory"
+    ) {
+      if (canSuggestPrompts) {
+        setPromptSearchTargetKey(
+          isPromptSearchOpen ? null : composerTargetKey(composerDraftTarget),
+        );
+        setComposerHighlightedItemId(null);
+      }
+      return true;
+    }
+    if (key === "Escape" && isPromptSearchOpen && !event.isComposing && event.keyCode !== 229) {
+      setPromptSearchTargetKey(null);
+      return true;
+    }
+    if (
+      key === "Tab" &&
+      inlineCompletion !== null &&
+      !event.shiftKey &&
+      !event.altKey &&
+      !event.metaKey &&
+      !event.ctrlKey &&
+      !event.isComposing
+    ) {
+      const selection = composerEditorRef.current?.readSelectionRange();
+      const end = promptRef.current.length;
+      if (
+        selection?.start === end &&
+        selection.end === end &&
+        applyPromptReplacement(end, end, inlineCompletion)
+      ) {
+        return true;
+      }
     }
     const { trigger } = resolveActiveComposerTrigger();
     const menuIsActive =
@@ -6707,7 +6818,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                     items={composerMenuItems}
                     resolvedTheme={resolvedTheme}
                     isLoading={isComposerMenuLoading}
-                    triggerKind={composerTriggerKind}
+                    triggerKind={isPromptSearchOpen ? null : composerTriggerKind}
                     emptyStateText={composerMenuEmptyState}
                     activeItemId={activeComposerMenuItem?.id ?? null}
                     onHighlightedItemChange={onComposerMenuItemHighlightedStable}
@@ -7176,6 +7287,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                     onChange={onPromptChangeStable}
                     onVisibleSelectionChange={expandComposerForEditorChangeStable}
                     onCommandKeyDown={onComposerCommandKeyStable}
+                    inlineCompletion={inlineCompletion}
                     onPageScrollKeyDown={onPageScrollKeyDown}
                     onPageScrollKeyUp={onPageScrollKeyUp}
                     onPageScrollRelease={onPageScrollRelease}

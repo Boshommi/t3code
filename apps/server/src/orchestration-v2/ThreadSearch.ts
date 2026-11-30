@@ -1,6 +1,8 @@
 import {
   IsoDateTime,
   OrchestrationThreadSearchSource,
+  type OrchestrationListRecentPromptsInput,
+  type OrchestrationListRecentPromptsResult,
   type OrchestrationSearchThreadsInput,
   type OrchestrationSearchThreadsResult,
   ProjectId,
@@ -35,6 +37,13 @@ const SearchRow = Schema.Struct({
   messageCreatedAt: Schema.NullOr(IsoDateTime),
 });
 
+// Composer suggestions download this list once per project, so keep it small
+// enough to ship over a relay without a noticeable stall.
+const RECENT_PROMPT_LIMIT = 200;
+const RECENT_PROMPT_MAX_LENGTH = 2_000;
+const RecentPromptsRequest = Schema.Struct({ projectId: ProjectId });
+const RecentPromptRow = Schema.Struct({ text: Schema.String });
+
 function escapeLikePattern(value: string): string {
   return value.replaceAll("!", "!!").replaceAll("%", "!%").replaceAll("_", "!_");
 }
@@ -65,6 +74,9 @@ export class ThreadSearch extends Context.Service<
     readonly search: (
       input: OrchestrationSearchThreadsInput,
     ) => Effect.Effect<OrchestrationSearchThreadsResult, ThreadSearchError>;
+    readonly listRecentPrompts: (
+      input: OrchestrationListRecentPromptsInput,
+    ) => Effect.Effect<OrchestrationListRecentPromptsResult, ThreadSearchError>;
   }
 >()("t3/orchestration-v2/ThreadSearch") {}
 
@@ -161,7 +173,53 @@ export const make = Effect.gen(function* () {
     },
   );
 
-  return ThreadSearch.of({ search });
+  // Scheduled tasks and agents also send user-role messages; only prompts the
+  // user typed are worth suggesting back.
+  const recentPromptRows = SqlSchema.findAll({
+    Request: RecentPromptsRequest,
+    Result: RecentPromptRow,
+    execute: ({ projectId }) => sql`
+      SELECT text
+      FROM (
+        SELECT
+          json_extract(messages.payload_json, '$.text') AS text,
+          MAX(messages.created_at) AS last_used_at
+        FROM orchestration_v2_projection_messages AS messages
+        INNER JOIN orchestration_v2_projection_threads AS threads
+          ON threads.thread_id = messages.thread_id
+        WHERE threads.project_id = ${projectId}
+          AND threads.deleted_at IS NULL
+          AND messages.role = 'user'
+          AND messages.streaming = 0
+          AND json_extract(messages.payload_json, '$.createdBy') = 'user'
+          AND json_extract(messages.payload_json, '$.scheduledTaskId') IS NULL
+          AND messages.message_id NOT LIKE 'scheduled-task-message:%'
+          AND length(json_extract(messages.payload_json, '$.text'))
+            BETWEEN 1 AND ${RECENT_PROMPT_MAX_LENGTH}
+        GROUP BY text
+      )
+      ORDER BY last_used_at DESC
+      LIMIT ${RECENT_PROMPT_LIMIT}
+    `,
+  });
+
+  const listRecentPrompts: ThreadSearch["Service"]["listRecentPrompts"] = Effect.fn(
+    "ThreadSearch.listRecentPrompts",
+  )(function* (input) {
+    const rows = yield* sql.withTransaction(recentPromptRows(input)).pipe(
+      NodeSqliteClient.readOnly,
+      Effect.mapError(
+        (cause) =>
+          new ThreadSearchError({
+            operation: Schema.isSchemaError(cause) ? "decode" : "query",
+            cause,
+          }),
+      ),
+    );
+    return { prompts: rows.map((row) => row.text) };
+  });
+
+  return ThreadSearch.of({ search, listRecentPrompts });
 });
 
 export const layer = Layer.effect(ThreadSearch, make);

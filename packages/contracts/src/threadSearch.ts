@@ -33,6 +33,17 @@ export const OrchestrationSearchThreadsResult = Schema.Struct({
 });
 export type OrchestrationSearchThreadsResult = typeof OrchestrationSearchThreadsResult.Type;
 
+export const OrchestrationListRecentPromptsInput = Schema.Struct({
+  projectId: ProjectId,
+});
+export type OrchestrationListRecentPromptsInput = typeof OrchestrationListRecentPromptsInput.Type;
+
+/** Distinct prompts the user typed in the project, newest first. */
+export const OrchestrationListRecentPromptsResult = Schema.Struct({
+  prompts: Schema.Array(Schema.String),
+});
+export type OrchestrationListRecentPromptsResult = typeof OrchestrationListRecentPromptsResult.Type;
+
 export class OrchestrationSearchThreadsError extends Schema.TaggedError<OrchestrationSearchThreadsError>()(
   "OrchestrationSearchThreadsError",
   {
