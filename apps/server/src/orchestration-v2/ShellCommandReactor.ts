@@ -83,6 +83,7 @@ const RUN_FAILED: CommandResult = {
   outputIndicatesFailure: true,
 };
 
+/** @public Service construction is part of the canonical Effect module API. */
 export const make = Effect.gen(function* () {
   const eventSink = yield* EventSink.EventSinkV2;
   const projections = yield* ProjectionStore.ProjectionStoreV2;

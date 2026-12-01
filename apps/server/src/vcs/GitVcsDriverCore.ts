@@ -3688,10 +3688,8 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
     },
   );
 
-  const listWorktreeEnvRelativePaths = (
-    cwd: string,
-  ): Effect.Effect<ReadonlyArray<string>, GitCommandError> =>
-    Effect.gen(function* () {
+  const listWorktreeEnvRelativePaths = Effect.fn("GitVcsDriver.listWorktreeEnvRelativePaths")(
+    function* (cwd: string) {
       const pathspecs = worktreeEnvFilePathspecs();
       const untracked = yield* executeGit(
         "GitVcsDriver.createWorktree.listUntrackedEnvFiles",
@@ -3709,7 +3707,8 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
         ...splitNullSeparatedGitStdoutPaths(untracked),
         ...splitNullSeparatedGitStdoutPaths(ignored),
       ];
-    });
+    },
+  );
 
   // `<main checkout>/.t3/worktrees/<branch>`, kept out of the main checkout's status
   // via `info/exclude`. Null when the git folder is not `<checkout>/.git`, as in a bare repo.

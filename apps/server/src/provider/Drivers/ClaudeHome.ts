@@ -15,7 +15,7 @@ type ClaudeHomeConfig = Pick<ClaudeSettings, "homePath"> & {
 };
 
 /** The directory whose conversations and settings every account of this home shares. */
-export const resolveClaudeSharedHomePath = Effect.fn("resolveClaudeSharedHomePath")(function* (
+const resolveClaudeSharedHomePath = Effect.fn("resolveClaudeSharedHomePath")(function* (
   config: Pick<ClaudeSettings, "homePath">,
   environment?: NodeJS.ProcessEnv,
 ): Effect.fn.Return<string, never, Path.Path> {

@@ -154,6 +154,20 @@ the text is an unedited recalled prompt, with the caret on the first visual line
 the last visual line for `ArrowDown`, counting wrapped lines. Editing a recalled prompt turns it
 into a normal draft.
 
+## Reuse a past prompt
+
+As you type, the composer suggests the newest prompt you sent in this project that starts with the
+same text. The rest of it shows in gray after the caret. Press `Tab` to accept it. Keep typing to
+ignore it.
+
+Press `Ctrl+R` in the composer to search all prompts you sent in this project. Every word you type
+must appear in a match, in any order, and the letters of a word may be spread out. Choose a prompt
+with the arrow keys and `Enter` or `Tab`, or press `Escape` to close the list. You can rebind the
+shortcut in **Settings → Keybindings** under **Composer: Search Prompt History**.
+
+Suggestions come only from prompts you typed. Messages from scheduled tasks and agents are left
+out.
+
 ## Edit an earlier prompt
 
 On web and desktop, choose **Edit from here** beneath a sent message to rewind

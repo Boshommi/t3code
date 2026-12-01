@@ -138,7 +138,7 @@ function sanitizeTimestampRecord(value: unknown): Record<string, string> {
   );
 }
 
-export function normalizeProjectColor(value: unknown): ProjectColor | null {
+function normalizeProjectColor(value: unknown): ProjectColor | null {
   if (!value || typeof value !== "object") return null;
   const { color, opacity } = value as Partial<Record<keyof ProjectColor, unknown>>;
   if (typeof color !== "string" || !/^#[\da-f]{6}$/i.test(color)) return null;

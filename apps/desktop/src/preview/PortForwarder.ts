@@ -53,7 +53,7 @@ export class PortForwarder extends Context.Service<
 
 const keyOf = ({ environmentId, remotePort }: ForwardTarget) => `${environmentId}:${remotePort}`;
 
-export function tunnelUrlForPort(tunnelUrl: string, remotePort: number): string | null {
+function tunnelUrlForPort(tunnelUrl: string, remotePort: number): string | null {
   if (!URL.canParse(tunnelUrl)) return null;
   const url = new URL(tunnelUrl);
   if (url.protocol !== "ws:" && url.protocol !== "wss:") return null;
@@ -89,6 +89,7 @@ const pipeSockets = Effect.fn("desktop.preview.portForward.pipe")(
   (effect) => effect.pipe(Effect.scoped, Effect.ignore),
 );
 
+/** @public Service construction is part of the canonical Effect module API. */
 export const make = Effect.gen(function* () {
   const entries = new Map<string, Entry>();
   const tunnelUrls = new Map<EnvironmentId, string>();

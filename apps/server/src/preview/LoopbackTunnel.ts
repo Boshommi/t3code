@@ -26,7 +26,7 @@ export function parseTunnelPort(raw: string | null): number | null {
 const LOOPBACK_ADDRESSES = ["127.0.0.1", "::1"] as const;
 
 /** Connects to the port on loopback; the socket is open once this succeeds. */
-export const dialLoopback = (port: number) =>
+const dialLoopback = (port: number) =>
   Effect.firstSuccessOf(
     LOOPBACK_ADDRESSES.map((host) =>
       Effect.gen(function* () {

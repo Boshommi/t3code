@@ -2520,6 +2520,13 @@ code {
   pointer-events: none;
 }
 
+.composer-inline-completion {
+  color: var(--muted-foreground);
+  opacity: 0.6;
+  user-select: none;
+  pointer-events: none;
+}
+
 /* Selected chips (node selection from arrowing into or clicking a chip). */
 .composer-tiptap .ProseMirror-selectednode {
   outline: 2px solid var(--ring);
