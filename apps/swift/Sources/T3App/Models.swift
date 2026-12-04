@@ -1,0 +1,1390 @@
+import AppKit
+import Foundation
+import Observation
+import T3Core
+import T3Net
+
+/// One transcript row, flattened from a `visibleTurnItems` entry so SwiftUI
+/// diffs cheap value types instead of the whole JSON item.
+struct TranscriptRow: Identifiable, Equatable {
+  enum Kind: Equatable { case user, assistant, reasoning, tool, notice, error, subagent, plan, todo }
+  let id: String
+  let kind: Kind
+  let title: String
+  let body: String
+  let streaming: Bool
+  /// Set on checkpoint rows: opens that turn's diff and offers restore.
+  let checkpointId: String?
+  /// Set on command rows whose output can be streamed (`subscribeCommandOutput`).
+  let hasOutput: Bool
+  /// Subagent rows: the child thread to open. Plan rows: the plan id. Assistant
+  /// rows: the run they finished, for "fork from here".
+  let childThreadId: String?
+  /// Images and files on user messages: (id, name, mimeType).
+  let attachments: [AttachmentRef]
+  /// Find results point at messages; their rows carry the message id.
+  let messageId: String?
+  let planId: String?
+  let runId: String?
+  let completed: Bool
+  /// Changes whenever the source item does. SwiftUI diffs rows on every
+  /// publish; comparing a streaming message's full text each time would cost
+  /// O(length) per row per frame.
+  let revision: Int
+
+  static func == (left: TranscriptRow, right: TranscriptRow) -> Bool {
+    left.id == right.id && left.revision == right.revision && left.kind == right.kind
+      && left.title == right.title && left.streaming == right.streaming
+  }
+
+  init(item: JSON) {
+    id = item.id ?? UUID().uuidString
+    streaming = item["streaming"]?.bool == true
+    checkpointId = item["type"]?.string == "checkpoint" ? item["checkpointId"]?.string : nil
+    hasOutput = item["type"]?.string == "command_execution"
+    childThreadId = item["childThreadId"]?.string
+    messageId = item["messageId"]?.string
+    attachments = (item["attachments"]?.array ?? []).compactMap { attachment in
+      guard let id = attachment.id else { return nil }
+      return AttachmentRef(
+        id: id, name: attachment["name"]?.string ?? "attachment",
+        mimeType: attachment["mimeType"]?.string ?? "", isImage: attachment["type"]?.string == "image")
+    }
+    planId = item["planId"]?.string
+    runId = item["runId"]?.string
+    completed = item["status"]?.string == "completed"
+    var hasher = Hasher()
+    hasher.combine(item["updatedAt"]?.string)
+    hasher.combine(item["status"]?.string)
+    hasher.combine(item["text"]?.string?.utf8.count)
+    hasher.combine(item["completedAt"]?.string)
+    revision = hasher.finalize()
+    let type = item["type"]?.string ?? ""
+    let text = item["text"]?.string ?? ""
+    switch type {
+    case "user_message":
+      (kind, title, body) = (.user, "You", text)
+    case "assistant_message":
+      (kind, title, body) = (.assistant, "Assistant", text)
+    case "reasoning":
+      (kind, title, body) = (.reasoning, "Thinking", text)
+    case "command_execution":
+      let command = item["input"]?.string ?? item["title"]?.string ?? "Command"
+      let exit = item["exitCode"]?.number.map { " → exit \(JSON.format($0))" } ?? ""
+      (kind, title, body) = (.tool, "$ \(command)\(exit)", "")
+    case "dynamic_tool":
+      (kind, title, body) = (.tool, item["title"]?.string ?? item["toolName"]?.string ?? "Tool", "")
+    case "file_change":
+      (kind, title, body) = (.tool, "Edited \(item["fileName"]?.string ?? "file")", "")
+    case "web_search":
+      let patterns = item["patterns"]?.array?.compactMap(\.string).joined(separator: ", ") ?? ""
+      (kind, title, body) = (.tool, "Searched \(patterns)", "")
+    case "checkpoint":
+      let files = item["files"]?.array?.count ?? 0
+      (kind, title, body) = (.notice, "Checkpoint · \(files) file\(files == 1 ? "" : "s") changed", "")
+    case "error":
+      let message = item["failure"]?["message"]?.string ?? "Error"
+      (kind, title, body) = (.error, "Error", message)
+    case "subagent":
+      let progress = item["result"]?.string ?? item["progress"]?.string ?? ""
+      (kind, title, body) = (.subagent, item["prompt"]?.string ?? "Subagent", progress)
+    case "proposed_plan":
+      (kind, title, body) = (.plan, "Proposed plan", item["markdown"]?.string ?? "")
+    case "todo_list":
+      let steps = item["steps"]?.array?.map { step in
+        let mark = step["status"]?.string == "completed" ? "☑" : step["status"]?.string == "running" ? "◐" : "☐"
+        return "\(mark) \(step["text"]?.string ?? "")"
+      }
+      (kind, title, body) = (.todo, item["explanation"]?.string ?? "To-do", steps?.joined(separator: "\n") ?? "")
+    default:
+      let message = item["message"]?.string ?? item["summary"]?.string ?? item["title"]?.string ?? ""
+      (kind, title, body) = (.notice, type.replacingOccurrences(of: "_", with: " "), message)
+    }
+  }
+}
+
+/// One project's sidebar shelves (T3Core `Sidebar.shelves`), as cheap rows.
+struct AttachmentRef: Identifiable, Equatable {
+  let id: String
+  let name: String
+  let mimeType: String
+  let isImage: Bool
+}
+
+struct ProjectSection: Identifiable, Equatable {
+  let id: String
+  let title: String
+  /// Where new threads, renames and removals go when the section groups several projects.
+  var representative = ProjectRef(environment: "", projectId: "")
+  var members: [ProjectRef] = []
+  /// Servers besides the selected one that this section's projects live on.
+  var otherEnvironments: [String] = []
+  let pinned: [ThreadRow]
+  var working: [ThreadRow] = []
+  let active: [ThreadRow]
+  let snoozed: [ThreadRow]
+  let settled: [ThreadRow]
+
+  var threadCount: Int { pinned.count + working.count + active.count + snoozed.count + settled.count }
+}
+
+extension ProjectSection {
+  /// Threads with no environment of their own (one-environment shelves) belong to `environment`.
+  init(
+    _ shelves: ProjectShelves, environment: String, subagents: (_ environment: String) -> [String: Int],
+    otherEnvironments: [String] = []
+  ) {
+    let row = { (thread: SidebarThread) in
+      let key = thread.environment.isEmpty ? environment : thread.environment
+      return ThreadRow(thread.json, environment: key, subagents: subagents(key)[thread.id ?? ""] ?? 0)
+    }
+    let scope = { (ref: ProjectRef) in
+      ref.environment.isEmpty ? ProjectRef(environment: environment, projectId: ref.projectId) : ref
+    }
+    self.init(
+      id: shelves.projectId, title: shelves.title, representative: scope(shelves.representative),
+      members: shelves.members.map(scope), otherEnvironments: otherEnvironments, pinned: shelves.pinned.map(row),
+      working: shelves.working.map(row), active: shelves.active.map(row), snoozed: shelves.snoozed.map(row),
+      settled: shelves.settled.map(row))
+  }
+}
+
+struct ThreadRow: Identifiable, Equatable {
+  /// "<environment>|<thread>", the sidebar selection tag.
+  let id: String
+  let threadId: String
+  let environment: String
+  let title: String
+  /// Sidebar.logic.ts `resolveSidebarThreadStatus`: approval, input, waiting,
+  /// working, failed, limited or ready.
+  let status: String
+  let unread: Bool
+  var subagents = 0
+
+  init(_ thread: JSON, environment: String, subagents: Int = 0) {
+    self.subagents = subagents
+    self.environment = environment
+    threadId = thread.id ?? ""
+    id = "\(environment)|\(threadId)"
+    title = thread["title"]?.string ?? "Untitled"
+    status = Sidebar.status(thread)
+    unread = Sidebar.isUnread(thread)
+  }
+}
+
+enum ConnectionPhase: Equatable {
+  case needsPairing
+  case connecting
+  case live
+  case failed(String)
+}
+
+@MainActor @Observable
+final class AppModel {
+  var phase: ConnectionPhase = .connecting
+  var sections: [ProjectSection] = []
+  var selectedThreadId: String?
+  private(set) var thread: ThreadModel?
+  var providers: [ProviderOption] = []
+  /// Raw `server.getConfig` and `server.getSettings`, for the Settings window.
+  var config: JSON = .null {
+    didSet { keybindings = Keybinding.from(config) }
+  }
+  var keybindings: [Keybinding] = []
+  var serverSettings: JSON = .null
+  /// Set while composing the first message of a new thread in this project.
+  var draftProjectId: String?
+  var draftSettings = ComposerSettings(modelSelection: .object([:]), runtimeMode: "full-access", interactionMode: "default")
+  /// New-thread workspace: the project folder, or a fresh worktree from `draftBaseRef`.
+  var draftUsesWorktree = false
+  var draftBaseRef: String?
+  var draftBranches: [String] = []
+  var actionError: String?
+  /// Archived threads by project, loaded on demand like Settings → Archived.
+  var archived: [ProjectSection]?
+
+  @ObservationIgnored private var shell = ShellState()
+  @ObservationIgnored lazy var notifier = ThreadNotifier { [weak self] threadId in self?.open(threadId: threadId) }
+  @ObservationIgnored private lazy var shellPublisher = Coalescer(interval: .milliseconds(250)) {
+    [weak self] in self?.publishShell()
+  }
+  @ObservationIgnored private var connection: RpcConnection?
+  /// For views that load signed assets (attachment previews).
+  var viewConnection: RpcConnection? { connection }
+  @ObservationIgnored private var shellTask: Task<Void, Never>?
+  @ObservationIgnored var capabilities: JSON = .null
+  @ObservationIgnored private var reconnectAttempt = 0
+
+  /// One environment (server). `AppState` holds several.
+  let server: ServerAddress
+  var key: String { server.httpBase.absoluteString }
+  /// Called when this environment opens a thread, so the app selects it.
+  @ObservationIgnored var onActivate: (() -> Void)?
+  /// Called after each shell publish, so `AppState` can rebuild the grouped sidebar.
+  @ObservationIgnored var onShellChanged: (() -> Void)?
+  @ObservationIgnored private(set) var subagentCounts: [String: Int] = [:]
+  var snapshot: JSON? { shell.snapshot }
+
+  var label: String {
+    config["environment"]?["label"]?.string ?? server.httpBase.host ?? key
+  }
+
+  init(server: ServerAddress, bearer: String) {
+    self.server = server
+    installCycleTrigger()
+    connect(server: server, bearer: bearer)
+  }
+
+  func disconnect() {
+    shellTask?.cancel()
+    connection?.close()
+    thread?.stop()
+  }
+
+  func connect(server: ServerAddress, bearer: String) {
+    let connection = RpcConnection(server: server, bearer: bearer)
+    self.connection = connection
+    connection.start()
+    phase = .connecting
+    shellTask?.cancel()
+    shellTask = Task { [weak self] in
+      if let config = try? await connection.call("server.getConfig", payload: [:]) {
+        self?.capabilities = config["environment"]?["capabilities"] ?? .null
+        self?.providers = ProviderOption.catalog(config)
+        self?.config = config
+      }
+      do {
+        var input: [String: JSON] = ["requestCompletionMarker": true]
+        if let sequence = self?.shell.snapshot?["snapshotSequence"] { input["afterSequence"] = sequence }
+        for try await items in connection.stream("orchestration.subscribeShell", payload: .object(input)) {
+          guard let self else { return }
+          self.shell.apply(items: items)
+          self.shellPublisher.request()
+          // Lets scripted measurements open a thread without clicking.
+          if self.thread == nil, let id = ProcessInfo.processInfo.environment["T3_OPEN_THREAD"] {
+            self.open(threadId: id)
+          }
+          self.scriptedDraft()
+        }
+        self?.phase = .failed("The server ended the shell subscription.")
+      } catch {
+        self?.phase = .failed("\(error)")
+      }
+      // Back off while the host stays unreachable: a fixed short retry kept a
+      // laptop waking every 2 s for as long as the server was down.
+      let attempt = self?.reconnectAttempt ?? 0
+      self?.reconnectAttempt = attempt + 1
+      try? await Task.sleep(for: .seconds(min(60, 2 << min(attempt, 5))), tolerance: .seconds(1))
+      if !Task.isCancelled, let self, case .failed = self.phase {
+        self.connect(server: server, bearer: bearer)
+        if let id = self.selectedThreadId { self.open(threadId: id) }
+      }
+    }
+  }
+
+  @ObservationIgnored private var cycleSource: DispatchSourceSignal?
+
+  /// On SIGUSR1, opens each id in `T3_CYCLE_THREADS` for `T3_CYCLE_INTERVAL`
+  /// seconds, so a measurement script can drive identical workloads.
+  func installCycleTrigger() {
+    guard let ids = Debug.environment["T3_CYCLE_THREADS"]?.split(separator: ",").map(String.init)
+    else { return }
+    let interval = Double(Debug.environment["T3_CYCLE_INTERVAL"] ?? "2") ?? 2
+    signal(SIGUSR1, SIG_IGN)
+    let source = DispatchSource.makeSignalSource(signal: SIGUSR1, queue: .main)
+    source.setEventHandler { [weak self] in
+      Task { @MainActor in
+        for id in ids {
+          self?.open(threadId: id)
+          try? await Task.sleep(for: .seconds(interval))
+        }
+        Debug.trace("cycle done")
+      }
+    }
+    source.resume()
+    cycleSource = source
+  }
+
+  func project(_ id: String) -> JSON? {
+    shell.snapshot?["projects"]?.array?.first { $0.id == id }
+  }
+
+  @ObservationIgnored private var scriptedDraftDone = false
+
+  /// `T3_DRAFT_PROJECT` + `T3_DRAFT_TEXT` (+ optional `T3_DRAFT_INSTANCE`)
+  /// launch one new thread through the same path as the composer.
+  private func scriptedDraft() {
+    guard !scriptedDraftDone, !providers.isEmpty, let projectId = Debug.environment["T3_DRAFT_PROJECT"],
+      let text = Debug.environment["T3_DRAFT_TEXT"]
+    else { return }
+    scriptedDraftDone = true
+    startDraft(projectId: projectId)
+    if let instance = Debug.environment["T3_DRAFT_INSTANCE"],
+      let model = providers.first(where: { $0.id == instance })?.models.first
+    {
+      draftSettings.modelSelection = ["instanceId": .string(instance), "model": .string(model.id)]
+    }
+    Debug.trace("draft launch with \(draftSettings.modelSelection.serialized())")
+    Task {
+      if Debug.environment["T3_DRAFT_WORKTREE"] != nil {
+        for _ in 0..<50 where draftBaseRef == nil { try? await Task.sleep(for: .milliseconds(100)) }
+        draftUsesWorktree = true
+        Debug.trace("draft worktree from \(draftBaseRef ?? "none")")
+      }
+      let images = (Debug.environment["T3_DRAFT_IMAGE"] ?? "").split(separator: ",").compactMap {
+        ImageDraft(url: URL(fileURLWithPath: String($0)))
+      }
+      // Title generation calls a real model on the user's account; tests skip it.
+      await launchDraft(text: text, images: images, generateTitle: false)
+      Debug.trace("draft result: thread \(selectedThreadId ?? "none"), error \(actionError ?? "none")")
+    }
+  }
+
+  func startDraft(projectId: String) {
+    onActivate?()
+    open(threadId: nil)
+    draftProjectId = projectId
+    draftSettings = ComposerSettings.defaults(project: project(projectId), providers: providers)
+    draftUsesWorktree = project(projectId)?["defaultThreadEnvMode"]?.string == "worktree"
+    draftBaseRef = nil
+    draftBranches = []
+    Task { await loadDraftBranches(projectId: projectId) }
+  }
+
+  private func loadDraftBranches(projectId: String) async {
+    guard let connection, let root = project(projectId)?["workspaceRoot"]?.string else { return }
+    let result = try? await connection.call(
+      "vcs.listRefs", payload: ["cwd": .string(root), "refKind": "local", "limit": 200])
+    guard draftProjectId == projectId, let refs = result?["refs"]?.array else { return }
+    draftBranches = refs.compactMap { $0["name"]?.string }
+    let current = refs.first { $0["current"]?.bool == true } ?? refs.first { $0["isDefault"]?.bool == true }
+    draftBaseRef = current?["name"]?.string ?? draftBranches.first
+  }
+
+  /// packages/client-runtime/src/operations/commands.ts `startThreadTurn` with a
+  /// `createThread` bootstrap: one `orchestration.launchThread` call.
+  func launchDraft(text: String, images: [ImageDraft] = [], generateTitle: Bool = true) async {
+    let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+    guard let projectId = draftProjectId, !trimmed.isEmpty || !images.isEmpty, let connection else { return }
+    let threadId = UUID().uuidString.lowercased()
+    let messageId = UUID().uuidString.lowercased()
+    let attachments: [JSON]
+    do {
+      attachments = try await uploadAttachments(images, connection: connection)
+    } catch {
+      actionError = "Could not upload attachments: \(error)"
+      return
+    }
+    let input: JSON = [
+      "commandId": .string(UUID().uuidString.lowercased()),
+      "creationSource": "web",
+      "threadId": .string(threadId),
+      "projectId": .string(projectId),
+      "title": .string(threadTitleSeed(trimmed, images: images.count)),
+      "generateTitle": .bool(generateTitle),
+      "modelSelection": draftSettings.modelSelection,
+      "runtimeMode": .string(draftSettings.runtimeMode),
+      "interactionMode": .string(draftSettings.interactionMode),
+      "workspaceStrategy": draftUsesWorktree && draftBaseRef != nil
+        ? ["type": "worktree", "baseRef": .string(draftBaseRef!)]
+        : ["type": "root"],
+      "initialMessage": [
+        "messageId": .string(messageId), "text": .string(trimmed), "attachments": .array(attachments),
+      ],
+    ]
+    do {
+      let result = try await connection.call("orchestration.launchThread", payload: input)
+      actionError = nil
+      draftProjectId = nil
+      open(threadId: result["threadId"]?.string ?? threadId)
+    } catch {
+      actionError = "\(error)"
+    }
+  }
+
+  func reloadConfig() async {
+    guard let connection else { return }
+    if let config = try? await connection.call("server.getConfig", payload: [:]) {
+      self.config = config
+      providers = ProviderOption.catalog(config)
+    }
+    if let settings = try? await connection.call("server.getSettings", payload: [:]) { serverSettings = settings }
+  }
+
+  func refreshProvider(_ instanceId: String) async {
+    guard let connection else { return }
+    do {
+      _ = try await connection.call("server.refreshProviders", payload: ["instanceId": .string(instanceId), "fresh": true])
+      await reloadConfig()
+    } catch {
+      actionError = "\(error)"
+    }
+  }
+
+  /// Settings → Providers: `server.updateSettings` with an instance upsert that
+  /// keeps the instance's stored config and changes only `enabled` / `binaryPath`.
+  func updateProvider(_ instanceId: String, driver: String, enabled: Bool? = nil, binaryPath: String?? = nil) async {
+    guard let connection else { return }
+    var instance = serverSettings["providerInstances"]?[instanceId] ?? ["driver": .string(driver)]
+    if let enabled { instance = instance.setting("enabled", .bool(enabled)) }
+    if let binaryPath {
+      let config = instance["config"] ?? .object([:])
+      let trimmed = binaryPath?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+      instance = instance.setting("config", config.setting("binaryPath", trimmed.isEmpty ? nil : .string(trimmed)))
+    }
+    do {
+      _ = try await connection.call(
+        "server.updateSettings",
+        payload: [
+          "patch": [:],
+          "providerInstanceMutation": ["operation": "upsert", "instanceId": .string(instanceId), "instance": instance],
+        ])
+      await reloadConfig()
+    } catch {
+      actionError = "\(error)"
+    }
+  }
+
+  /// The server runs on this Mac, so its paths are this Mac's paths.
+  var serverIsLocal: Bool {
+    guard let host = connection?.server.httpBase.host else { return false }
+    return ["localhost", "127.0.0.1", "::1"].contains(host)
+  }
+
+  func mutateProject(_ fields: [String: JSON]) async -> Bool {
+    guard let connection else { return false }
+    var mutation = fields
+    mutation["commandId"] = .string(UUID().uuidString.lowercased())
+    do {
+      _ = try await connection.call("projects.mutate", payload: .object(mutation))
+      actionError = nil
+      return true
+    } catch {
+      actionError = "\(error)"
+      return false
+    }
+  }
+
+  func addProject(path: String, title: String?) async {
+    let trimmed = path.trimmingCharacters(in: .whitespacesAndNewlines)
+    guard !trimmed.isEmpty else { return }
+    let name = title?.trimmingCharacters(in: .whitespacesAndNewlines)
+    _ = await mutateProject([
+      "type": "project.create", "projectId": .string(UUID().uuidString.lowercased()),
+      "title": .string(name?.isEmpty == false ? name! : URL(fileURLWithPath: trimmed).lastPathComponent),
+      "workspaceRoot": .string(trimmed),
+    ])
+  }
+
+  func renameProject(_ projectId: String, title: String) async {
+    let trimmed = title.trimmingCharacters(in: .whitespacesAndNewlines)
+    guard !trimmed.isEmpty else { return }
+    _ = await mutateProject(["type": "project.update", "projectId": .string(projectId), "title": .string(trimmed)])
+  }
+
+  func removeProject(_ projectId: String) async {
+    _ = await mutateProject(["type": "project.delete", "projectId": .string(projectId)])
+  }
+
+  struct SearchMatch: Identifiable, Equatable {
+    let threadId: String
+    let title: String
+    let snippet: String
+    var id: String { threadId + snippet }
+  }
+
+  /// Thread titles across the sidebar, for instant local matching.
+  var threadTitles: [(id: String, title: String, project: String)] {
+    sections.flatMap { section in
+      (section.pinned + section.active + section.snoozed + section.settled).map {
+        (id: $0.threadId, title: $0.title, project: section.title)
+      }
+    }
+  }
+
+  /// `orchestration.searchThreads`: server-side matches in titles and messages.
+  func searchThreads(_ query: String) async -> [SearchMatch] {
+    let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
+    guard let connection, trimmed.count >= 2 else { return [] }
+    let result = try? await connection.call(
+      "orchestration.searchThreads", payload: ["query": .string(String(trimmed.prefix(200))), "limit": 30])
+    let titles = Dictionary(threadTitles.map { ($0.id, $0.title) }, uniquingKeysWith: { first, _ in first })
+    return (result?["matches"]?.array ?? []).compactMap { match in
+      guard let id = match["threadId"]?.string else { return nil }
+      return SearchMatch(threadId: id, title: titles[id] ?? "Thread", snippet: match["snippet"]?.string ?? "")
+    }
+  }
+
+  @ObservationIgnored private var promptCache: [String: [String]] = [:]
+
+  /// The composer's `@`, `$`, `/` and past-prompt sources for a project (and
+  /// the thread's worktree, where its files live).
+  func terminal(projectId: String?, threadId: String, worktreePath: String?) -> TerminalModel? {
+    guard let connection, let cwd = worktreePath ?? projectId.flatMap({ project($0)?["workspaceRoot"]?.string }) else { return nil }
+    return TerminalModel(connection: connection, threadId: threadId, cwd: cwd, worktreePath: worktreePath)
+  }
+
+  /// Git panel for a thread: its worktree if it has one, else the project folder.
+  func sourceControl(projectId: String?, threadId: String?, worktreePath: String?) -> SourceControlModel? {
+    guard let connection, let cwd = worktreePath ?? projectId.flatMap({ project($0)?["workspaceRoot"]?.string }) else { return nil }
+    return SourceControlModel(connection: connection, cwd: cwd, threadId: threadId, projectId: projectId)
+  }
+
+  func composerAssist(projectId: String?, cwd: String?) -> ComposerAssist {
+    let root = cwd ?? projectId.flatMap { project($0)?["workspaceRoot"]?.string }
+    return ComposerAssist(
+      searchFiles: { [weak self] query in
+        guard let self, let connection = self.connection, let root else { return [] }
+        let result = try? await connection.call(
+          "projects.searchEntries",
+          payload: ["cwd": .string(root), "query": .string(String(query.prefix(256))), "limit": 40])
+        return (result?["entries"]?.array ?? []).compactMap { $0["path"]?.string }
+      },
+      recentPrompts: { [weak self] in
+        guard let self, let connection = self.connection, let projectId else { return [] }
+        if let cached = self.promptCache[projectId] { return cached }
+        let result = try? await connection.call("orchestration.listRecentPrompts", payload: ["projectId": .string(projectId)])
+        let prompts = (result?["prompts"]?.array ?? []).compactMap(\.string)
+        self.promptCache[projectId] = prompts
+        return prompts
+      })
+  }
+
+  func loadArchived() async {
+    guard let connection else { return }
+    do {
+      let snapshot = try await connection.call("orchestration.getArchivedShellSnapshot", payload: [:])
+      let titles = Dictionary(
+        (snapshot["projects"]?.array ?? []).map { ($0.id ?? "", $0["title"]?.string ?? "") },
+        uniquingKeysWith: { first, _ in first })
+      var byProject: [String: [JSON]] = [:]
+      for thread in snapshot["threads"]?.array ?? [] {
+        byProject[thread["projectId"]?.string ?? "", default: []].append(thread)
+      }
+      archived = byProject.map { projectId, threads in
+        let sorted = threads.sorted {
+          ($0["archivedAt"]?.string ?? "") > ($1["archivedAt"]?.string ?? "")
+        }
+        return ProjectSection(
+          id: projectId, title: titles[projectId] ?? "Unknown project", pinned: [],
+          active: sorted.map { ThreadRow($0, environment: key) }, snoozed: [], settled: [])
+      }
+      .sorted { $0.title.localizedCompare($1.title) == .orderedAscending }
+    } catch {
+      actionError = "\(error)"
+    }
+  }
+
+  struct PullRequestEntry: Identifiable {
+    let link: PullRequestLink
+    let threadId: String
+    let threadTitle: String
+    let projectId: String
+    var id: String { link.id + threadId }
+  }
+
+  /// Every thread's linked pull requests (the web's Pull requests page), open first.
+  var allPullRequests: [PullRequestEntry] {
+    let entries = (shell.snapshot?["threads"]?.array ?? []).flatMap { thread -> [PullRequestEntry] in
+      (thread["pullRequests"]?.array ?? []).filter { $0["source"]?.string != "stack-dismissed" }.compactMap { link in
+        guard let url = link["url"]?.string, let host = link["host"]?.string, let repository = link["repository"]?.string
+        else { return nil }
+        let number = Int(link["number"]?.number ?? 0)
+        return PullRequestEntry(
+          link: PullRequestLink(
+            title: link["snapshot"]?["title"]?.string ?? "\(repository)#\(number)", url: url, host: host,
+            repository: repository, number: number, state: link["snapshot"]?["state"]?.string),
+          threadId: thread.id ?? "", threadTitle: thread["title"]?.string ?? "",
+          projectId: thread["projectId"]?.string ?? "")
+      }
+    }
+    return entries.sorted { ($0.link.state == "open" ? 0 : 1, $0.link.repository, -$0.link.number) < ($1.link.state == "open" ? 0 : 1, $1.link.repository, -$1.link.number) }
+  }
+
+  /// Re-derives the sidebar after a client setting changes.
+  func refreshSidebar() { publishShell() }
+
+  var canReorderActive: Bool { capabilities["threadActiveReorder"]?.bool == true }
+
+  /// Sidebar drag: Sidebar.logic.ts arranges with `planPinnedReorder` over the
+  /// shelf's order keys, keeping other rows' keys reserved.
+  func reorder(projectIds: Set<String>, pinned: Bool, orderedIds: [String], movedId: String) async {
+    let field = pinned ? "pinOrderKey" : "activeOrderKey"
+    let threads = (shell.snapshot?["threads"]?.array ?? []).filter { projectIds.contains($0["projectId"]?.string ?? "") }
+    let keys = threads.compactMap { thread -> (id: String, key: String?)? in
+      guard let id = thread.id else { return nil }
+      let key = thread[field]?.string
+      return orderedIds.contains(id) || key != nil ? (id, key) : nil
+    }
+    for write in ThreadOrder.plan(orderedIds: orderedIds, keysById: keys, movedId: movedId) {
+      await perform(pinned ? .reorderPinned(orderKey: write.orderKey) : .reorderActive(orderKey: write.orderKey), threadId: write.id)
+    }
+  }
+
+  func perform(_ action: ThreadAction, threadId: String) async {
+    guard let connection else { return }
+    var command = action.command(threadId: threadId)
+    command["commandId"] = .string(UUID().uuidString.lowercased())
+    do {
+      _ = try await connection.call("orchestration.dispatchCommand", payload: .object(command))
+      actionError = nil
+      if case .delete = action, selectedThreadId == threadId { open(threadId: nil) }
+      if case .archive = action, selectedThreadId == threadId { open(threadId: nil) }
+      switch action {
+      case .unarchive, .delete: if archived != nil { await loadArchived() }
+      default: break
+      }
+    } catch {
+      actionError = "\(error)"
+    }
+  }
+
+  func open(threadId: String?) {
+    if threadId != nil {
+      draftProjectId = nil
+      onActivate?()
+    }
+    selectedThreadId = threadId
+    thread?.stop()
+    guard let threadId, let connection else {
+      thread = nil
+      return
+    }
+    let model = ThreadModel(threadId: threadId, connection: connection, capabilities: capabilities)
+    thread = model
+    model.start()
+    // Opening a thread marks it read, as the web client does.
+    Task { await perform(.visit, threadId: threadId) }
+  }
+
+  private func publishShell() {
+    guard let snapshot = shell.snapshot else { return }
+    phase = shell.status == .live ? .live : .connecting
+    if shell.status == .live { reconnectAttempt = 0 }
+    subagentCounts = Sidebar.subagentCounts(snapshot)
+    let next = Sidebar.shelves(snapshot, now: Date(), workingShelf: ClientSettings.workingShelf).map {
+      ProjectSection($0, environment: key, subagents: { [subagentCounts] _ in subagentCounts })
+    }
+    if next != sections { sections = next }
+    onShellChanged?()
+    notifier.observe(snapshot["threads"]?.array ?? [], openThreadId: selectedThreadId)
+    Debug.trace("shell \(shell.status.rawValue): \(next.count) projects, \(next.reduce(0) { $0 + $1.threadCount }) threads")
+  }
+}
+
+@MainActor @Observable
+final class ThreadModel {
+  let threadId: String
+  var rows: [TranscriptRow] = []
+  var title = ""
+  var running = false
+  var error: String?
+  var deleted = false
+  var settings: ComposerSettings?
+  var pendingRequests: [PendingRequest] = []
+  var hasMoreHistory = false
+  var queue = QueueState.empty
+  /// checkpoints by id (state/threadCheckpoints.ts `deriveThreadCheckpointSummaries`).
+  var checkpoints: [String: CheckpointSummary] = [:]
+  /// File restore needs an isolated worktree; the server rejects it otherwise.
+  var hasWorktree = false
+  var projectId: String?
+  var worktreePath: String?
+  var parentThreadId: String?
+  var pullRequestLinks: [PullRequestLink] = []
+  /// Side questions by side thread, oldest first (`sideMessages`).
+  var sideThreads: [(id: String, messages: [(role: String, text: String)])] = []
+  @ObservationIgnored private var loadingHistory = false
+
+  @ObservationIgnored private var state = ThreadState()
+  @ObservationIgnored private lazy var publisher = Coalescer(
+    interval: .milliseconds(100), backgroundInterval: .milliseconds(250)
+  ) {
+    [weak self] in self?.publish()
+  }
+  @ObservationIgnored let connection: RpcConnection
+  @ObservationIgnored private let capabilities: JSON
+  @ObservationIgnored private var task: Task<Void, Never>?
+  @ObservationIgnored private var activeRunId: String?
+
+  init(threadId: String, connection: RpcConnection, capabilities: JSON) {
+    self.threadId = threadId
+    self.connection = connection
+    self.capabilities = capabilities
+  }
+
+  func start() {
+    task = Task { [weak self, connection, threadId] in
+      let input: JSON = [
+        "threadId": .string(threadId),
+        "requestCompletionMarker": true,
+        "acceptBoundedSnapshot": true,
+        "acceptCompactTurnItems": true,
+      ]
+      do {
+        for try await items in connection.stream("orchestration.subscribeThread", payload: input) {
+          guard let self else { return }
+          self.state.apply(items: items)
+          self.publisher.request()
+        }
+      } catch {
+        self?.error = "\(error)"
+      }
+    }
+  }
+
+  func stop() { task?.cancel() }
+
+  private func publish() {
+    if state.status == .deleted {
+      deleted = true
+      rows = []
+      return
+    }
+    guard let projection = state.projection else { return }
+    let visible = projection["visibleTurnItems"]?.array ?? []
+    let next = visible.compactMap { $0["item"].map(TranscriptRow.init(item:)) }
+    if next != rows { rows = next }
+    Debug.trace("thread \(state.status.rawValue) seq \(JSON.format(state.lastSequence)): \(next.count) rows")
+    let nextTitle = projection["thread"]?["title"]?.string ?? ""
+    if nextTitle != title { title = nextTitle }
+    let nextSettings = ComposerSettings(thread: projection["thread"])
+    if nextSettings != settings { settings = nextSettings }
+    let worktree = !(projection["thread"]?["worktreePath"] ?? .null).isNull
+    let nextProject = projection["thread"]?["projectId"]?.string
+    if nextProject != projectId { projectId = nextProject }
+    let nextWorktree = projection["thread"]?["worktreePath"]?.string
+    if nextWorktree != worktreePath { worktreePath = nextWorktree }
+    let links = (projection["thread"]?["pullRequests"]?.array ?? []).filter { $0["source"]?.string != "stack-dismissed" }
+      .compactMap { link -> PullRequestLink? in
+        guard let url = link["url"]?.string, let host = link["host"]?.string, let repository = link["repository"]?.string
+        else { return nil }
+        let number = Int(link["number"]?.number ?? 0)
+        return PullRequestLink(
+          title: link["snapshot"]?["title"]?.string ?? "\(repository)#\(number)", url: url, host: host,
+          repository: repository, number: number, state: link["snapshot"]?["state"]?.string)
+      }
+    if links.map(\.url) != pullRequestLinks.map(\.url) { pullRequestLinks = links }
+    let nextParent = projection["thread"]?["lineage"]?["parentThreadId"]?.string
+    if nextParent != parentThreadId { parentThreadId = nextParent }
+    var grouped: [String: [(String, String)]] = [:]
+    var order: [String] = []
+    for message in projection["sideMessages"]?.array ?? [] {
+      let side = message["sideThreadId"]?.string ?? ""
+      if grouped[side] == nil { order.append(side) }
+      grouped[side, default: []].append((message["role"]?.string ?? "", message["text"]?.string ?? ""))
+    }
+    let nextSide = order.map { (id: $0, messages: grouped[$0]!.map { (role: $0.0, text: $0.1) }) }
+    if nextSide.map(\.id) != sideThreads.map(\.id) || nextSide.map(\.messages.count) != sideThreads.map(\.messages.count)
+      || nextSide.last?.messages.last?.text != sideThreads.last?.messages.last?.text
+    {
+      sideThreads = nextSide
+    }
+    if worktree != hasWorktree { hasWorktree = worktree }
+    let nextCheckpoints = CheckpointSummary.byId(projection)
+    if nextCheckpoints != checkpoints { checkpoints = nextCheckpoints }
+    if hasMoreHistory != state.history.hasMoreHistory { hasMoreHistory = state.history.hasMoreHistory }
+    let nextQueue = QueueState.derive(projection)
+    if nextQueue != queue { queue = nextQueue }
+    let nextRequests = PendingRequest.pending(in: projection)
+    if nextRequests != pendingRequests { pendingRequests = nextRequests }
+    let active = (projection["runs"]?.array ?? []).last {
+      ["preparing", "starting", "running", "waiting"].contains($0["status"]?.string ?? "")
+    }
+    activeRunId = active?.id
+    if running != (active != nil) {
+      running = active != nil
+      Debug.trace("run \(running ? "started" : "ended"): \(active?["status"]?.string ?? "idle")")
+    }
+    scriptedTurn()
+    scriptedRequests()
+    scriptedRestore()
+    scriptedHistory()
+    scriptedQueue()
+  }
+
+  @ObservationIgnored private var scriptedQueueStarted = false
+
+  /// `T3_QUEUE_TEST=1`: while a turn runs, queue two messages, edit, reorder
+  /// and cancel through the same methods as the queue panel.
+  private func scriptedQueue() {
+    guard Debug.environment["T3_QUEUE_TEST"] != nil, running, !scriptedQueueStarted else { return }
+    scriptedQueueStarted = true
+    Task {
+      let show = { (label: String) in
+        Debug.trace("queue \(label): \(self.queue.queued.map(\.text)) held=\(self.queue.isHeld) reorder=\(self.queue.canReorder)")
+      }
+      let settle = { try? await Task.sleep(for: .milliseconds(800)) }
+      await enqueue("first queued")
+      await enqueue("second queued")
+      await settle(); show("after enqueue")
+      if let first = queue.queued.first { await editQueued(first.runId, text: "first edited") }
+      await settle(); show("after edit")
+      if queue.queued.count == 2 { await moveQueued(queue.queued[1].runId, before: queue.queued[0].runId) }
+      await settle(); show("after move")
+      if let edited = queue.queued.first(where: { $0.text == "first edited" }) { await cancelQueued(edited.runId) }
+      await settle(); show("after cancel")
+    }
+  }
+
+  @ObservationIgnored private var scriptedHistoryDone = false
+
+  /// `T3_LOAD_HISTORY=N` loads N earlier pages once the thread is live.
+  private func scriptedHistory() {
+    guard !scriptedHistoryDone, state.status == .live,
+      let pages = Int(Debug.environment["T3_LOAD_HISTORY"] ?? "")
+    else { return }
+    scriptedHistoryDone = true
+    Task {
+      for _ in 0..<pages where hasMoreHistory { await loadEarlier() }
+      Debug.trace("history done: \(rows.count) rows, more: \(hasMoreHistory)")
+    }
+  }
+
+  @ObservationIgnored private var scriptedAnswered: Set<String> = []
+
+  /// `T3_REQUEST_DECISION` approves (or declines) pending approvals and
+  /// `T3_REQUEST_ANSWER=first` picks each question's first option, after
+  /// `T3_REQUEST_DELAY` seconds. Same calls as the request card's buttons.
+  private func scriptedRequests() {
+    let decision = Debug.environment["T3_REQUEST_DECISION"]
+    let answerFirst = Debug.environment["T3_REQUEST_ANSWER"] == "first"
+    guard decision != nil || answerFirst else { return }
+    let delay = Double(Debug.environment["T3_REQUEST_DELAY"] ?? "0") ?? 0
+    for request in pendingRequests where !scriptedAnswered.contains(request.id) {
+      scriptedAnswered.insert(request.id)
+      Debug.trace("pending request \(request.id): \(request.kind)")
+      Task {
+        try? await Task.sleep(for: .seconds(delay))
+        switch request.kind {
+        case .approval:
+          if let decision { await respond(to: request.id, decision: decision) }
+        case .input(let questions):
+          guard answerFirst else { return }
+          var answers: [String: JSON] = [:]
+          for question in questions { answers[question.id] = .string(question.options.first?.value ?? "") }
+          await answer(request: request.id, answers: answers)
+        }
+      }
+    }
+  }
+
+  @ObservationIgnored private var scriptedRestored = false
+
+  /// `T3_RESTORE_FIRST=files|conversation` restores the oldest checkpoint, as
+  /// the checkpoint row's Restore menu does.
+  private func scriptedRestore() {
+    guard !scriptedRestored, state.status == .live, let mode = Debug.environment["T3_RESTORE_FIRST"],
+      let first = checkpoints.min(by: { $0.value.turnCount < $1.value.turnCount })
+    else { return }
+    scriptedRestored = true
+    Debug.trace("restoring checkpoint \(first.key) (turn \(first.value.turnCount)), files: \(mode == "files")")
+    Task {
+      await restore(checkpointId: first.key, restoreFiles: mode == "files")
+      Debug.trace("restore result: error \(error ?? "none")")
+    }
+  }
+
+  @ObservationIgnored private var scriptedSent = false
+  @ObservationIgnored private var scriptedStopped = false
+
+  /// `T3_SEND_TEXT` sends once after the thread is live; `T3_STOP_AFTER`
+  /// stops that run N seconds after it starts. Same paths as Send and Stop.
+  private func scriptedTurn() {
+    guard state.status == .live, let text = Debug.environment["T3_SEND_TEXT"] else { return }
+    if !scriptedSent {
+      scriptedSent = true
+      Debug.trace("sending scripted prompt")
+      Task { await send(text) }
+    } else if running, !scriptedStopped, let delay = Double(Debug.environment["T3_STOP_AFTER"] ?? "") {
+      scriptedStopped = true
+      Task {
+        try? await Task.sleep(for: .seconds(delay))
+        Debug.trace("stopping run")
+        await interrupt()
+      }
+    }
+  }
+
+  /// Adds a message behind the active turn instead of steering it.
+  func enqueue(_ text: String) async {
+    let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+    guard !trimmed.isEmpty else { return }
+    await dispatch(ThreadCommands.enqueue(threadId: threadId, text: trimmed))
+  }
+
+  func cancelQueued(_ runId: String) async { await dispatch(ThreadCommands.cancelQueued(threadId: threadId, runId: runId)) }
+
+  func editQueued(_ runId: String, text: String) async {
+    await dispatch(ThreadCommands.editQueued(threadId: threadId, runId: runId, text: text))
+  }
+
+  func moveQueued(_ runId: String, before: String?) async {
+    await dispatch(ThreadCommands.moveQueued(threadId: threadId, runId: runId, before: before))
+  }
+
+  func promoteQueued(_ runId: String) async {
+    guard let target = queue.activeRunId else { return }
+    await dispatch(ThreadCommands.promoteQueued(threadId: threadId, runId: runId, targetRunId: target))
+  }
+
+  func resumeQueue() async { await dispatch(ThreadCommands.resumeQueue(threadId: threadId)) }
+
+  func send(_ text: String, images: [ImageDraft] = []) async {
+    let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+    guard !trimmed.isEmpty || !images.isEmpty else { return }
+    if images.isEmpty, trimmed.hasPrefix("!"), trimmed.count > 1 {
+      await runShell(String(trimmed.dropFirst()).trimmingCharacters(in: .whitespaces))
+      return
+    }
+    let messageId = UUID().uuidString.lowercased()
+    let attachments: [JSON]
+    do {
+      attachments = try await uploadAttachments(images, connection: connection)
+    } catch {
+      self.error = "Could not upload attachments: \(error)"
+      return
+    }
+    await dispatch(
+      ThreadCommands.send(
+        threadId: threadId, messageId: messageId, text: trimmed, attachments: attachments,
+        serverResolved: capabilities["serverResolvedCommandContext"]?.bool == true, steerRunId: activeRunId))
+  }
+
+  func interrupt() async {
+    guard
+      let command = ThreadCommands.stop(
+        threadId: threadId, serverStops: capabilities["threadStop"]?.bool == true, activeRunId: activeRunId)
+    else { return }
+    await dispatch(command)
+  }
+
+  /// threads.ts `loadEarlier`: one page of older timeline rows over HTTP.
+  func loadEarlier() async {
+    guard !loadingHistory, let cursor = state.history.historyCursor else { return }
+    loadingHistory = true
+    defer { loadingHistory = false }
+    let path = "/api/orchestration/threads/\(threadId.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed.subtracting(["/"])) ?? threadId)/history"
+    do {
+      let page = try await connection.get(path, query: ["cursor": cursor])
+      guard state.history.historyCursor == cursor else { return }
+      state.applyHistoryPage(page)
+      Debug.trace("history page: \(page["items"]?.array?.count ?? 0) rows, more: \(state.history.hasMoreHistory)")
+      publish()
+    } catch {
+      self.error = "Could not load earlier messages: \(error)"
+    }
+  }
+
+  /// DiffPanel.tsx: one turn is `toTurnCount - 1 ... toTurnCount`; the whole
+  /// thread is `getFullThreadDiff` up to the latest turn.
+  func diff(checkpointId: String?) async throws -> String {
+    if let checkpointId, let checkpoint = checkpoints[checkpointId] {
+      let result = try await connection.call(
+        "orchestration.getTurnDiff",
+        payload: [
+          "threadId": .string(threadId),
+          "fromTurnCount": .number(Double(max(0, checkpoint.turnCount - 1))),
+          "toTurnCount": .number(Double(checkpoint.turnCount)),
+        ])
+      return result["diff"]?.string ?? ""
+    }
+    let latest = checkpoints.values.map(\.turnCount).max() ?? 0
+    let result = try await connection.call(
+      "orchestration.getFullThreadDiff",
+      payload: ["threadId": .string(threadId), "toTurnCount": .number(Double(latest))])
+    return result["diff"]?.string ?? ""
+  }
+
+  func restore(checkpointId: String, restoreFiles: Bool) async {
+    guard let checkpoint = checkpoints[checkpointId] else { return }
+    await dispatch(
+      ThreadCommands.rollback(
+        threadId: threadId, scopeId: checkpoint.scopeId, checkpointId: checkpointId, restoreFiles: restoreFiles))
+  }
+
+  /// One command row's output (state/commandOutput.ts `applyCommandOutputFrame`).
+  func commandOutput(itemId: String) -> AsyncThrowingStream<(text: String, running: Bool), Error> {
+    let frames = connection.stream(
+      "orchestration.subscribeCommandOutput", payload: ["threadId": .string(threadId), "itemId": .string(itemId)])
+    return AsyncThrowingStream { continuation in
+      let task = Task {
+        var output = TerminalOutputState.empty
+        do {
+          for try await chunk in frames {
+            var running = true
+            for frame in chunk {
+              var base = frame["kind"]?.string == "replace" ? TerminalOutputState.empty : output
+              base.truncated = base.truncated || frame["truncated"]?.bool == true
+              output = TerminalOutput.append(base, frame["text"]?.string ?? "")
+              running = frame["running"]?.bool ?? false
+            }
+            continuation.yield((TerminalOutput.plainText(output.string), running))
+          }
+          continuation.finish()
+        } catch {
+          continuation.finish(throwing: error)
+        }
+      }
+      continuation.onTermination = { _ in task.cancel() }
+    }
+  }
+
+  struct FindResult: Equatable {
+    var total = 0
+    var index = 0
+    var entryId: String?
+  }
+
+  /// `orchestration.searchThread`: the `index`-th match across the whole
+  /// thread, paging in history until its row is loaded.
+  func find(_ query: String, index: Int) async -> FindResult {
+    let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
+    guard !trimmed.isEmpty else { return FindResult() }
+    guard
+      let result = try? await connection.call(
+        "orchestration.searchThread",
+        payload: ["threadId": .string(threadId), "query": .string(String(trimmed.prefix(200))), "index": .number(Double(max(0, index)))])
+    else { return FindResult() }
+    let entryId = result["match"]?["entryId"]?.string
+    let row = { self.rows.first { $0.id == entryId || ($0.messageId != nil && $0.messageId == entryId) }?.id }
+    var pages = 0
+    while entryId != nil, row() == nil, hasMoreHistory, pages < 20 {
+      await loadEarlier()
+      pages += 1
+    }
+    return FindResult(
+      total: Int(result["totalMatches"]?.number ?? 0), index: Int(result["activeIndex"]?.number ?? 0), entryId: row())
+  }
+
+  static let planPrefix = "PLEASE IMPLEMENT THIS PLAN:\n"
+
+  /// ChatView.tsx: implement a proposed plan here (leaving plan mode) with a
+  /// `sourcePlanRef`.
+  func implementPlan(planId: String, markdown: String) async {
+    if settings?.interactionMode == "plan" { await setInteractionMode("default") }
+    await dispatch(
+      ThreadCommands.implementPlan(
+        threadId: threadId, planThreadId: threadId, planId: planId,
+        text: Self.planPrefix + markdown.trimmingCharacters(in: .whitespacesAndNewlines)))
+  }
+
+  /// Implement in a new thread: create it, then start its first turn from the plan.
+  func implementPlanInNewThread(planId: String, markdown: String) async -> String? {
+    guard let projectId, let settings else { return nil }
+    let newThread = UUID().uuidString.lowercased()
+    do {
+      try await call(
+        ThreadCommands.create(
+          threadId: newThread, projectId: projectId, title: "Implement: \(String(title.prefix(40)))",
+          modelSelection: settings.modelSelection, runtimeMode: settings.runtimeMode, worktreePath: worktreePath))
+      try await call(
+        ThreadCommands.implementPlan(
+          threadId: newThread, planThreadId: threadId, planId: planId,
+          text: Self.planPrefix + markdown.trimmingCharacters(in: .whitespacesAndNewlines)))
+      return newThread
+    } catch {
+      self.error = "\(error)"
+      return nil
+    }
+  }
+
+  /// `thread.fork` from a finished run; returns the new thread id.
+  func fork(runId: String?) async -> String? {
+    let target = UUID().uuidString.lowercased()
+    do {
+      try await call(ThreadCommands.fork(sourceThreadId: threadId, targetThreadId: target, runId: runId))
+      return target
+    } catch {
+      self.error = "\(error)"
+      return nil
+    }
+  }
+
+  func askSide(_ text: String, sideThreadId: String?) async {
+    let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+    guard !trimmed.isEmpty else { return }
+    let messageId = UUID().uuidString.lowercased()
+    await dispatch(ThreadCommands.askSide(threadId: threadId, sideThreadId: sideThreadId, messageId: messageId, text: trimmed))
+  }
+
+  func deleteSide(_ sideThreadId: String) async {
+    await dispatch(ThreadCommands.deleteSide(threadId: threadId, sideThreadId: sideThreadId))
+  }
+
+  /// A `!command` from the composer runs in the thread's directory, not the agent.
+  func runShell(_ command: String) async {
+    await dispatch(ThreadCommands.runShell(threadId: threadId, command: command))
+  }
+
+  /// Returns false when the URL is not a recognizable pull request link.
+  func linkPullRequest(_ url: String) async -> Bool {
+    guard let command = ThreadCommands.linkPullRequest(threadId: threadId, url: url) else { return false }
+    await dispatch(command)
+    return true
+  }
+
+  func unlinkPullRequest(_ link: PullRequestLink) async {
+    await dispatch(
+      ThreadCommands.unlinkPullRequest(threadId: threadId, host: link.host, repository: link.repository, number: link.number))
+  }
+
+  func setModelSelection(_ selection: JSON) async {
+    await dispatch(ThreadCommands.setModel(threadId: threadId, selection: selection))
+  }
+
+  func setRuntimeMode(_ mode: String) async {
+    await dispatch(ThreadCommands.setRuntimeMode(threadId: threadId, mode: mode))
+  }
+
+  func setInteractionMode(_ mode: String) async {
+    await dispatch(ThreadCommands.setInteractionMode(threadId: threadId, mode: mode))
+  }
+
+  func respond(to request: String, decision: String) async {
+    await dispatch(ThreadCommands.approve(threadId: threadId, requestId: request, decision: decision))
+  }
+
+  /// `answers` maps question id to an option value, a list of them, or free text
+  /// (apps/web/src/pendingUserInput.ts `buildPendingUserInputAnswers`).
+  func answer(request: String, answers: [String: JSON]) async {
+    await dispatch(ThreadCommands.answer(threadId: threadId, requestId: request, answers: answers))
+  }
+
+  func dismiss(request: String) async {
+    await dispatch(ThreadCommands.dismiss(threadId: threadId, requestId: request))
+  }
+
+  /// Sends one `ThreadCommands` command; throws so multi-step actions can stop.
+  private func call(_ command: [String: JSON]) async throws {
+    var command = command
+    command["commandId"] = .string(UUID().uuidString.lowercased())
+    let result = try await connection.call("orchestration.dispatchCommand", payload: .object(command))
+    Debug.trace("dispatched \(command["type"]?.string ?? ""): \(result.serialized())")
+  }
+
+  private func dispatch(_ command: [String: JSON]) async {
+    do {
+      try await call(command)
+      error = nil
+    } catch {
+      self.error = "\(error)"
+      Debug.trace("dispatch failed: \(error)")
+    }
+  }
+}
+
+/// Runs `action` at most once per `interval`: immediately when idle, otherwise
+/// once at the end of the interval. State still applies every stream item;
+/// only SwiftUI hears about it less often, which is where streaming energy goes.
+@MainActor final class Coalescer {
+  private let foregroundInterval: Duration
+  private let backgroundInterval: Duration
+  private let action: () -> Void
+  /// Slower while another app has focus: the window is visible but not watched closely.
+  private var interval: Duration {
+    NSApplication.shared.isActive ? foregroundInterval : backgroundInterval
+  }
+  private var last: ContinuousClock.Instant?
+  private var scheduled = false
+
+  init(interval: Duration, backgroundInterval: Duration? = nil, action: @escaping () -> Void) {
+    foregroundInterval = interval
+    self.backgroundInterval = backgroundInterval ?? interval
+    self.action = action
+  }
+
+  func request() {
+    // Nobody can see the window: keep state current, render once it shows.
+    guard Visibility.shared.visible else {
+        Visibility.shared.pending[ObjectIdentifier(self)] = { [weak self] in self?.fire() }
+      return
+    }
+    guard !scheduled else { return }
+    if let last, ContinuousClock.now - last < interval {
+      scheduled = true
+      Task { @MainActor [weak self] in
+        guard let self else { return }
+        // Tolerance lets the system batch this wakeup with others.
+        try? await Task.sleep(until: last + self.interval, tolerance: .milliseconds(20))
+        self.scheduled = false
+        self.fire()
+      }
+    } else {
+      fire()
+    }
+  }
+
+  private func fire() {
+    last = .now
+    action()
+  }
+}
+
+/// Whether any part of the app is on screen. Rendering is the bulk of the
+/// energy an agent stream costs, so occluded apps defer it entirely.
+@MainActor final class Visibility {
+  static let shared = Visibility()
+  private(set) var visible = true
+  var pending: [ObjectIdentifier: () -> Void] = [:]
+
+  private init() {
+    NotificationCenter.default.addObserver(
+      forName: NSApplication.didChangeOcclusionStateNotification, object: nil, queue: .main
+    ) { _ in
+      MainActor.assumeIsolated { Visibility.shared.update() }
+    }
+  }
+
+  private func update() {
+    visible = NSApplication.shared.occlusionState.contains(.visible)
+    Debug.trace("app \(visible ? "visible" : "occluded")")
+    guard visible else { return }
+    let flush = pending
+    pending = [:]
+    for action in flush.values { action() }
+  }
+}
+
+/// Per-Mac preferences, like the web client's client settings.
+enum ClientSettings {
+  static var workingShelf: Bool {
+    get { UserDefaults.standard.bool(forKey: "workingShelf") }
+    set { UserDefaults.standard.set(newValue, forKey: "workingShelf") }
+  }
+
+  /// SidebarProjectGroupingMode: `repository`, `repository_path` or `separate`.
+  static var projectGrouping: String {
+    get { UserDefaults.standard.string(forKey: "projectGrouping") ?? "repository" }
+    set { UserDefaults.standard.set(newValue, forKey: "projectGrouping") }
+  }
+
+  static var notifications: Bool {
+    get { UserDefaults.standard.object(forKey: "notifications") as? Bool ?? true }
+    set { UserDefaults.standard.set(newValue, forKey: "notifications") }
+  }
+}
+
+struct PullRequestLink: Equatable, Identifiable {
+  let title: String
+  let url: String
+  let host: String
+  let repository: String
+  let number: Int
+  let state: String?
+  var id: String { "\(host)/\(repository)#\(number)" }
+}
+
+/// Every connected environment and which one the window shows.
+@MainActor @Observable
+final class AppState {
+  var environments: [AppModel] = []
+  var selectedKey: String? {
+    didSet { if selectedKey != oldValue { rebuildSidebar() } }
+  }
+  /// Every environment's projects, grouped by repository (Sidebar.tsx project groups).
+  var sidebar: [ProjectSection] = []
+  var pairingError: String?
+  var pairing = false
+
+  var current: AppModel? { environments.first { $0.key == selectedKey } ?? environments.first }
+
+  init() {
+    // Scripted runs pair from the environment and never touch the keychain:
+    // every rebuild changes the binary's signature and re-prompts for access.
+    if let links = ProcessInfo.processInfo.environment["T3_PAIRING_URL"] {
+      Task { for link in links.split(separator: ",") { await pair(String(link), remember: false) } }
+      return
+    }
+    for (server, bearer) in CredentialStore.loadAll() { add(AppModel(server: server, bearer: bearer)) }
+  }
+
+  private func add(_ environment: AppModel) {
+    environment.onActivate = { [weak self, weak environment] in
+      guard let self, let environment else { return }
+      if self.selectedKey != environment.key {
+        self.current?.open(threadId: nil)
+        self.selectedKey = environment.key
+      }
+    }
+    environment.onShellChanged = { [weak self] in self?.rebuildSidebar() }
+    environments.append(environment)
+    if selectedKey == nil { selectedKey = environment.key }
+  }
+
+  func environment(_ key: String) -> AppModel? { environments.first { $0.key == key } }
+
+  /// The server's own name, plus host and port when two servers share it.
+  func label(_ environment: AppModel) -> String {
+    let base = environment.label
+    guard environments.contains(where: { $0 !== environment && $0.label == base }) else { return base }
+    let url = environment.server.httpBase
+    return "\(base) (\(url.host ?? ""):\(url.port.map(String.init) ?? ""))"
+  }
+
+  func rebuildSidebar() {
+    let live = environments.compactMap { model in model.snapshot.map { (key: model.key, snapshot: $0) } }
+    let preferred = current?.key
+    let next = Sidebar.shelves(
+      environments: live, groupingMode: ClientSettings.projectGrouping, preferredEnvironment: preferred, now: Date(),
+      workingShelf: ClientSettings.workingShelf
+    ).map { shelves in
+      let others = Set(shelves.members.map(\.environment)).subtracting([preferred ?? ""])
+      return ProjectSection(
+        shelves, environment: "", subagents: { self.environment($0)?.subagentCounts ?? [:] },
+        otherEnvironments: environments.filter { others.contains($0.key) }.map(label))
+    }
+    if next != sidebar { sidebar = next }
+  }
+
+  /// Sidebar order across every environment, for previous / next / jump commands.
+  var orderedThreads: [ThreadRow] { sidebar.flatMap { $0.pinned + $0.working + $0.active } }
+
+  func open(_ row: ThreadRow) { environment(row.environment)?.open(threadId: row.threadId) }
+
+  func openRelative(_ offset: Int) {
+    let rows = orderedThreads
+    guard !rows.isEmpty else { return }
+    let current = selectionTag.flatMap { tag in rows.firstIndex { $0.id == tag } } ?? (offset > 0 ? -1 : 0)
+    open(rows[(current + offset + rows.count) % rows.count])
+  }
+
+  func pair(_ text: String, remember: Bool = true) async {
+    guard let (server, credential) = Auth.parsePairingURL(text) else {
+      pairingError = "That is not a pairing link."
+      return
+    }
+    pairing = true
+    defer { pairing = false }
+    do {
+      let bearer = try await Auth.exchange(server: server, credential: credential)
+      if remember { CredentialStore.save(server: server, bearer: bearer) }
+      if let existing = environments.first(where: { $0.key == server.httpBase.absoluteString }) { remove(existing, forget: false) }
+      add(AppModel(server: server, bearer: bearer))
+      selectedKey = server.httpBase.absoluteString
+      pairingError = nil
+    } catch {
+      pairingError = "\(error)"
+    }
+  }
+
+  func remove(_ environment: AppModel, forget: Bool = true) {
+    environment.disconnect()
+    if forget { CredentialStore.remove(server: environment.server) }
+    environments.removeAll { $0 === environment }
+    if selectedKey == environment.key { selectedKey = environments.first?.key }
+    rebuildSidebar()
+  }
+
+  /// List selection across environments: "<environment>|<thread>".
+  var selectionTag: String? {
+    guard let current, let thread = current.selectedThreadId else { return nil }
+    return "\(current.key)|\(thread)"
+  }
+
+  func select(tag: String?) {
+    guard let tag, let split = tag.firstIndex(of: "|") else { return }
+    let key = String(tag[..<split])
+    environments.first { $0.key == key }?.open(threadId: String(tag[tag.index(after: split)...]))
+  }
+}
