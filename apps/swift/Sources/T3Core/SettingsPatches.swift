@@ -1,0 +1,146 @@
+import Foundation
+
+/// `server.updateSettings` payloads for the Settings window: `{patch}` is a
+/// ServerSettingsPatch (packages/contracts/src/settings.ts). `t3-parity
+/// settings-patches` prints `catalog` so `harness/check-commands.ts` can decode it.
+public enum SettingsPatch {
+  public static func set(_ fields: [String: JSON]) -> JSON { ["patch": .object(fields)] }
+  public static func set(_ key: String, _ value: JSON) -> JSON { set([key: value]) }
+
+  public static func selection(instanceId: String, model: String) -> JSON {
+    ["instanceId": .string(instanceId), "model": .string(model)]
+  }
+
+  /// `nil` turns age-based settling off; otherwise 1–90 days.
+  public static func autoSettleAfterDays(_ days: Int?) -> JSON {
+    set("sidebarAutoSettleAfterDays", days.map { .number(Double(min(max($0, 1), 90))) } ?? .null)
+  }
+
+  public static func backgroundProfile(_ profile: String) -> JSON {
+    set("backgroundActivity", ["schemaVersion": 1, "profile": .string(profile), "overrides": [:]])
+  }
+
+  /// The server folds this into a custom background activity profile and keeps
+  /// the other overrides (serverSettings.ts `applyServerSettingsPatch`).
+  public static func gitFetchInterval(seconds: Int) -> JSON {
+    set("automaticGitFetchInterval", .number(Double(max(seconds, 0) * 1000)))
+  }
+
+  /// Options are cleared because they belong to the previous model.
+  public static func textGenerationModel(instanceId: String, model: String) -> JSON {
+    set("textGenerationModelSelection", selection(instanceId: instanceId, model: model).setting("options", []))
+  }
+
+  public static func writingStyle(mode: String, customInstructions: String, followTemplates: Bool) -> JSON {
+    set("sourceControlWritingStyle", [
+      "mode": .string(mode), "customInstructions": .string(trimmed(customInstructions)),
+      "followChangeRequestTemplates": .bool(followTemplates),
+    ])
+  }
+
+  public static func observability(traces: String, metrics: String, logs: String) -> JSON {
+    set("observability", [
+      "otlpTracesUrl": .string(trimmed(traces)), "otlpMetricsUrl": .string(trimmed(metrics)),
+      "otlpLogsUrl": .string(trimmed(logs)),
+    ])
+  }
+
+  /// The token map travels whole: the other saved tokens keep their redaction
+  /// markers, which the server reads as "unchanged". An empty token removes it.
+  public static func githubToken(current: JSON?, host: String, token: String) -> JSON {
+    var tokens = current?.object ?? [:]
+    tokens[normalizedHost(host)] = .string(trimmed(token))
+    return set("sourceControlHosts", ["github": ["tokens": .object(tokens)]])
+  }
+
+  /// GitHubAccountSettings.logic.ts `nextGitHubHosts`: an enabled host that
+  /// follows gh's active login needs no entry. `account: .some(nil)` clears it.
+  public static func githubHost(current: JSON?, host: String, enabled: Bool? = nil, account: String?? = nil) -> JSON {
+    var hosts = current?.object ?? [:]
+    let previous = hosts[host]
+    let isEnabled = enabled ?? previous?["enabled"]?.bool ?? true
+    let chosen: String? = account == nil ? previous?["account"]?.string : account!
+    hosts[host] = nil
+    if !isEnabled || chosen != nil {
+      var entry: [String: JSON] = ["enabled": .bool(isEnabled)]
+      if let chosen { entry["account"] = .string(chosen) }
+      hosts[host] = .object(entry)
+    }
+    return set("sourceControlHosts", ["github": ["hosts": .object(hosts)]])
+  }
+
+  /// Entries replace the project's whole override set, so this sends the stored
+  /// entry with one key changed. `nil` inherits the environment value.
+  public static func projectOverride(current: JSON?, projectId: String, key: String, value: JSON?) -> JSON {
+    var entry = current?.object ?? [:]
+    entry[key] = value
+    return set("projectSettingsOverrides", [projectId: entry.isEmpty ? .null : .object(entry)])
+  }
+
+  public static func favorite(provider: String, model: String, _ favorite: Bool) -> JSON {
+    set("setModelFavorites", [["provider": .string(provider), "model": .string(model), "favorite": .bool(favorite)]])
+  }
+
+  public static func hidden(provider: String, model: String, _ hidden: Bool) -> JSON {
+    set("setModelsHidden", [["provider": .string(provider), "model": .string(model), "hidden": .bool(hidden)]])
+  }
+
+  /// An instance upsert with `config.customModels` changed. Entries are slugs
+  /// or `{slug, name?, capabilities?}`; a new one is a bare slug.
+  public static func customModels(instance: JSON, instanceId: String, add: String? = nil, remove: String? = nil) -> JSON {
+    let config = instance["config"] ?? .object([:])
+    var models = (config["customModels"]?.array ?? []).filter { entry in
+      (entry.string ?? entry["slug"]?.string) != remove
+    }
+    if let add = add.map(trimmed), !add.isEmpty,
+      !models.contains(where: { ($0.string ?? $0["slug"]?.string) == add })
+    {
+      models.append(.string(add))
+    }
+    return [
+      "patch": [:],
+      "providerInstanceMutation": [
+        "operation": "upsert", "instanceId": .string(instanceId),
+        "instance": instance.setting("config", config.setting("customModels", .array(models))),
+      ],
+    ]
+  }
+
+  static func trimmed(_ text: String) -> String { text.trimmingCharacters(in: .whitespacesAndNewlines) }
+  static func normalizedHost(_ host: String) -> String { trimmed(host).lowercased() }
+
+  public static var catalog: [JSON] {
+    let codex = selection(instanceId: "codex", model: "gpt-5")
+    let hosts: JSON = ["github.com": ["enabled": true, "account": "work"], "ghe.acme.dev": ["enabled": false]]
+    return [
+      set("defaultModelSelection", codex), set("defaultModelSelection", .null),
+      set("defaultRuntimeMode", "approval-required"), set("defaultThreadEnvMode", "worktree"),
+      set("defaultThreadEnvMode", .null), set("worktreeSubmodules", "top-level"), set("worktreeSubmodules", .null),
+      set("autoResetCodexUsage", true), set("autoResumeLimitedThreads", true), set("snoozeLimitedThreads", false),
+      set("switchLimitedAccounts", true), set("spreadDelegatedTasks", true), set("compactIdleThreads", true),
+      set("sidebarAutoSettleOnMerge", false), autoSettleAfterDays(7), autoSettleAfterDays(500), autoSettleAfterDays(nil),
+      set("sidebarAutoSettleKeepPullRequests", true), set("responseStreamingMode", "turn"),
+      set("enableProviderUpdateChecks", false), set("continueThreadsAfterServerUpdate", false),
+      backgroundProfile("battery-saver"), set("newWorktreesStartFromOrigin", false),
+      set("addProjectBaseDirectory", "~/code"), textGenerationModel(instanceId: "claudeAgent", model: "claude-haiku"),
+      set("enableAgentBrowserAccess", false), set("defaultAutoPull", true), set("removeAgentCreditsOnMerge", true),
+      set("pullRequestMergeMethod", "squash"), set("pullRequestMergeMethod", .null), gitFetchInterval(seconds: 60),
+      githubToken(current: ["github.com": "••••redacted"], host: " GHE.Acme.dev ", token: "ghp_example"),
+      githubToken(current: nil, host: "github.com", token: ""),
+      githubHost(current: hosts, host: "github.com", account: .some(nil)),
+      githubHost(current: hosts, host: "ghe.acme.dev", enabled: true),
+      githubHost(current: nil, host: "github.com", enabled: false),
+      set(["branchNamingMode": "custom", "branchNamePrefix": "me", "branchNameInstructions": "Use ticket ids"]),
+      writingStyle(mode: "custom", customInstructions: " Be terse ", followTemplates: false),
+      set("sourceControlWriterModelSelection", codex), set("sourceControlWriterModelSelection", .null),
+      set("reviewGuidesEnabled", true), set("reviewGuideModelSelection", codex), set("reviewGuideInstructions", "Focus on risk"),
+      projectOverride(current: ["defaultThreadEnvMode": "worktree"], projectId: "p1", key: "defaultModelSelection", value: codex),
+      projectOverride(current: ["defaultThreadEnvMode": "worktree"], projectId: "p1", key: "defaultThreadEnvMode", value: nil),
+      observability(traces: "http://localhost:4318/v1/traces", metrics: "", logs: ""),
+      favorite(provider: "codex", model: "gpt-5", true), hidden(provider: "codex", model: "gpt-4", true),
+      customModels(instance: ["driver": "codex", "config": ["customModels": ["old", ["slug": "named", "name": "Named"]]]],
+        instanceId: "codex", add: "my-model", remove: "old"),
+      customModels(instance: ["driver": "claudeAgent"], instanceId: "claudeAgent", add: "claude-x"),
+    ]
+  }
+}
