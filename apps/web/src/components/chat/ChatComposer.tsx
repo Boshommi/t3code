@@ -172,6 +172,7 @@ import { ComposerStashBadge } from "./ComposerStashBadge";
 import { ComposerStashMenu } from "./ComposerStashMenu";
 import { useComposerTriggerState } from "./useComposerTriggerState";
 import { useComposerMenuItems } from "./useComposerMenuItems";
+import { useComposerPromptSuggestions } from "./useComposerPromptSuggestions";
 import { useComposerMultilinePrompt } from "./useComposerMultilinePrompt";
 import {
   type QueuedAttachmentContextBinding,
@@ -480,6 +481,7 @@ export interface ChatComposerHandle {
   /** Stops the running turn through the visible Stop button; false when none is mounted. */
   requestStop: () => boolean;
   isCaretAtStart: () => boolean;
+  togglePromptSearch: () => void;
   compactContext: () => void;
   readSnapshot: () => {
     value: string;
@@ -1583,10 +1585,10 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     composerReviewComments.length === 0;
   const linkedEnvironments = useLinkedEnvironments(environmentId);
   const {
-    items: composerMenuItems,
+    items: composerTriggerMenuItems,
     settledTrigger: settledComposerTrigger,
-    isLoading: isComposerMenuLoading,
-    emptyState: composerMenuEmptyState,
+    isLoading: isComposerTriggerMenuLoading,
+    emptyState: composerTriggerMenuEmptyState,
   } = useComposerMenuItems({
     composerTrigger,
     environmentId,
@@ -1622,10 +1624,31 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       settleComposerTrigger(composerTrigger, settledComposerTrigger);
     }
   });
-  const composerMenuOpen = isComposerMenuShown(composerTrigger, composerMenuItems.length);
-  const composerMenuSearchKey = composerTrigger
-    ? `${composerSuggestionListId}:${composerTrigger.kind}:${composerTrigger.query.trim().toLowerCase()}`
-    : null;
+  const composerTriggerMenuShown = isComposerMenuShown(
+    composerTrigger,
+    composerTriggerMenuItems.length,
+  );
+  const { inlineCompletion: promptCompletion, search: promptSearch } = useComposerPromptSuggestions(
+    {
+      environmentId,
+      projectId: activeProjectId,
+      available:
+        activePendingApproval === null && pendingUserInputs.length === 0 && !isLiteralPendingAnswer,
+      focused: isComposerFocused,
+      prompt,
+      triggerActive: composerTriggerMenuShown,
+      draftTargetKey: composerDraftTargetKey,
+      readPromptHistory,
+    },
+  );
+  // The prompt search replaces the whole draft, so it takes the menu over from any trigger.
+  const composerMenuItems = promptSearch.open ? promptSearch.items : composerTriggerMenuItems;
+  const composerMenuOpen = composerTriggerMenuShown || promptSearch.open;
+  const composerMenuSearchKey = promptSearch.open
+    ? `${composerSuggestionListId}:prompt:${prompt.trim().toLowerCase()}`
+    : composerTrigger
+      ? `${composerSuggestionListId}:${composerTrigger.kind}:${composerTrigger.query.trim().toLowerCase()}`
+      : null;
   const activeComposerMenuItemId = resolveComposerMenuActiveItemId({
     items: composerMenuItems,
     highlightedItemId: composerHighlightedItemId,
@@ -2637,6 +2660,11 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     };
   };
 
+  const togglePromptSearchStable = useStableCallback(() => {
+    promptSearch.toggle();
+    setComposerHighlightedItemId(null);
+  });
+
   const { onUsageLimitsCommand } = props;
   const insertSkillText = useStableCallback(
     (input: {
@@ -2692,6 +2720,16 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     window.requestAnimationFrame(() => {
       composerSelectLockRef.current = false;
     });
+    if (item.type === "prompt") {
+      promptSearch.close();
+      promptHistoryPositionRef.current = null;
+      promptRef.current = item.prompt;
+      setComposerDraftPrompt(composerDraftTarget, item.prompt);
+      setComposerCursor(collapseExpandedComposerCursor(item.prompt, item.prompt.length));
+      setComposerTrigger(null);
+      setComposerHighlightedItemId(null);
+      return;
+    }
     const { snapshot, trigger } = resolveActiveComposerTrigger();
     if (!trigger) return;
     if (item.type === "path") {
@@ -3029,6 +3067,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       readonly staysInThread?: boolean;
     },
   ) => {
+    promptSearch.close();
     const sendIntent = options?.staysInThread ? "foreground" : submissionIntent;
     if (voiceInputActive && !options?.afterDictation) {
       event?.preventDefault();
@@ -3408,6 +3447,9 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
         }),
       promptSuggestion: offeredPromptSuggestion,
       dismissPromptSuggestion,
+      promptCompletion,
+      promptSearchOpen: promptSearch.open,
+      closePromptSearch: promptSearch.close,
     })(key, event, isTaskItem);
   };
 
@@ -4808,6 +4850,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
         const range = composerEditorRef.current?.readSelectionRange();
         return range !== undefined && range.start === 0 && range.end === 0;
       },
+      togglePromptSearch: togglePromptSearchStable,
       readSnapshot: () => {
         return readComposerSnapshotStable();
       },
@@ -4995,6 +5038,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       compactThreadContextStable,
       isComposerCollapsedMobile,
       routeComposerPasteStable,
+      togglePromptSearchStable,
     ],
   );
 
@@ -5328,13 +5372,15 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
 
               <div role="status" aria-atomic="true" className="sr-only">
                 {composerSuggestionsVisible && composerMenuItems.length === 0
-                  ? isComposerMenuLoading
-                    ? composerTriggerKind === "pull-request"
-                      ? gt`Finding pull request...`
-                      : composerTriggerKind === "skill" || composerTriggerKind === "slash-command"
-                        ? gt`Searching workspace skills...`
-                        : gt`Searching workspace files...`
-                    : composerMenuEmptyState
+                  ? promptSearch.open
+                    ? promptSearch.emptyState
+                    : isComposerTriggerMenuLoading
+                      ? composerTriggerKind === "pull-request"
+                        ? gt`Finding pull request...`
+                        : composerTriggerKind === "skill" || composerTriggerKind === "slash-command"
+                          ? gt`Searching workspace skills...`
+                          : gt`Searching workspace files...`
+                      : composerTriggerMenuEmptyState
                   : ""}
               </div>
               <DeferredComposerCommandMenuLayer
@@ -5347,9 +5393,12 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                   composerFormRef={composerFormRef}
                   items={composerMenuItems}
                   resolvedTheme={resolvedTheme}
-                  isLoading={isComposerMenuLoading}
-                  triggerKind={composerTriggerKind}
-                  emptyStateText={composerMenuEmptyState}
+                  isLoading={!promptSearch.open && isComposerTriggerMenuLoading}
+                  triggerKind={promptSearch.open ? null : composerTriggerKind}
+                  listLabel={promptSearch.listLabel}
+                  emptyStateText={
+                    promptSearch.open ? promptSearch.emptyState : composerTriggerMenuEmptyState
+                  }
                   activeItemId={activeComposerMenuItem?.id ?? null}
                   onHighlightedItemChange={onComposerMenuItemHighlightedStable}
                   onSelect={onSelectComposerItemStable}
@@ -5415,6 +5464,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                     className={cn(showMobilePendingAnswerActions && "max-sm:pb-12")}
                     onChange={onPromptChangeStable}
                     onCommandKeyDown={onComposerCommandKeyStable}
+                    inlineCompletion={promptCompletion}
                     onPageScrollKeyDown={onPageScrollKeyDown}
                     onPageScrollKeyUp={onPageScrollKeyUp}
                     onPageScrollRelease={onPageScrollRelease}

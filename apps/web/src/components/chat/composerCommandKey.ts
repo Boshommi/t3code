@@ -37,7 +37,8 @@ const continueListForEnter = (value: string, start: number, end: number) =>
 
 /**
  * The composer's key handling inside the editor: send shortcuts, the slash/mention menu,
- * prompt history on ArrowUp/ArrowDown, plan-mode toggle, accepting prompt suggestions, and list continuation.
+ * prompt history on ArrowUp/ArrowDown, plan-mode toggle, prompt suggestions and past-prompt
+ * completions on Tab, the past-prompt search, and list continuation.
  * Returns the editor's key handler; it reads the inputs captured by the render that built it.
  */
 export function composerCommandKeyHandler(input: {
@@ -98,6 +99,14 @@ export function composerCommandKeyHandler(input: {
   /** Predicted next prompt that Tab or ArrowRight fills into an empty composer; Escape dismisses it. */
   readonly promptSuggestion: string | null;
   readonly dismissPromptSuggestion: () => void;
+  /**
+   * The rest of a past prompt the draft starts, which Tab appends. It needs typed text and the
+   * predicted next prompt needs an empty draft, so Tab never has to choose between them.
+   */
+  readonly promptCompletion: string | null;
+  /** The past-prompt search drives the composer menu while open. */
+  readonly promptSearchOpen: boolean;
+  readonly closePromptSearch: () => void;
 }) {
   const {
     keybindings,
@@ -135,6 +144,9 @@ export function composerCommandKeyHandler(input: {
     submitComposer,
     promptSuggestion,
     dismissPromptSuggestion,
+    promptCompletion,
+    promptSearchOpen,
+    closePromptSearch,
   } = input;
 
   // The composer persists across threads. A recall from thread A must not
@@ -270,7 +282,9 @@ export function composerCommandKeyHandler(input: {
         key === "ArrowRight")
         ? resolveActiveComposerTrigger().trigger
         : null;
-    const menuIsActive = isComposerMenuShown(trigger, composerMenuItemsRef.current.length);
+    const menuIsActive =
+      !isLiteralPendingAnswer &&
+      (promptSearchOpen || isComposerMenuShown(trigger, composerMenuItemsRef.current.length));
     if (key === "Escape") {
       if (event.isComposing || event.keyCode === 229) return false;
       if (!menuIsActive && promptSuggestion !== null && promptRef.current.length === 0) {
@@ -278,6 +292,10 @@ export function composerCommandKeyHandler(input: {
         return true;
       }
       if (!menuIsActive) return false;
+      if (promptSearchOpen) {
+        closePromptSearch();
+        return true;
+      }
       dismissComposerTrigger(trigger);
       return true;
     }
@@ -301,6 +319,27 @@ export function composerCommandKeyHandler(input: {
       }
       if ((key === "Enter" || key === "Tab") && selectedItem) {
         onSelectComposerItem(selectedItem);
+        return true;
+      }
+    }
+    if (
+      key === "Tab" &&
+      promptCompletion !== null &&
+      !menuIsActive &&
+      !event.shiftKey &&
+      !event.altKey &&
+      !event.metaKey &&
+      !event.ctrlKey &&
+      !event.isComposing &&
+      event.keyCode !== 229
+    ) {
+      const selection = composerEditorRef.current?.readSelectionRange();
+      const end = promptRef.current.length;
+      if (
+        selection?.start === end &&
+        selection.end === end &&
+        applyPromptReplacement(end, end, promptCompletion)
+      ) {
         return true;
       }
     }

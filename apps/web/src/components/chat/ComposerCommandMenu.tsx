@@ -110,6 +110,13 @@ export type ComposerCommandItem =
       label: string;
       description: string;
       modelSearchText: string;
+    }
+  | {
+      id: string;
+      type: "prompt";
+      prompt: string;
+      label: string;
+      description: string;
     };
 
 // Mounting every row only gets slow well past this; below it, plain rows cost less than a list.
@@ -131,6 +138,8 @@ export const ComposerCommandMenu = memo(function ComposerCommandMenu(props: {
   resolvedTheme: "light" | "dark";
   isLoading: boolean;
   triggerKind: ComposerTriggerKind | null;
+  /** Names the list when no trigger does. */
+  listLabel?: string;
   emptyStateText?: string;
   activeItemId: string | null;
   onHighlightedItemChange: (itemId: string | null) => void;
@@ -281,7 +290,7 @@ export const ComposerCommandMenu = memo(function ComposerCommandMenu(props: {
           <CommandList
             id={props.listId}
             aria-label={
-              props.triggerKind ? m(LISTBOX_LABEL_BY_TRIGGER[props.triggerKind]) : undefined
+              props.triggerKind ? m(LISTBOX_LABEL_BY_TRIGGER[props.triggerKind]) : props.listLabel
             }
             className="min-h-0 scroll-pb-6"
             scrollAreaClassName="max-h-72"
@@ -442,41 +451,45 @@ const ComposerCommandMenuItem = memo(function ComposerCommandMenuItem(props: {
           className={cn("size-4 shrink-0", pullRequestPresentation.toneClassName)}
         />
       ) : null}
-      <span className="flex min-w-0 flex-1 items-center gap-2">
-        <span className="min-w-0 max-w-[45%] shrink-0 truncate font-sans text-xs font-medium">
-          {isSlashSkill ? (
-            <>
-              <span className="text-secondary-label">/skill:</span>
-              {formatProviderSkillDisplayName(isSlashSkill)}
-            </>
-          ) : (
-            props.item.label
-          )}
+      {props.item.type === "prompt" ? (
+        <span className="min-w-0 flex-1 truncate font-sans text-xs">{props.item.label}</span>
+      ) : (
+        <span className="flex min-w-0 flex-1 items-center gap-2">
+          <span className="min-w-0 max-w-[45%] shrink-0 truncate font-sans text-xs font-medium">
+            {isSlashSkill ? (
+              <>
+                <span className="text-secondary-label">/skill:</span>
+                {formatProviderSkillDisplayName(isSlashSkill)}
+              </>
+            ) : (
+              props.item.label
+            )}
+          </span>
+          <Tooltip open={descriptionTruncated && !props.descriptionDismissed}>
+            <TooltipTrigger
+              tabIndex={-1}
+              render={
+                <span
+                  ref={descriptionRef}
+                  dir={props.item.type === "path" ? "ltr" : "auto"}
+                  className="min-w-0 flex-1 truncate text-left text-secondary-label text-xs"
+                />
+              }
+            >
+              {props.item.description}
+            </TooltipTrigger>
+            <TooltipPopup dir={props.item.type === "path" ? "ltr" : undefined}>
+              {props.item.description}
+            </TooltipPopup>
+          </Tooltip>
+          {skillSourceKind ? (
+            <SkillSourceBadge
+              kind={skillSourceKind}
+              showSkillSuffix={props.triggerKind === "skill"}
+            />
+          ) : null}
         </span>
-        <Tooltip open={descriptionTruncated && !props.descriptionDismissed}>
-          <TooltipTrigger
-            tabIndex={-1}
-            render={
-              <span
-                ref={descriptionRef}
-                dir={props.item.type === "path" ? "ltr" : "auto"}
-                className="min-w-0 flex-1 truncate text-left text-secondary-label text-xs"
-              />
-            }
-          >
-            {props.item.description}
-          </TooltipTrigger>
-          <TooltipPopup dir={props.item.type === "path" ? "ltr" : undefined}>
-            {props.item.description}
-          </TooltipPopup>
-        </Tooltip>
-        {skillSourceKind ? (
-          <SkillSourceBadge
-            kind={skillSourceKind}
-            showSkillSuffix={props.triggerKind === "skill"}
-          />
-        ) : null}
-      </span>
+      )}
     </CommandItem>
   );
 });
