@@ -93,6 +93,20 @@ devices or to mobile.
 
 On web and desktop, press `ArrowUp` in an empty composer to recall earlier prompts in the thread. Older prompts load as you reach them. Press `ArrowDown` to move forward. Recall restores prompt text along with thread and machine mentions. Editing a recalled prompt turns it into a normal draft.
 
+## Reuse a past prompt
+
+As you type, the composer offers the newest prompt you sent in this project that starts with the
+same text. The rest of it shows in gray after the caret; press `Tab` to accept it, or keep typing
+to ignore it.
+
+Press `Ctrl+R` in the composer to search every prompt you sent in this project. Each word you type
+must appear in a match, in any order, and its letters may be spread out. Pick a prompt with the
+arrow keys and `Enter` or `Tab`, or press `Escape` to close the list. To use another shortcut,
+rebind **Composer: Search Prompt History** in **Settings → Keybindings**.
+
+Only prompts you typed are offered, not messages from scheduled tasks or agents. Both show on web
+and desktop.
+
 ## Suggested next prompt
 
 After a turn completes, the empty composer shows a predicted next message (tab complete) for providers that support it. It is on by default. Turn it off in **Settings → Threads → Suggest next prompt** (web and desktop). Each environment keeps its own setting.

@@ -238,6 +238,14 @@ export function createOrchestrationEnvironmentAtoms<R, E>(
       staleTimeMs: 0,
       idleTtlMs: 0,
     }),
+    // One fetch serves every keystroke of composer suggestions; prompts sent
+    // since then come from the open thread's own messages.
+    recentPrompts: createEnvironmentRpcQueryAtomFamily(runtime, {
+      label: "environment-data:orchestration:recent-prompts",
+      tag: ORCHESTRATION_V2_WS_METHODS.listRecentPrompts,
+      staleTimeMs: 60_000,
+      idleTtlMs: 600_000,
+    }),
     archivedShellSnapshot: createEnvironmentRpcQueryAtomFamily(runtime, {
       label: "environment-data:orchestration:archived-shell-snapshot",
       tag: ORCHESTRATION_V2_WS_METHODS.getArchivedShellSnapshot,

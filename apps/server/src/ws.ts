@@ -3709,6 +3709,16 @@ const layerWsRpc = (
                   }),
               ),
             ),
+          [ORCHESTRATION_V2_WS_METHODS.listRecentPrompts]: (input) =>
+            threadSearch.listRecentPrompts(input).pipe(
+              Effect.mapError(
+                (cause) =>
+                  new OrchestrationSearchThreadsError({
+                    message: "Failed to list recent prompts",
+                    cause,
+                  }),
+              ),
+            ),
           [ORCHESTRATION_V2_WS_METHODS.getArchivedShellSnapshot]: (input) =>
             getOrchestrationV2ArchivedShellSnapshot(input),
           [ORCHESTRATION_V2_WS_METHODS.getThreadLinkMetadata]: (input) =>

@@ -23992,5 +23992,9 @@
   "71bda11013ced5ac": "usage quota rate limit reset credit ticket banked redeem",
   "fe7abe8d28115812": "Spread delegated tasks across accounts",
   "583ff1399e2168d8": "Start each delegated task on the account with the most quota left among the accounts that share the thread's provider, instead of always the thread's own account.",
-  "afa11a6ca8b1d715": "usage quota subagent delegate balance load multiple accounts"
+  "afa11a6ca8b1d715": "usage quota subagent delegate balance load multiple accounts",
+  "88363c6bff1d6e36": "Loading past prompts...",
+  "52ade09835b3e21f": "No matching prompts.",
+  "16d756f7b18482b1": "Past prompts",
+  "a21e1a4cd7d68fa1": "Composer: Search Prompt History"
 }
