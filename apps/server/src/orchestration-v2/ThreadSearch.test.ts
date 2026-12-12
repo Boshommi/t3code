@@ -7,6 +7,7 @@ import {
   ProjectId,
   ProviderInstanceId,
   RunId,
+  ScheduledTaskId,
   ThreadId,
   TurnItemId,
   type OrchestrationV2DomainEvent,
@@ -134,6 +135,7 @@ const message = (
     readonly streaming?: boolean;
     readonly createdBy?: "user" | "agent";
     readonly runId?: RunId;
+    readonly scheduledTaskId?: string;
   } = {},
 ): OrchestrationV2DomainEvent => ({
   id: EventId.make(`message:${id}`),
@@ -144,6 +146,9 @@ const message = (
   payload: {
     createdBy: options.createdBy ?? (role === "user" ? "user" : "agent"),
     creationSource: role === "user" ? "web" : "provider",
+    ...(options.scheduledTaskId === undefined
+      ? {}
+      : { scheduledTaskId: ScheduledTaskId.make(options.scheduledTaskId) }),
     id: MessageId.make(id),
     threadId,
     runId: options.runId ?? null,
@@ -579,6 +584,58 @@ it.layer(layerTest)("ThreadSearch", (it) => {
       `;
       assert.strictEqual((yield* changes) - before, 1);
       assert.deepEqual(yield* indexedThreads, [parent]);
+    }),
+  );
+
+  it.effect("lists distinct typed prompts of one project, most recently used first", () =>
+    Effect.gen(function* () {
+      const projections = yield* ProjectionStore.ProjectionStoreV2;
+      const search = yield* ThreadSearch.ThreadSearch;
+      const project = ProjectId.make("project:prompts");
+      const other = ProjectId.make("project:prompts-other");
+      yield* createProject(project);
+      yield* createProject(other);
+      const first = ThreadId.make("thread:prompts-first");
+      const second = ThreadId.make("thread:prompts-second");
+      const archived = ThreadId.make("thread:prompts-archived");
+      const deleted = ThreadId.make("thread:prompts-deleted");
+      const subagent = ThreadId.make("thread:prompts-subagent");
+      const elsewhere = ThreadId.make("thread:prompts-elsewhere");
+      yield* Effect.forEach(
+        [
+          thread(first, project),
+          message(first, "p-review-old", "user", "review the PR", { minute: 1 }),
+          message(first, "p-fix", "user", "fix the tests", { minute: 2 }),
+          message(first, "p-answer", "assistant", "done", { minute: 3 }),
+          thread(second, project),
+          message(second, "p-review-new", "user", "review the PR", { minute: 4 }),
+          message(second, "p-agent", "user", "delegated work", { minute: 5, createdBy: "agent" }),
+          message(second, "p-task", "user", "nightly run", {
+            minute: 6,
+            scheduledTaskId: "task-1",
+          }),
+          message(second, "scheduled-task-message:task-1:1:scheduled", "user", "legacy run", {
+            minute: 6,
+          }),
+          message(second, "p-attachments", "user", ATTACHMENT_ONLY_BOOTSTRAP_PROMPT, {
+            minute: 6,
+          }),
+          message(second, "p-typing", "user", "still typing", { minute: 7, streaming: true }),
+          thread(archived, project, { archivedAt: at(1) }),
+          message(archived, "p-archived", "user", "archived prompt", { minute: 3 }),
+          thread(deleted, project, { deletedAt: at(1) }),
+          message(deleted, "p-deleted", "user", "deleted prompt", { minute: 8 }),
+          thread(subagent, project, { subagentOf: first }),
+          message(subagent, "p-subagent", "user", "subagent brief", { minute: 8 }),
+          thread(elsewhere, other),
+          message(elsewhere, "p-elsewhere", "user", "other project", { minute: 9 }),
+        ],
+        projections.apply,
+        { discard: true },
+      );
+
+      const result = yield* search.listRecentPrompts({ projectId: project });
+      assert.deepEqual(result.prompts, ["review the PR", "archived prompt", "fix the tests"]);
     }),
   );
 });

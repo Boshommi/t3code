@@ -2579,6 +2579,14 @@ code {
   display: none;
 }
 
+/* A past prompt's rest, offered after the caret; Tab accepts it. */
+.composer-inline-completion {
+  color: var(--muted-foreground);
+  opacity: 0.6;
+  user-select: none;
+  pointer-events: none;
+}
+
 /* Selected chips (node selection from arrowing into or clicking a chip). */
 .composer-tiptap .ProseMirror-selectednode {
   outline: 2px solid var(--ring);

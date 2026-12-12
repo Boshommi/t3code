@@ -34,5 +34,9 @@ export function composerShortcutCommands(
     "composer.previousWorktree": ({ event }) => {
       if (!event.repeat) branchToolbarRef.current?.usePreviousWorktree();
     },
+    // Claimed even when the search cannot open: Ctrl+R would otherwise reload the app.
+    "composer.searchPromptHistory": ({ event }) => {
+      if (!event.repeat) composerRef.current?.togglePromptSearch();
+    },
   } satisfies ChatShortcutCommands;
 }

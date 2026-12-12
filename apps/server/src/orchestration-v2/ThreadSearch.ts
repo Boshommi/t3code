@@ -4,6 +4,8 @@ import {
   OrchestrationThreadSearchSource,
   OrchestrationV2AppThreadJson,
   OrchestrationV2ThreadOpens,
+  type OrchestrationListRecentPromptsInput,
+  type OrchestrationListRecentPromptsResult,
   ThreadLinkedPullRequest,
   ThreadPullRequestLink,
   type OrchestrationSearchThreadsInput,
@@ -99,6 +101,11 @@ const ThreadOpensRow = Schema.Struct({
 const decodeThreadOpens = Schema.decodeUnknownOption(
   Schema.fromJsonString(OrchestrationV2ThreadOpens),
 );
+
+// Composer suggestions download this list once per project, so keep it small
+// enough to ship over a relay without a noticeable stall.
+const RECENT_PROMPT_LIMIT = 200;
+const RECENT_PROMPT_MAX_LENGTH = 2_000;
 
 const SNIPPET_LENGTH = 240;
 // The newest hits read per query. A common word stops here instead of reading
@@ -372,6 +379,10 @@ export class ThreadSearch extends Context.Service<
       readonly environmentLabel?: string | undefined;
       readonly messageThreadIds: ReadonlyArray<ThreadId>;
     }) => Effect.Effect<ReadonlyArray<ThreadId>, ThreadSearchError>;
+    /** Distinct prompts the user typed in the project, for composer suggestions. */
+    readonly listRecentPrompts: (
+      input: OrchestrationListRecentPromptsInput,
+    ) => Effect.Effect<OrchestrationListRecentPromptsResult, ThreadSearchError>;
   }
 >()("t3/orchestration-v2/ThreadSearch") {}
 
@@ -491,6 +502,43 @@ export const make = Effect.gen(function* () {
         AND json_extract(threads.payload_json, '$.settledAt') < ${before}
         AND (${projectIds} IS NULL
           OR threads.project_id IN (SELECT value FROM json_each(${projectIds})))
+    `,
+  });
+
+  // Scheduled tasks, agents and T3 Code's own notices also send user-role
+  // messages; only prompts the user typed are worth suggesting back. Scheduled
+  // runs from before `scheduledTaskId` existed are known only by their id.
+  const recentPromptRows = SqlSchema.findAll({
+    Request: Schema.Struct({ projectId: ProjectId }),
+    Result: Schema.Struct({ text: Schema.String }),
+    execute: ({ projectId }) => sql`
+      SELECT text
+      FROM (
+        SELECT
+          json_extract(messages.payload_json, '$.text') AS text,
+          MAX(messages.created_at) AS last_used_at
+        FROM orchestration_v2_projection_threads AS threads
+        INNER JOIN orchestration_v2_projection_messages AS messages
+          ON messages.thread_id = threads.thread_id
+        WHERE threads.project_id = ${projectId}
+          AND threads.deleted_at IS NULL
+          AND json_extract(threads.payload_json, '$.lineage.relationshipToParent')
+            IS NOT 'subagent'
+          AND messages.role = 'user'
+          AND messages.streaming = 0
+          AND COALESCE(json_extract(messages.payload_json, '$.createdBy'), 'user') = 'user'
+          AND json_extract(messages.payload_json, '$.scheduledTaskId') IS NULL
+          AND json_extract(messages.payload_json, '$.notification') IS NULL
+          AND json_extract(messages.payload_json, '$.idleCompaction') IS NULL
+          AND json_extract(messages.payload_json, '$.workflowScript') IS NOT 1
+          AND messages.message_id NOT LIKE 'scheduled-task-message:%'
+          AND length(json_extract(messages.payload_json, '$.text'))
+            BETWEEN 1 AND ${RECENT_PROMPT_MAX_LENGTH}
+          AND ${nonPlaceholderMessageCondition(sql)}
+        GROUP BY text
+      )
+      ORDER BY last_used_at DESC
+      LIMIT ${RECENT_PROMPT_LIMIT}
     `,
   });
 
@@ -724,7 +772,14 @@ export const make = Effect.gen(function* () {
     ];
   });
 
-  return ThreadSearch.of({ search, searchThreads, searchOlderSettled });
+  const listRecentPrompts: ThreadSearch["Service"]["listRecentPrompts"] = Effect.fn(
+    "ThreadSearch.listRecentPrompts",
+  )(function* (input) {
+    const rows = yield* read(recentPromptRows(input));
+    return { prompts: rows.map((row) => row.text) };
+  });
+
+  return ThreadSearch.of({ search, searchThreads, searchOlderSettled, listRecentPrompts });
 });
 
 export const layer = Layer.effect(ThreadSearch, make);

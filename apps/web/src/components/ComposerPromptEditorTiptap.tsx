@@ -209,6 +209,8 @@ export interface ComposerPromptEditorProps {
   ) => void;
   onVisibleSelectionChange?: () => void;
   onCommandKeyDown?: (key: string, event: KeyboardEvent, isTaskItem?: boolean) => boolean;
+  /** Gray text shown after the caret while it sits at the end of the prompt. */
+  inlineCompletion?: string | null;
   onPageScrollKeyDown?: (key: "PageUp" | "PageDown") => void;
   onPageScrollKeyUp?: (key: string) => void;
   onPageScrollRelease?: () => void;
@@ -796,6 +798,44 @@ function chipSelectionDecorations({ doc, selection }: EditorState): DecorationSe
   return DecorationSet.create(doc, decorations);
 }
 
+const InlineCompletionPluginKey = new PluginKey<string | null>("composer-inline-completion");
+
+const ComposerInlineCompletionExtension = Extension.create({
+  name: "composer-inline-completion",
+  addProseMirrorPlugins() {
+    return [
+      new Plugin<string | null>({
+        key: InlineCompletionPluginKey,
+        state: {
+          init: () => null,
+          // Cleared on edits so a completion never trails text it no longer continues; the
+          // owner sends the next one in the same commit.
+          apply: (tr, value) => {
+            const next = tr.getMeta(InlineCompletionPluginKey) as string | null | undefined;
+            if (next !== undefined) return next;
+            return tr.docChanged ? null : value;
+          },
+        },
+        props: {
+          decorations(state) {
+            const completion = InlineCompletionPluginKey.getState(state);
+            const { selection, doc } = state;
+            const end = TextSelection.atEnd(doc).from;
+            if (!completion || !selection.empty || selection.from !== end) return null;
+            const ghost = document.createElement("span");
+            ghost.className = "composer-inline-completion";
+            ghost.textContent = completion;
+            ghost.setAttribute("aria-hidden", "true");
+            return DecorationSet.create(doc, [
+              Decoration.widget(end, ghost, { side: 1, key: `completion:${completion}` }),
+            ]);
+          },
+        },
+      }),
+    ];
+  },
+});
+
 type TiptapEditor = NonNullable<ReturnType<typeof useEditor>>;
 
 const SILENT_SELECTION_META = "composerSilentSelection";
@@ -892,6 +932,7 @@ function createComposerExtensions(richText: boolean) {
     ComposerCitationExtension,
     ComposerContextReferenceExtension,
     ComposerChipSelectionExtension,
+    ComposerInlineCompletionExtension,
     ...(richText
       ? [
           ComposerMarkdownSourceExtension,
@@ -999,6 +1040,7 @@ function ComposerPromptEditorTiptapInner(
     onChange,
     onVisibleSelectionChange,
     onCommandKeyDown,
+    inlineCompletion = null,
     onPageScrollKeyDown,
     onPageScrollKeyUp,
     onPageScrollRelease,
@@ -1650,6 +1692,19 @@ function ComposerPromptEditorTiptapInner(
       editor.view.focus();
     }
   }, [disabled, editor]);
+
+  // Layout effect: the edit that cleared the old completion and the new one land in the same
+  // frame, so the gray text does not flicker while typing.
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- pushes the inline completion prop into ProseMirror plugin state, which only a transaction can set
+  useLayoutEffect(() => {
+    if (!editor?.isInitialized) return;
+    if (InlineCompletionPluginKey.getState(editor.state) === inlineCompletion) return;
+    editor.view.dispatch(
+      editor.state.tr
+        .setMeta(InlineCompletionPluginKey, inlineCompletion)
+        .setMeta("addToHistory", false),
+    );
+  });
 
   // Push attributes before layout measurements; Tiptap updates them later in a passive effect.
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- pushes DOM attributes into the ProseMirror view before layout measurements read them
