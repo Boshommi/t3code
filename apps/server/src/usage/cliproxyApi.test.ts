@@ -565,7 +565,7 @@ describe("CLIProxyAPI built-in management API", () => {
           Authorization: "Bearer $TOKEN$",
           "Content-Type": "application/json",
           "User-Agent":
-            "antigravity/hub/2.24.0 (aidev_client; os_type=linux; arch=x64; cl=963137146)",
+            "antigravity/cli/1.5.30 (aidev_client; os_type=linux; arch=x64; cl=1042669935)",
         },
       });
       const identityCalls = test.requests.filter((request) =>
