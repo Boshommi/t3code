@@ -17,8 +17,14 @@ import {
   makeUsageLimits,
 } from "@t3tools/provider-core/server/usageLimits";
 
+// Quota summary endpoints gate the Gemini Models group behind a recent client
+// changelist; older values (such as cl=963137146) only return the shared 3p
+// Claude & GPT buckets.
+const CLIENT_USER_AGENT_PREFIX = "antigravity/cli/1.5.30";
+const CLIENT_CHANGELIST = 1042669935;
+
 export function antigravityUserAgent(platform: NodeJS.Platform, architecture: NodeJS.Architecture) {
-  return `antigravity/hub/2.24.0 (aidev_client; os_type=${platform}; arch=${architecture}; cl=963137146)`;
+  return `${CLIENT_USER_AGENT_PREFIX} (aidev_client; os_type=${platform}; arch=${architecture}; cl=${CLIENT_CHANGELIST})`;
 }
 
 const DAILY_ENDPOINT = "https://daily-cloudcode-pa.googleapis.com";
