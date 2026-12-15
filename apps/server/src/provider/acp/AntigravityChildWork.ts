@@ -162,6 +162,13 @@ const decodeInvokeRecord = safely((payload): InvokeRecord | undefined => {
   };
 });
 
+/** Whether a protobuf `PLANNER_RESPONSE` step payload contains tool calls; `undefined` if unreadable. */
+export const antigravityPlannerStepHasToolCalls = safely((payload): boolean | undefined => {
+  const planner = message(payload, STEP_PLANNER_RESPONSE);
+  if (planner === undefined) return undefined;
+  return messages(planner, PLANNER_TOOL_CALLS).length > 0;
+});
+
 const plannerInvokeCallIds = safely((payload): ReadonlyArray<string> => {
   const planner = message(payload, STEP_PLANNER_RESPONSE);
   if (planner === undefined) return [];
@@ -820,3 +827,42 @@ export const readAntigravityChildrenAtWork = Effect.fn("readAntigravityChildrenA
     }).pipe(Effect.orElseSucceed((): ReadonlyArray<string> => []));
   },
 );
+
+/**
+ * Detached `invoke_subagent` children of `rootSessionId` that are still at work on disk
+ * (neither killed nor reported to the parent's inbox).
+ */
+export const readAntigravityDetachedChildrenAtWork = Effect.fn(
+  "readAntigravityDetachedChildrenAtWork",
+)(function* (input: { readonly profileDirectory: string; readonly rootSessionId: string }) {
+  if (!NATIVE_ID.test(input.rootSessionId)) return [];
+  const read = async (): Promise<ReadonlyArray<string>> => {
+    const profileRoot = await antigravityProfileRoot(input.profileDirectory);
+    const childIds =
+      profileRoot === undefined
+        ? undefined
+        : await listDetachedChildIds(profileRoot, input.rootSessionId);
+    if (profileRoot === undefined || childIds === undefined) return [];
+    const reported = new Set(
+      (await readInbox(profileRoot, input.rootSessionId)).map((message) => message.sender),
+    );
+    const atWork: Array<string> = [];
+    for (const childId of childIds) {
+      if (reported.has(childId)) continue;
+      const subagent = await readDetachedSubagent(profileRoot, input.rootSessionId, childId);
+      if (subagent?.state === "SUBAGENT_STATE_KILLED") continue;
+      for (const message of await readInbox(profileRoot, childId)) {
+        const launch = detachedLaunchCall(message, input.rootSessionId);
+        if (launch !== undefined) {
+          atWork.push(launch.id);
+          break;
+        }
+      }
+    }
+    return atWork;
+  };
+  return yield* Effect.tryPromise({
+    try: read,
+    catch: (cause) => new AntigravityChildWorkReadError({ cause }),
+  }).pipe(Effect.orElseSucceed((): ReadonlyArray<string> => []));
+});
