@@ -6615,6 +6615,12 @@
       }
     ]
   ],
+  "0fd35563b422c75d": "Failed to create a new worktree.",
+  "39c5ebe30967e6f4": [
+    ["_gt_1"],
+    " Turn off \"Start from origin\" to use your local branch instead."
+  ],
+  "9d59aa4eedcd3496": "Could not create worktree",
   "145baffff9aafcf6": "Inicia un chat nuevo para cambiar de proveedor",
   "7b703205a4518826": "Este hilo no permite cambiar de proveedor una vez iniciado.",
   "7b4c5b2f6a7cacd3": "El hilo ha cambiado. Selecciona un mensaje para volver atrás de nuevo.",
@@ -6927,7 +6933,7 @@
   "dd2bf8db8f44ab76": "Sin commit",
   "bdad1a43dd00bd8f": "Cambios",
   "47e42af053fd291e": ["Turno ", ["count"]],
-  "08ee131f304c3cfa": "Commit",
+  "08ee131f304c3cfa": "Hacer commit",
   "7a5d1c9379d91c1d": "Último turno",
   "44ef16f15cee8fc2": "Carpeta del proyecto",
   "e1672565cc9545a3": "Cargando el diff de la llamada a herramienta...",
@@ -8614,7 +8620,7 @@
   "ac6056a72d92d747": "El comando es obligatorio.",
   "5a1e279044183e5f": "No se pudo guardar la acción.",
   "62f028f671eb6131": "Elegir icono",
-  "beb87ea1e0d728a0": "Test",
+  "beb87ea1e0d728a0": "Probar",
   "c1ba0779be6482c2": "Pulsa el atajo",
   "c0018424e1f46ddb": [
     "¿Eliminar la acción \"",
@@ -8681,6 +8687,7 @@
   "37217296b2d03faf": "Mover a un proyecto…",
   "73b1134b02efda15": "Continuar en otra máquina…",
   "be9c6f9e4e9bd781": "Convertir en proyecto",
+  "d7daf71d8d472b7a": "Fork to",
   "662e3aee2fab6995": "Resolución automática",
   "b342eb56e62beedd": "Según los ajustes",
   "8f769eaef1b7d7e8": "Nunca",
@@ -9781,16 +9788,6 @@
   "0a4cf0287cf73528": "Cerrar stash",
   "3c51ba8c9b444cd9": "Prompts en el stash",
   "8fcbb4ede44956b3": ["Restaurar el prompt del stash: ", ["snippet"]],
-  "8f629b89edf71eeb": [
-    [
-      "count",
-      "plural",
-      {
-        "one": ["guardando ", ["count"], " imagen…"],
-        "other": ["guardando ", ["count"], " imágenes…"]
-      }
-    ]
-  ],
   "22af3201c266f61c": [
     [
       "count",
@@ -9802,6 +9799,11 @@
     ]
   ],
   "2835d616ab00b6b4": "Eliminar el prompt del stash",
+  "ba51fc72b9110bac": "Copiar todo a",
+  "5ec7b76d391da5db": "El servidor necesita una actualización",
+  "fca0272e591988fa": "Sin permiso",
+  "6630212ddd49709b": ["Copy all stashed prompts to ", ["environment"]],
+  "c8e21366d4707da4": [["environment"], " (", ["reason"], ")"],
   "ce0cbeabf2f6e711": "Aún no hay nada en el stash.",
   "5a5592b3c14b2ce4": [
     "Pulsa ",
@@ -10042,6 +10044,10 @@
   "1b701d046029f013": "No se puede abrir el archivo en el navegador",
   "e302f2ff8b95e12b": "No se pudo copiar la ruta relativa",
   "62464c2e857ca14f": "No se pudo copiar la ruta completa",
+  "6dfef7f9fe95811b": "Failed to copy file contents",
+  "b0f0eb1ac68d5dc8": "La API del portapapeles no está disponible.",
+  "f75c0d9c5e4eaa60": "Copied part of the file",
+  "10f9b2cc3aa3e8cc": ["Only the beginning of ", ["path"], " fits on the clipboard."],
   "c0da2587fc795ced": "Vista previa del contenido",
   "ca22903258f8a238": "Abrir en el navegador integrado",
   "46377bad527326ed": "Descargar",
@@ -10808,6 +10814,8 @@
   "70821a606b7a7b4f": "Detener todo el flujo de trabajo",
   "14172f88d51d8511": "Falló",
   "2a61b633ec5035a5": "Aún no hay agentes",
+  "94918ed9f75cda9b": "Fijados",
+  "7f7e65647636b6dc": ["Unpin ", ["preview"]],
   "46a1f59b084a6fbe": "Iniciando",
   "9d5919ee08628e3e": "En ejecución",
   "e5a415ec6e6134ad": "En cola",
@@ -10924,6 +10932,8 @@
   "2eb5dc55455e0d27": "(respuesta vacía)",
   "afe99176d9110617": "Bifurcar desde esta respuesta",
   "11fc20f20336b19a": "Responder a esta respuesta",
+  "eff3dfb55288154e": "Unpin response",
+  "bb4f2744825be82c": "Pin response",
   "f6958f38dc87c712": "Bifurcar desde esta respuesta",
   "72f8e14b1246d224": "Responder a esta respuesta",
   "b4d65967585aebbc": ["Ir al mensaje: ", ["text"]],
@@ -11371,6 +11381,7 @@
   "4a5b2fa42b4f00e5": "Rama y pull request",
   "aa3c0b142e86e0b7": "Cambios",
   "89b47ad6c14843e3": "Servidores",
+  "3dc92883038ecd44": "Pinned responses",
   "bc3eb65b3b8e1dd9": "Linaje",
   "ae019410a77801db": "Tareas del agente",
   "8adb8d5bf0dd8021": "Carga del equipo",
@@ -11500,6 +11511,9 @@
   "610ce77f05bd78b8": "No se pudieron leer las pull requests de este proyecto.",
   "a43cf2a1a5360b1d": ["Ninguna pull request coincide con ", ["query"], "."],
   "44de1e00d6788061": "No se encontraron pull requests en este repositorio.",
+  "17a8ea7068322b47": "Loading past prompts...",
+  "ea445b3ad5996631": "No matching prompts.",
+  "b0829338c85f687b": "Past prompts",
   "3dfea5720723bed0": "No se pudo reanudar el hilo.",
   "6d933a30db34b594": "Anotación adjuntada al borrador",
   "e6df81b10404ce9e": "El envío no está disponible ahora mismo. Termina la acción actual y luego envía.",
@@ -11508,6 +11522,13 @@
   "5646c41fc4410bc4": "Sin conexión: mensaje no enviado",
   "9bdfe3b2dfeb36f3": "Reconectando con el entorno. Vuelve a intentarlo cuando esté conectado.",
   "13e193600720c760": "Chat lateral no iniciado",
+  "40d7b620043b2871": "Command too long",
+  "acf3090e204392a3": ["Keep commands under ", ["max"], " characters."],
+  "9405e66c6c44feae": "Send a message first",
+  "58e662251bb2310e": "Commands run in a thread. Start this one, then try again.",
+  "7ba615a9b9db9d00": "Command not run",
+  "5a6b14a0d6414098": "This connection cannot run commands on this environment.",
+  "4a55b185c40adfa7": "Could not run the command",
   "730c223883093527": "El hilo adjunto está en otra máquina",
   "062584d739230c90": [
     "El agente de esta máquina no puede leer \"",
@@ -11553,11 +11574,9 @@
   "5608ecc50b01947d": "Las máquinas del stash no pueden ir en una respuesta",
   "ef4cb923bcc27e45": "Los archivos del stash pertenecen a otro entorno",
   "accf62d0df299c53": "Restaura este prompt en el entorno que recibió sus archivos.",
+  "61c65044ef5c92a9": "No se pudo cargar el prompt del stash",
   "3a642798c6a63f6d": "Las menciones de hilos del stash pertenecen a otro entorno",
   "766a05f89d701f65": "Restaura este prompt en un entorno que pueda leer esos hilos.",
-  "0fd73b26bb7d56d5": "Restaura este prompt cuando se hayan guardado sus imágenes.",
-  "ba7c2c6a906261d5": "Puede que el prompt restaurado vuelva a aparecer en el stash",
-  "8cab6f88570418eb": "El almacenamiento del navegador rechazó la actualización, así que esta entrada podría seguir ahí tras recargar.",
   "441e8d3f2548ab3f": [
     ["names"],
     " superó el límite de tamaño del stash cuando se guardó este prompt."
@@ -11569,7 +11588,37 @@
   ],
   "742ce4cd7cd769fd": "Algunos adjuntos no se restauraron",
   "6ca648b265e746d8": "Puede que la entrada del stash vuelva",
-  "989a6088ad746efc": "El almacenamiento del navegador rechazó la eliminación, así que este prompt podría volver a aparecer tras recargar.",
+  "cd9c131e64cb3194": "No se guardó la eliminación, así que este prompt podría volver a aparecer. Inténtalo de nuevo.",
+  "89b2e0248d1aa9ef": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " prompt with uploaded files stayed here."],
+        "other": [["count"], " prompts with uploaded files stayed here."]
+      }
+    ]
+  ],
+  "51260817f8baa2fe": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " prompt could not be copied."],
+        "other": [["count"], " prompts could not be copied."]
+      }
+    ]
+  ],
+  "d05aa6dbd639d051": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Copied ", ["count"], " stashed prompt to ", ["environment"]],
+        "other": ["Copied ", ["count"], " stashed prompts to ", ["environment"]]
+      }
+    ]
+  ],
   "fca93266dde179b4": "Protege o elimina las claves pendientes antes de guardar el borrador.",
   "b345a9b725d6628f": "Vuelve a guardarlo en el stash cuando se resuelva su chip.",
   "eb62502ae9bd9efb": "Aún se está comprimiendo una imagen pegada.",
@@ -11584,30 +11633,11 @@
     " prompts. Restaura o elimina uno para hacer sitio; el campo de texto se dejó como estaba."
   ],
   "764c7366643304d9": "No se pudo guardar este prompt en el stash",
-  "0b68737a04c562a8": "El almacenamiento del navegador rechazó la escritura, así que el cuadro de mensaje se quedó como estaba. Libera datos del sitio y vuelve a intentarlo.",
+  "95479f460241fdb5": "No se pudo guardar el prompt, así que el compositor se dejó como estaba. Comprueba la conexión o libera datos del sitio e inténtalo de nuevo.",
   "d1138fa17117bacc": "El prompt del stash no sobrevivirá a una recarga",
   "c5e3b93b2b397f27": "El almacenamiento del navegador no está disponible, así que este stash solo se guarda en memoria durante esta sesión.",
-  "d326326309d2067c": "Las imágenes del stash no se guardaron",
-  "1e088960607c3f2d": "El prompt se guardó en el stash, pero el almacenamiento del navegador rechazó sus imágenes. Faltarán si recargas.",
-  "ecf4983633bcc649": "Las imágenes del stash no se adjuntaron",
-  "261365d87de40a75": [
-    [
-      "count",
-      "plural",
-      {
-        "one": [
-          "Ese prompt se restauró o eliminó antes de que terminara de guardarse ",
-          ["count"],
-          " imagen. Vuelve a adjuntarla si aún la necesitas."
-        ],
-        "other": [
-          "Ese prompt se restauró o eliminó antes de que terminaran de guardarse ",
-          ["count"],
-          " imágenes. Vuelve a adjuntarlas si aún las necesitas."
-        ]
-      }
-    ]
-  ],
+  "1586b1f2961d2466": "Prompt guardado en el stash",
+  "a21d680b7ee9d112": "El borrador más reciente se quedó en el compositor.",
   "c9cebcbb002b8170": "Mantener los adjuntos en esta máquina",
   "57c5c4fe882f1167": "Quita los adjuntos antes de elegir el enrutamiento automático y adjúntalos en la máquina seleccionada.",
   "f7f2709e6c390635": "No se pudo cambiar de máquina",
@@ -17308,6 +17338,9 @@
   "6a328224de0502b9": "predeterminada",
   "3a6db4ed8fb7bb53": "Buscar fuentes…",
   "ea08337bcadd35b4": "No se encontraron fuentes.",
+  "30f8e926322fbb41": "T3 Code is running as an installed app.",
+  "4fa2cd4bbf067615": "Open T3 Code in its own window, with unread counts on the app icon.",
+  "fb4427034bbc2144": "Use your browser's install option, or Share, then Add to Home Screen on iPhone and iPad, to open T3 Code in its own window.",
   "552e844450a93349": "No hay datos del perfil del navegador que borrar.",
   "80015361e96c9fa9": "Sistema",
   "a5e20701f9d2dcdd": "Claro",
@@ -17494,6 +17527,7 @@
   "3c179a2c2a4a2564": "Apariencia: alternar",
   "5e3be85aabbe71d4": "Editor de temas: alternar",
   "54875d6deb404711": "Cuadro de mensaje: stash",
+  "f2f03a73bf4e9029": "Composer: Search Prompt History",
   "b0b7de4348cbbed4": "Cuadro de mensaje: host",
   "2b3e2ac45686413a": "Cuadro de mensaje: cambiar de host",
   "bd193e3c7d88a4b3": "Cuadro de mensaje: esfuerzo",
@@ -18322,6 +18356,7 @@
   "082c6baa31baf1c7": "Quitar modelo personalizado",
   "6dd647ab5f06aad0": "Argumentos de inicio",
   "1133859d617c8eea": "Ruta de CLAUDE_CONFIG_DIR",
+  "73bd4689ed33c473": "Account directory",
   "edc61db5a86061b3": "Compactar automáticamente tras",
   "7fd508716da071e1": "Compactar hilos inactivos",
   "5c23fb5b38762b09": "Proyecto de GCP",
@@ -18342,6 +18377,7 @@
   "3942eafaea191250": "Argumentos de CLI adicionales que se pasan a codex app-server al iniciar la sesión.",
   "ceb988ed045d885d": "Ruta al binario de Claude que usa esta instancia.",
   "64c54bc5fecc68d1": "Directorio personalizado de inicio y configuración de Claude. Mantiene .claude.json y .claude separados.",
+  "a0dce04008001274": "Account-specific Claude config directory. Keeps this login separate while sharing conversations and settings from the CLAUDE_CONFIG_DIR path.",
   "a3b693fb7ca3174e": "Argumentos de CLI adicionales que se pasan al iniciar la sesión.",
   "551d98dc74df638a": "Compacta tras 100 000 a 1 000 000 de tokens. Déjalo vacío para usar el valor predeterminado de Claude.",
   "82b13c46005c2eab": "Cuándo compactar un hilo inactivo de más de 200 000 tokens: cuando vuelvas, justo antes de que caduque su caché de prompts, o nunca. Sustituye el valor predeterminado de Proveedores > Avanzado.",
@@ -19180,6 +19216,9 @@
   "b30df6c651944a20": "Resolver automáticamente los hilos fusionados",
   "0b9bf3c26e587da8": "Reanudar tras los límites de uso",
   "f969738f6417c716": "Posponer hasta que se restablezcan los límites",
+  "76b944f44218b390": "Switch accounts at limits",
+  "2bc3de76a7d2f078": "Use Codex resets automatically",
+  "c4259e6fe0db25f7": "Spread delegated tasks across accounts",
   "d5110e041bd41b25": "Opciones de posponer",
   "ce4c1599719b5fd0": "Ajuste de línea",
   "50ae4184e50fc9f0": "Contexto del cuadro de mensaje",
@@ -19310,6 +19349,9 @@
   "487cb8e319034ca3": "Posponer",
   "537b13fd9a0e132a": "Reanuda automáticamente los hilos cuando se restablecen sus límites de uso. Puedes cancelar la reanudación automática en cada hilo.",
   "a2311e0445c5d648": "Pospone los hilos hasta que se restablezcan sus límites de uso. Activa la reanudación automática para que el agente continúe tras el restablecimiento.",
+  "25bb86c84a7a2137": "When an account reaches its usage limit, continue the thread on the account with the most quota left. Only accounts that can resume the thread are used.",
+  "4c4f3a17cb0792bf": "Spend a banked Codex reset credit when a session or weekly limit has 2% or less remaining. Applies to local accounts and connected usage hubs.",
+  "cc7da645298aaac1": "Start each delegated task on the account with the most quota left among the accounts that share the thread's provider, instead of always the thread's own account.",
   "c3f360650bc87130": "Resolver automáticamente",
   "228fbe1ed8abbc08": "Resuelve un hilo cuando se fusiona su pull request. Las pull requests cerradas se siguen resolviendo automáticamente.",
   "044afcb0ca6a65e0": "Restablecer la resolución automática al fusionar al valor predeterminado",
@@ -20232,7 +20274,7 @@
   "4d6851557ad60082": "Cambios sin commit",
   "768b9a26068535b1": "Archivos con seguimiento editados",
   "80efb3b748eec039": [["counts"], " en todas las máquinas"],
-  "a075d846d0c9faef": "Carpeta donde se crean los nuevos worktrees, en cualquier unidad, como D:\\worktrees o ~/worktrees. Los worktrees existentes se quedan donde están. Déjalo vacío para usar la carpeta de inicio de T3.",
+  "d129304fb8a9ddde": "Carpeta donde se crean los nuevos worktrees, en cualquier unidad, como D:\\worktrees o ~/worktrees. Los worktrees existentes se quedan donde están. Déjalo vacío para crearlos dentro de cada proyecto, en .t3/worktrees.",
   "d8db23c37e3b4683": "Restablecer la ubicación de los worktrees al valor predeterminado",
   "06488e13efb35ebc": "Ubicación de los worktrees",
   "95e2dbc011342486": ["Reducir ", ["label"]],
@@ -21102,7 +21144,7 @@
   "6c454ad3dfb0f8f3": "Razonamiento",
   "3b240ec4e6df5717": "Desactivado",
   "a520461deea14bce": "Mínimo",
-  "9c53bd6985434b6b": "Build",
+  "9c53bd6985434b6b": "Compilar",
   "6ed51e90d2c55baf": "Plan",
   "9e38d44d094d1f21": ["La opción ", ["position"], " necesita un ID."],
   "83a7ec0c25191300": ["Opción ", ["position"], ": el ID \"", ["id"], "\" se usa dos veces."],
@@ -21270,6 +21312,9 @@
   "097214df6550b5b2": "ordenar proyectos barra lateral manual creados recientes",
   "f1057208d1899124": "posponer valores predefinidos horas más tarde esta noche mañana la próxima semana recordar",
   "79cc709a153be9b7": "uso cuota límite de uso restablecer reactivar recuperar continuar",
+  "5cc28f6ebc2ad43a": "usage quota rate limit account rotate failover multiple accounts",
+  "92e4ca087d06af36": "usage quota rate limit reset credit ticket banked redeem",
+  "f309f136e45b08c9": "usage quota subagent delegate balance load multiple accounts",
   "97159b8f9c3349a4": "uso cuota límite de uso restablecer recuperar continuar",
   "cac7d70a0cd22347": "ocultar agrupar en ejecución seguimiento hilos bandeja de entrada barra lateral estante en curso",
   "743dda5e37bdd614": "beta carpetas proyecto árbol barra lateral clásica",
@@ -21345,6 +21390,8 @@
   "44d8a71d6a8af6ff": "canal de versiones estable latest nightly preliminar",
   "57e546f4a6e5972e": "Comando t3",
   "53950e7deed2d40e": "cli terminal shell ruta instalar línea de comandos",
+  "35b1ede90b842ed6": "Install app",
+  "fb05b473579dae37": "pwa progressive web app home screen dock window offline badge",
   "91b2507cf21becbe": "App móvil",
   "9fd00997254ee3c0": "teléfono tableta iPhone iPad iOS Android App Store Google Play QR",
   "85f5f7c3376675f8": "Página de bienvenida",
@@ -21362,7 +21409,7 @@
   "712489f7d888b1d7": "Sonido de captura",
   "6cd876a197a18762": "Destello de captura",
   "5984818f07f6decd": "Animaciones de captura",
-  "7d8c4fc69eb08bd8": "agentes cli codex claude cursor grok fx kiro opencode antigravity google iniciar sesión cerrar sesión instalar suscripción instancias autenticación clave de api modelos configuración binario ruta directorio de configuración codex_home shadow home endpoint argumentos variables de entorno nombre visible color de acento personalizado favorito oculto compactación automática sesiones nativas importar reanudar",
+  "146d6c45267caf84": "agentes cli codex claude cursor grok fx kiro opencode antigravity google iniciar sesión cerrar sesión instalar suscripción instancias autenticación clave de api modelos configuración binario ruta directorio de configuración codex_home shadow home endpoint argumentos variables de entorno nombre visible color de acento personalizado favorito oculto compactación automática sesiones nativas importar reanudar deepseek harness dsh",
   "c7d523a8080278d1": "Proveedores de uso",
   "5adabd515ad931c3": "fuentes de uso CLIProxyAPI proxy de CLI hub cuota suscripción límites gestión clave añadir quitar",
   "9064800223f7e641": "Generadores de texto",
@@ -22191,6 +22238,9 @@
     "% de la ventana"
   ],
   "b7d2b3e87fd73e81": ["Queda un ", ["remaining"], "%"],
+  "a945a6b908426a80": "Limit reached",
+  "69596c4787059e39": "Back shortly",
+  "251cc026234216b5": ["Back in ", ["duration"]],
   "8916271b7399914a": ["Se restablece ", ["resetsAt"], " · ", ["resetsIn"]],
   "655e5ff47f47156c": ["Se restablece ", ["resetsAt"]],
   "c517732cc9303a51": "Usando…",
@@ -23137,6 +23187,9 @@
   "97f8c83ea826b655": "No se pudo desfijar el entorno",
   "fd9d8d170c75cbb5": "Error al fijar el entorno.",
   "4836930a469c8a9c": "Error al desfijar el entorno.",
+  "b0b9c47fe2a32731": "Could not fork thread",
+  "99cecd2c46bc6ed7": "Fork created",
+  "977b8aa3f6da3615": "Its thread data did not reach this client. Reconnect and open it from the sidebar.",
   "70cf445fcddd0a13": "Desfijar",
   "a0264063c718257f": "Fijar",
   "3f48a92617b7e6ce": "Fijados",
@@ -23829,64 +23882,5 @@
   "d474542c17ada902": "Añadir anulación",
   "8077d6efcae6cf94": "Cargando issues",
   "cd87cdd348f8dc82": "No se pudieron cargar las issues",
-  "32ad17b5b03867a9": "Carpeta donde se crean los nuevos worktrees, en cualquier unidad, como D:\\worktrees o ~/worktrees. Los worktrees existentes se quedan donde están. Déjalo vacío para crearlos dentro de cada proyecto, en .t3/worktrees.",
-  "51e93c384d0d51b7": "Copiar todo a",
-  "cb3cd02ac191184a": "El servidor necesita una actualización",
-  "312d5c720ffabea1": "Sin permiso",
-  "f5c664df215b30c5": "Copiar todos los prompts del stash a {environment}",
-  "19dcbe8d4a7c6a8a": "{environment} ({reason})",
-  "2a2579638f55f9f5": "No se pudo cargar el prompt del stash",
-  "24e27086ea1205fb": "Comprueba la conexión e inténtalo de nuevo.",
-  "7a9a6e114581601e": "No se guardó la eliminación, así que este prompt podría volver a aparecer. Inténtalo de nuevo.",
-  "69844833f12dd9aa": "{count, plural, one {{count} prompt con archivos subidos se quedó aquí.} other {{count} prompts con archivos subidos se quedaron aquí.}}",
-  "9c9d4da5b799b5d6": "{count, plural, one {No se pudo copiar {count} prompt.} other {No se pudieron copiar {count} prompts.}}",
-  "7b11867c01cdead4": "{count, plural, one {Se copió {count} prompt del stash a {environment}} other {Se copiaron {count} prompts del stash a {environment}}}",
-  "0ddd2674b89e5996": "No se pudo guardar el prompt, así que el compositor se dejó como estaba. Comprueba la conexión o libera datos del sitio e inténtalo de nuevo.",
-  "d23068d94ae709df": "Prompt guardado en el stash",
-  "76c3b6908340c690": "El borrador más reciente se quedó en el compositor.",
-  "1157ca7cf56be5c5": "Fork to",
-  "7056b06e13ab04ef": "Could not fork thread",
-  "3b3c6d42d7b877c7": "Fork created",
-  "22f85eb5f3b721e6": "Its thread data did not reach this client. Reconnect and open it from the sidebar.",
-  "cbba9d8f389aca56": "Command too long",
-  "944f6cc8f756893c": "Keep commands under {max} characters.",
-  "d40d0796ecd15035": "Send a message first",
-  "0033139372067c8e": "Commands run in a thread. Start this one, then try again.",
-  "78ceb92a5b33a779": "Command not run",
-  "222ba100543da336": "This connection cannot run commands on this environment.",
-  "cf56a8ae091fa917": "Could not run the command",
-  "178c1f055cbd6eaf": "Try again in a moment.",
-  "7d081f5ad69d1e8a": "Pinned",
-  "fcbe55123719da72": "Unpin {preview}",
-  "6d2eb298ba73fc4c": "Unpin response",
-  "a5520e8b0401f06d": "Pin response",
-  "308daf55b542a470": "Pinned responses",
-  "378ead89c24ba35a": "Failed to copy file contents",
-  "19649116f8bb6465": "Copied part of the file",
-  "580c001cff738f13": "Only the beginning of {path} fits on the clipboard.",
-  "1559726dcb4884da": "T3 Code is running as an installed app.",
-  "80c7ae5166ff1ecb": "Open T3 Code in its own window, with unread counts on the app icon.",
-  "042e59392e77d984": "Use your browser's install option, or Share, then Add to Home Screen on iPhone and iPad, to open T3 Code in its own window.",
-  "b848773fd942cc02": "Install",
-  "53ff656cc0c3a7ab": "Install app",
-  "ecc69b5e87b72f32": "pwa progressive web app home screen dock window offline badge",
-  "5300f273f44ad5ec": "agentes cli codex claude cursor grok fx kiro opencode antigravity google iniciar sesión cerrar sesión instalar suscripción instancias autenticación clave de api modelos configuración binario ruta directorio de configuración codex_home shadow home endpoint argumentos variables de entorno nombre visible color de acento personalizado favorito oculto compactación automática sesiones nativas importar reanudar deepseek harness dsh",
-  "563c5a17710776c3": "Account directory",
-  "1a727df475c89a52": "Account-specific Claude config directory. Keeps this login separate while sharing conversations and settings from the CLAUDE_CONFIG_DIR path.",
-  "4d9f05fa09cf6ec2": "Limit reached",
-  "e7abdf39d9394202": "Back shortly",
-  "020a8858e1e6dcef": "Back in {duration}",
-  "ef7f165ede75bda9": "Switch accounts at limits",
-  "c3172a6d70ae6d47": "When an account reaches its usage limit, continue the thread on the account with the most quota left. Only accounts that can resume the thread are used.",
-  "ba2f6ca7abf56a57": "usage quota rate limit account rotate failover multiple accounts",
-  "cf867e912161bab9": "Use Codex resets automatically",
-  "20e09e88ba359ccd": "Spend a banked Codex reset credit when a session or weekly limit has 2% or less remaining. Applies to local accounts and connected usage hubs.",
-  "71bda11013ced5ac": "usage quota rate limit reset credit ticket banked redeem",
-  "fe7abe8d28115812": "Spread delegated tasks across accounts",
-  "583ff1399e2168d8": "Start each delegated task on the account with the most quota left among the accounts that share the thread's provider, instead of always the thread's own account.",
-  "afa11a6ca8b1d715": "usage quota subagent delegate balance load multiple accounts",
-  "88363c6bff1d6e36": "Loading past prompts...",
-  "52ade09835b3e21f": "No matching prompts.",
-  "16d756f7b18482b1": "Past prompts",
-  "a21e1a4cd7d68fa1": "Composer: Search Prompt History"
+  "b848773fd942cc02": "Instalar"
 }

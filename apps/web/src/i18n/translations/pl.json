@@ -7350,6 +7350,12 @@
       }
     ]
   ],
+  "0fd35563b422c75d": "Failed to create a new worktree.",
+  "39c5ebe30967e6f4": [
+    ["_gt_1"],
+    " Turn off \"Start from origin\" to use your local branch instead."
+  ],
+  "9d59aa4eedcd3496": "Could not create worktree",
   "145baffff9aafcf6": "Rozpocznij nowy czat, aby zmienić dostawcę",
   "7b703205a4518826": "Ten wątek nie obsługuje zmiany dostawców po uruchomieniu.",
   "7b4c5b2f6a7cacd3": "Wątek się zmienił. Wybierz wiadomość, aby cofnąć ponownie.",
@@ -9301,7 +9307,11 @@
           [
             "term",
             "select",
-            { "cr": "change requesty", "mr": "merge requesty", "other": "pull requesty" }
+            {
+              "cr": "change requesty",
+              "mr": "merge requesty",
+              "other": "pull requesty"
+            }
           ]
         ],
         "many": [
@@ -9310,7 +9320,11 @@
           [
             "term",
             "select",
-            { "cr": "change requestów", "mr": "merge requestów", "other": "pull requestów" }
+            {
+              "cr": "change requestów",
+              "mr": "merge requestów",
+              "other": "pull requestów"
+            }
           ]
         ],
         "one": [
@@ -9319,7 +9333,11 @@
           [
             "term",
             "select",
-            { "cr": "change request", "mr": "merge request", "other": "pull request" }
+            {
+              "cr": "change request",
+              "mr": "merge request",
+              "other": "pull request"
+            }
           ]
         ],
         "other": [
@@ -9328,7 +9346,11 @@
           [
             "term",
             "select",
-            { "cr": "change requesta", "mr": "merge requesta", "other": "pull requesta" }
+            {
+              "cr": "change requesta",
+              "mr": "merge requesta",
+              "other": "pull requesta"
+            }
           ]
         ]
       }
@@ -9597,6 +9619,7 @@
   "37217296b2d03faf": "Przenieś do projektu…",
   "73b1134b02efda15": "Kontynuuj na innym komputerze…",
   "be9c6f9e4e9bd781": "Przekształć w projekt",
+  "d7daf71d8d472b7a": "Fork to",
   "662e3aee2fab6995": "Zachowanie automatycznego dokańczania",
   "b342eb56e62beedd": "Zgodnie z ustawieniami",
   "8f769eaef1b7d7e8": "Nigdy",
@@ -10765,18 +10788,6 @@
   "0a4cf0287cf73528": "Zamknij schowek",
   "3c51ba8c9b444cd9": "Odłożone prompty",
   "8fcbb4ede44956b3": ["Przywróć odłożony prompt: ", ["snippet"]],
-  "8f629b89edf71eeb": [
-    [
-      "count",
-      "plural",
-      {
-        "few": ["zapisywanie ", ["count"], " obrazów…"],
-        "many": ["zapisywanie ", ["count"], " obrazów…"],
-        "one": ["zapisywanie ", ["count"], " obrazu…"],
-        "other": ["zapisywanie ", ["count"], " obrazów…"]
-      }
-    ]
-  ],
   "22af3201c266f61c": [
     [
       "count",
@@ -10790,6 +10801,11 @@
     ]
   ],
   "2835d616ab00b6b4": "Usuń odłożony prompt",
+  "ba51fc72b9110bac": "Copy all to",
+  "5ec7b76d391da5db": "Server needs an update",
+  "fca0272e591988fa": "No permission",
+  "6630212ddd49709b": ["Copy all stashed prompts to ", ["environment"]],
+  "c8e21366d4707da4": [["environment"], " (", ["reason"], ")"],
   "ce0cbeabf2f6e711": "Nic jeszcze nie odłożono.",
   "5a5592b3c14b2ce4": [
     "Naciśnij ",
@@ -11036,6 +11052,10 @@
   "1b701d046029f013": "Nie można otworzyć pliku w przeglądarce",
   "e302f2ff8b95e12b": "Nie udało się skopiować ścieżki względnej",
   "62464c2e857ca14f": "Nie udało się skopiować pełnej ścieżki",
+  "6dfef7f9fe95811b": "Failed to copy file contents",
+  "b0f0eb1ac68d5dc8": "Clipboard API unavailable.",
+  "f75c0d9c5e4eaa60": "Copied part of the file",
+  "10f9b2cc3aa3e8cc": ["Only the beginning of ", ["path"], " fits on the clipboard."],
   "c0da2587fc795ced": "Podejrzyj multimedia",
   "ca22903258f8a238": "Otwórz w zintegrowanej przeglądarce",
   "46377bad527326ed": "Pobierz",
@@ -11822,6 +11842,8 @@
   "70821a606b7a7b4f": "Zatrzymaj cały przepływ pracy",
   "14172f88d51d8511": "Niepowodzenie",
   "2a61b633ec5035a5": "Nie ma jeszcze agentów",
+  "94918ed9f75cda9b": "Pinned",
+  "7f7e65647636b6dc": ["Unpin ", ["preview"]],
   "46a1f59b084a6fbe": "Rozpoczynanie",
   "9d5919ee08628e3e": "W toku",
   "e5a415ec6e6134ad": "W kolejce",
@@ -11942,6 +11964,8 @@
   "2eb5dc55455e0d27": "(pusta odpowiedź)",
   "afe99176d9110617": "Forkuj z tej odpowiedzi",
   "11fc20f20336b19a": "Odpowiedz na tę odpowiedź",
+  "eff3dfb55288154e": "Unpin response",
+  "bb4f2744825be82c": "Pin response",
   "f6958f38dc87c712": "Forkuj z tej odpowiedzi",
   "72f8e14b1246d224": "Odpowiedz na tę odpowiedź",
   "b4d65967585aebbc": ["Przejdź do wiadomości: ", ["text"]],
@@ -12409,6 +12433,7 @@
   "4a5b2fa42b4f00e5": "Gałąź i pull request",
   "aa3c0b142e86e0b7": "Zmiany",
   "89b47ad6c14843e3": "Serwery",
+  "3dc92883038ecd44": "Pinned responses",
   "bc3eb65b3b8e1dd9": "Pochodzenie",
   "ae019410a77801db": "Zadania agenta",
   "8adb8d5bf0dd8021": "Obciążenie maszyny",
@@ -12544,6 +12569,9 @@
   "610ce77f05bd78b8": "Nie udało się odczytać pull requestów dla tego projektu.",
   "a43cf2a1a5360b1d": ["Żaden pull request nie pasuje do ", ["query"], "."],
   "44de1e00d6788061": "Nie znaleziono pull requestów w tym repozytorium.",
+  "17a8ea7068322b47": "Loading past prompts...",
+  "ea445b3ad5996631": "No matching prompts.",
+  "b0829338c85f687b": "Past prompts",
   "3dfea5720723bed0": "Nie udało się wznowić wątku.",
   "6d933a30db34b594": "Adnotacja dołączona do wersji roboczej",
   "e6df81b10404ce9e": "Wysyłanie jest teraz niedostępne. Zakończ bieżącą akcję i wyślij.",
@@ -12552,6 +12580,13 @@
   "5646c41fc4410bc4": "Brak połączenia: wiadomość nie została wysłana",
   "9bdfe3b2dfeb36f3": "Ponowne łączenie ze środowiskiem. Spróbuj ponownie po połączeniu.",
   "13e193600720c760": "Czat boczny nie został uruchomiony",
+  "40d7b620043b2871": "Command too long",
+  "acf3090e204392a3": ["Keep commands under ", ["max"], " characters."],
+  "9405e66c6c44feae": "Send a message first",
+  "58e662251bb2310e": "Commands run in a thread. Start this one, then try again.",
+  "7ba615a9b9db9d00": "Command not run",
+  "5a6b14a0d6414098": "This connection cannot run commands on this environment.",
+  "4a55b185c40adfa7": "Could not run the command",
   "730c223883093527": "Załączony wątek jest na innym komputerze",
   "062584d739230c90": [
     "Agent tego komputera nie może odczytać \\\"",
@@ -12597,11 +12632,9 @@
   "5608ecc50b01947d": "Odłożonych komputerów nie można użyć w odpowiedzi",
   "ef4cb923bcc27e45": "Odłożone pliki należą do innego środowiska",
   "accf62d0df299c53": "Przywróć ten prompt w środowisku, które otrzymało jego pliki.",
+  "61c65044ef5c92a9": "Could not load the stashed prompt",
   "3a642798c6a63f6d": "Odłożone wzmianki o wątkach należą do innego środowiska",
   "766a05f89d701f65": "Przywróć ten prompt w środowisku, które może odczytać te wątki.",
-  "0fd73b26bb7d56d5": "Przywróć ten prompt, gdy jego obrazy zostaną zapisane.",
-  "ba7c2c6a906261d5": "Przywrócony prompt może ponownie pojawić się w schowku",
-  "8cab6f88570418eb": "Pamięć przeglądarki odrzuciła aktualizację, więc ten wpis może nadal tam być po odświeżeniu.",
   "441e8d3f2548ab3f": [
     ["names"],
     " przekroczyły limit rozmiaru schowka przy zapisie tego promptu."
@@ -12613,7 +12646,37 @@
   ],
   "742ce4cd7cd769fd": "Część załączników nie została przywrócona",
   "6ca648b265e746d8": "Wpis w schowku może wrócić",
-  "989a6088ad746efc": "Pamięć przeglądarki odrzuciła usunięcie, więc ten prompt może ponownie się pojawić po odświeżeniu.",
+  "cd9c131e64cb3194": "The delete was not saved, so this prompt could reappear. Try again.",
+  "89b2e0248d1aa9ef": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " prompt with uploaded files stayed here."],
+        "other": [["count"], " prompts with uploaded files stayed here."]
+      }
+    ]
+  ],
+  "51260817f8baa2fe": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " prompt could not be copied."],
+        "other": [["count"], " prompts could not be copied."]
+      }
+    ]
+  ],
+  "d05aa6dbd639d051": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Copied ", ["count"], " stashed prompt to ", ["environment"]],
+        "other": ["Copied ", ["count"], " stashed prompts to ", ["environment"]]
+      }
+    ]
+  ],
   "fca93266dde179b4": "Przed odłożeniem szkicu zabezpiecz lub usuń oczekujące klucze.",
   "b345a9b725d6628f": "Odłóż ponownie, gdy jego kafelek się rozwiąże.",
   "eb62502ae9bd9efb": "Nadal trwa kompresowanie wklejonego obrazu.",
@@ -12628,40 +12691,11 @@
     " promptów. Przywróć lub usuń jeden, aby zrobić miejsce; kompozytor pozostał bez zmian."
   ],
   "764c7366643304d9": "Nie udało się odłożyć tego promptu",
-  "0b68737a04c562a8": "Pamięć przeglądarki odrzuciła zapis, więc kompozytor pozostał bez zmian. Zwolnij dane strony i spróbuj ponownie.",
+  "95479f460241fdb5": "The prompt could not be saved, so the composer was left as-is. Check the connection or free up site data and try again.",
   "d1138fa17117bacc": "Odłożony prompt nie przeżyje odświeżenia",
   "c5e3b93b2b397f27": "Pamięć przeglądarki jest niedostępna, więc ten schowek jest przechowywany tylko w pamięci tej sesji.",
-  "d326326309d2067c": "Odłożone obrazy nie zostały zapisane",
-  "1e088960607c3f2d": "Prompt został odłożony, ale pamięć przeglądarki odrzuciła jego obrazy. Będą brakować po odświeżeniu.",
-  "ecf4983633bcc649": "Odłożone obrazy nie zostały załączone",
-  "261365d87de40a75": [
-    [
-      "count",
-      "plural",
-      {
-        "few": [
-          "Ten prompt został przywrócony lub usunięty, zanim zapisano ",
-          ["count"],
-          " obrazy. Załącz je ponownie, jeśli nadal są potrzebne."
-        ],
-        "many": [
-          "Ten prompt został przywrócony lub usunięty, zanim zapisano ",
-          ["count"],
-          " obrazów. Załącz je ponownie, jeśli nadal są potrzebne."
-        ],
-        "one": [
-          "Ten prompt został przywrócony lub usunięty, zanim zapisano ",
-          ["count"],
-          " obraz. Załącz go ponownie, jeśli nadal jest potrzebny."
-        ],
-        "other": [
-          "Ten prompt został przywrócony lub usunięty, zanim zapisano ",
-          ["count"],
-          " obrazów. Załącz je ponownie, jeśli nadal są potrzebne."
-        ]
-      }
-    ]
-  ],
+  "1586b1f2961d2466": "Prompt stashed",
+  "a21d680b7ee9d112": "The newer draft was kept in the composer.",
   "c9cebcbb002b8170": "Zachowaj załączniki na tym komputerze",
   "57c5c4fe882f1167": "Usuń załączniki przed wyborem automatycznego routingu, a potem załącz je na wybranym komputerze.",
   "f7f2709e6c390635": "Nie udało się przełączyć komputera",
@@ -14757,7 +14791,17 @@
   "ec4bf0bce12d6b9c": "Podlinkowywanie...",
   "3e42814d5a07cf27": "Podlinkuj",
   "2fa87a620c5db1e0": "Podlinkuj pull requesta",
-  "d623762e04508b76": [{ "i": 1, "v": "v" }, " chce scalić do ", { "i": 2, "v": "v" }],
+  "d623762e04508b76": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " chce scalić do ",
+    {
+      "i": 2,
+      "v": "v"
+    }
+  ],
   "0c29d9cc83d6b7a4": "Nie udało się zapisać dostępu opiekuna",
   "0132728080519974": [
     "Nie udało się skopiować linku do ",
@@ -16610,7 +16654,14 @@
   "90084d8fffa782d8": "Powiązane przez Ciebie",
   "d7ed527e069220cf": "Utworzone z tego wątku",
   "8f6d43742110dd63": "Powiązane przez agenta",
-  "a3d03da7c8b9912e": ["powiązano", " ", { "i": 1, "v": "v" }],
+  "a3d03da7c8b9912e": [
+    "powiązano",
+    " ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
   "3b86a20ad2f01d95": "Znalezione w stacku",
   "edd5611a96a67013": "Odrzucone",
   "3d6039f3e56f6448": "Oczekiwanie na stan hosta",
@@ -17389,7 +17440,12 @@
     [
       "count",
       "plural",
-      { "few": "sekundy", "many": "sekund", "one": "sekunda", "other": "sekundy" }
+      {
+        "few": "sekundy",
+        "many": "sekund",
+        "one": "sekunda",
+        "other": "sekundy"
+      }
     ]
   ],
   "ec045fc4902f8611": "Interwał sprawdzania stanu dostawcy",
@@ -18730,6 +18786,10 @@
   "6a328224de0502b9": "domyślna",
   "3a6db4ed8fb7bb53": "Szukaj czcionek…",
   "ea08337bcadd35b4": "Nie znaleziono czcionek.",
+  "30f8e926322fbb41": "T3 Code is running as an installed app.",
+  "4fa2cd4bbf067615": "Open T3 Code in its own window, with unread counts on the app icon.",
+  "fb4427034bbc2144": "Use your browser's install option, or Share, then Add to Home Screen on iPhone and iPad, to open T3 Code in its own window.",
+  "b848773fd942cc02": "Install",
   "552e844450a93349": "Brak danych profilu przeglądarki do wyczyszczenia.",
   "80015361e96c9fa9": "System",
   "a5e20701f9d2dcdd": "Jasny",
@@ -18916,6 +18976,7 @@
   "3c179a2c2a4a2564": "Wygląd: Przełączaj",
   "5e3be85aabbe71d4": "Edytor motywów: Przełącz",
   "54875d6deb404711": "Composer: Stash",
+  "f2f03a73bf4e9029": "Composer: Search Prompt History",
   "b0b7de4348cbbed4": "Composer: Host",
   "2b3e2ac45686413a": "Composer: Przełącz hosta",
   "bd193e3c7d88a4b3": "Composer: Wysiłek",
@@ -19748,6 +19809,7 @@
   "082c6baa31baf1c7": "Usuń model niestandardowy",
   "6dd647ab5f06aad0": "Argumenty uruchamiania",
   "1133859d617c8eea": "Ścieżka CLAUDE_CONFIG_DIR",
+  "73bd4689ed33c473": "Account directory",
   "edc61db5a86061b3": "Automatyczne kompaktowanie po",
   "7fd508716da071e1": "Kompaktuj bezczynne wątki",
   "5c23fb5b38762b09": "Projekt GCP",
@@ -19768,6 +19830,7 @@
   "3942eafaea191250": "Dodatkowe argumenty CLI przekazywane do codex app-server przy starcie sesji.",
   "ceb988ed045d885d": "Ścieżka do pliku binarnego Claude używanego przez tę instancję.",
   "64c54bc5fecc68d1": "Niestandardowy katalog domowy i konfiguracyjny Claude. Trzyma .claude.json i .claude osobno.",
+  "a0dce04008001274": "Account-specific Claude config directory. Keeps this login separate while sharing conversations and settings from the CLAUDE_CONFIG_DIR path.",
   "a3b693fb7ca3174e": "Dodatkowe argumenty CLI przekazywane przy starcie sesji.",
   "551d98dc74df638a": "Kompaktuj po 100 000 do 1 000 000 tokenów. Zostaw puste, aby użyć domyślnej wartości Claude.",
   "82b13c46005c2eab": "Kiedy kompaktować bezczynny wątek powyżej 200 000 tokenów: po Twoim powrocie, tuż przed wygaśnięciem jego cache promptów czy nigdy. Nadpisuje domyślne ustawienie w Dostawcy > Zaawansowane.",
@@ -20622,6 +20685,9 @@
   "b30df6c651944a20": "Automatyczne dokańczanie scalonych wątków",
   "0b9bf3c26e587da8": "Wznawianie po limitach użycia",
   "f969738f6417c716": "Uśpij do resetu limitów",
+  "76b944f44218b390": "Switch accounts at limits",
+  "2bc3de76a7d2f078": "Use Codex resets automatically",
+  "c4259e6fe0db25f7": "Spread delegated tasks across accounts",
   "d5110e041bd41b25": "Opcje uśpienia",
   "ce4c1599719b5fd0": "Zawijanie wierszy",
   "50ae4184e50fc9f0": "Kontekst composera",
@@ -20752,6 +20818,9 @@
   "487cb8e319034ca3": "Uśpij",
   "537b13fd9a0e132a": "Automatycznie wznawiaj wątki po zresetowaniu ich limitów użycia. Automatyczne wznawianie możesz anulować w każdym wątku.",
   "a2311e0445c5d648": "Usypiaj wątki do zresetowania ich limitów użycia. Włącz automatyczne wznawianie, aby kontynuować agenta po resecie.",
+  "25bb86c84a7a2137": "When an account reaches its usage limit, continue the thread on the account with the most quota left. Only accounts that can resume the thread are used.",
+  "4c4f3a17cb0792bf": "Spend a banked Codex reset credit when a session or weekly limit has 2% or less remaining. Applies to local accounts and connected usage hubs.",
+  "cc7da645298aaac1": "Start each delegated task on the account with the most quota left among the accounts that share the thread's provider, instead of always the thread's own account.",
   "c3f360650bc87130": "Automatyczne dokańczanie",
   "228fbe1ed8abbc08": "Dokańczaj wątek po scaleniu jego pull requesta. Zamknięte pull requesty nadal są dokańczane automatycznie.",
   "044afcb0ca6a65e0": "Zresetuj automatyczne dokańczanie po scaleniu do domyślnego",
@@ -21684,7 +21753,7 @@
   "4d6851557ad60082": "Niezacommitowane zmiany",
   "768b9a26068535b1": "Edytowane pliki śledzone",
   "80efb3b748eec039": [["counts"], " na każdym komputerze"],
-  "a075d846d0c9faef": "Folder, w którym tworzone są nowe worktree, na dowolnym dysku, np. D:\\worktrees lub ~/worktrees. Istniejące worktree zostają tam, gdzie są. Zostaw puste, aby użyć katalogu domowego T3.",
+  "d129304fb8a9ddde": "Folder where new worktrees are created, on any drive, such as D:\\worktrees or ~/worktrees. Existing worktrees stay where they are. Leave empty to create them inside each project, in .t3/worktrees.",
   "d8db23c37e3b4683": "Zresetuj lokalizację worktree do domyślnej",
   "06488e13efb35ebc": "Lokalizacja worktree",
   "95e2dbc011342486": ["Zmniejsz ", ["label"]],
@@ -22785,6 +22854,9 @@
   "097214df6550b5b2": "sortuj projekty panel boczny ręcznie utworzone ostatnie",
   "f1057208d1899124": "uśpij gotowe ustawienia czasy później dziś wieczorem jutro w przyszłym tygodniu przypomnij",
   "79cc709a153be9b7": "użycie limit limit zapytań reset obudź odzyskaj kontynuuj",
+  "5cc28f6ebc2ad43a": "usage quota rate limit account rotate failover multiple accounts",
+  "92e4ca087d06af36": "usage quota rate limit reset credit ticket banked redeem",
+  "f309f136e45b08c9": "usage quota subagent delegate balance load multiple accounts",
   "97159b8f9c3349a4": "użycie limit limit zapytań reset odzyskaj kontynuuj",
   "cac7d70a0cd22347": "ukryj zwiń uruchomione monitorowane wątki skrzynka panel boczny półka",
   "743dda5e37bdd614": "beta foldery drzewo projektu klasyczny panel boczny",
@@ -22860,6 +22932,8 @@
   "44d8a71d6a8af6ff": "kanał wydań stable najnowszy nightly przedpremierowy",
   "57e546f4a6e5972e": "komenda t3",
   "53950e7deed2d40e": "cli terminal shell ścieżka instalacja wiersz poleceń",
+  "35b1ede90b842ed6": "Install app",
+  "fb05b473579dae37": "pwa progressive web app home screen dock window offline badge",
   "91b2507cf21becbe": "Aplikacja mobilna",
   "9fd00997254ee3c0": "telefon tablet iPhone iPad iOS Android App Store Google Play QR",
   "85f5f7c3376675f8": "Strona powitalna",
@@ -22877,7 +22951,7 @@
   "712489f7d888b1d7": "Dźwięk przechwytywania",
   "6cd876a197a18762": "Błysk przy przechwytywaniu",
   "5984818f07f6decd": "Animacje przechwytywania",
-  "7d8c4fc69eb08bd8": "agenci cli codex claude cursor grok fx kiro opencode antigravity google zaloguj się wyloguj się instalacja subskrypcja instancje uwierzytelnianie klucz api modele konfiguracja ścieżka binarna katalog konfiguracji codex_home shadow home punkt końcowy argumenty zmienne środowiskowe nazwa wyświetlana kolor akcentu własne ulubione ukryte auto compact natywne sesje import wznów",
+  "146d6c45267caf84": "agents cli codex claude cursor grok fx kiro opencode antigravity deepseek harness dsh google sign in sign out install subscription instances authentication api key models configuration binary path config directory codex_home shadow home endpoint arguments environment variables display name accent color custom favorite hidden auto compact native sessions import resume",
   "c7d523a8080278d1": "Dostawcy użycia",
   "5adabd515ad931c3": "użycie źródła CLIProxyAPI CLI proxy hub limit subskrypcja limity zarządzanie klucz dodaj usuń",
   "9064800223f7e641": "Generatory tekstu",
@@ -23831,6 +23905,9 @@
   ],
   "6977df3fb154ad9c": ["Zostało ", ["remaining"], "% · okna zostało ", ["timeLeft"], "%"],
   "b7d2b3e87fd73e81": ["Zostało ", ["remaining"], "%"],
+  "a945a6b908426a80": "Limit reached",
+  "69596c4787059e39": "Back shortly",
+  "251cc026234216b5": ["Back in ", ["duration"]],
   "8916271b7399914a": ["Resetuje się ", ["resetsAt"], " · ", ["resetsIn"]],
   "655e5ff47f47156c": ["Resetuje się ", ["resetsAt"]],
   "c517732cc9303a51": "Używanie…",
@@ -24779,6 +24856,9 @@
   "97f8c83ea826b655": "Nie udało się odpiąć środowiska",
   "fd9d8d170c75cbb5": "Przypinanie środowiska nie powiodło się.",
   "4836930a469c8a9c": "Odpinanie środowiska nie powiodło się.",
+  "b0b9c47fe2a32731": "Could not fork thread",
+  "99cecd2c46bc6ed7": "Fork created",
+  "977b8aa3f6da3615": "Its thread data did not reach this client. Reconnect and open it from the sidebar.",
   "70cf445fcddd0a13": "Odepnij",
   "a0264063c718257f": "Przypnij",
   "3f48a92617b7e6ce": "Przypięte",
@@ -25414,8 +25494,21 @@
   "a0a40e4f3b7652dd": [["label"], ": wpisy"],
   "6bfbb7478e35f0f6": "słownik",
   "08af79b31299d04c": [
-    { "i": 1, "v": "v" },
-    { "t": "span", "i": 2, "c": [" przez ", { "i": 3, "v": "v" }] }
+    {
+      "i": 1,
+      "v": "v"
+    },
+    {
+      "t": "span",
+      "i": 2,
+      "c": [
+        " przez ",
+        {
+          "i": 3,
+          "v": "v"
+        }
+      ]
+    }
   ],
   "1d39176684bf17b3": "Nie udało się wstawić instrukcji umiejętności. Wybierz kompletny, czytelny lokalny plik umiejętności.",
   "c626556267b04869": "Nie wysłano podyktowanej wiadomości. Zabezpiecz lub usuń klucze w pierwotnej wersji roboczej i wyślij ponownie.",
@@ -25439,11 +25532,21 @@
     " w ustawieniach Kontroli wersji."
   ],
   "a21254b9f28477f8": ["Konto ", ["label"], " dla ", ["repository"]],
-  "ee6b90e6f14ca6b5": ["Domyślne (", { "t": "RedactedLogin", "i": 1 }, ")"],
+  "ee6b90e6f14ca6b5": [
+    "Domyślne (",
+    {
+      "t": "RedactedLogin",
+      "i": 1
+    },
+    ")"
+  ],
   "affaa9baf4210546": "Domyślne",
   "9074ac3bf0bf490a": [
     "Ten login nie jest już zalogowany, więc ",
-    { "i": 1, "v": "v" },
+    {
+      "i": 1,
+      "v": "v"
+    },
     " używa konta domyślnego."
   ],
   "4e1b110c75783939": "Usuń nadpisanie",
