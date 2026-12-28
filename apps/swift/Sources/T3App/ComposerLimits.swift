@@ -11,11 +11,7 @@ struct QuotaBadge: View {
     if QuotaAlert(limits, now: Date()) != nil {
       TimelineView(.everyMinute) { context in
         if let alert = QuotaAlert(limits, now: context.date) {
-          Text(alert.label(now: context.date))
-            .font(Theme.Text.xs.weight(.medium)).monospacedDigit().lineLimit(1)
-            .foregroundStyle(alert.tint)
-            .padding(.horizontal, Zoom.px(6)).padding(.vertical, Zoom.px(2))
-            .background(alert.tint.opacity(0.12), in: Capsule())
+          WebBadge(alert.label(now: context.date), variant: alert.isEmpty ? .error : .warning, size: .sm)
             .help(QuotaAlert.details(limits, now: context.date).joined(separator: "\n"))
         }
       }
@@ -28,6 +24,8 @@ extension QuotaAlert {
   var tint: Color {
     if case .low = self { Theme.warning } else { Theme.error }
   }
+
+  var isEmpty: Bool { if case .empty = self { true } else { false } }
 
   /// A menu is drawn once, so it names the time instead of counting down to it.
   func menuLabel(now: Date) -> String {
@@ -69,33 +67,34 @@ struct LimitStopBanner: View {
         HStack(spacing: Zoom.px(12)) {
           if stop.canSchedule, thread.pendingRequests.isEmpty, let resetAt = stop.resetAt {
             let snoozed = stop.snoozed && !passed
-            Button(stop.resumes ? "Cancel Auto-Resume" : passed ? "Resume Now" : "Resume at Reset") {
+            Button(stop.resumes ? "Cancel auto-resume" : passed ? "Resume now" : "Resume at reset") {
               save(resetAt, autoResume: !stop.resumes)
             }
-            Button(snoozed ? "Wake Now" : "Snooze Until Reset") { save(resetAt, snooze: !snoozed) }
+            Button(snoozed ? "Wake now" : "Snooze until reset") { save(resetAt, snooze: !snoozed) }
               .disabled(passed)
           }
           if !accounts.isEmpty {
-            Menu("Switch Account") {
-              ForEach(accounts, id: \.provider.id) { account in
-                let quota = QuotaAlert(account.provider.limits, now: now).map { " (\($0.menuLabel(now: now)))" } ?? ""
-                Button(account.provider.name + quota) { move(to: account.provider, model: account.model) }
+            WebMenu(side: .top, align: .end) {
+              for account in accounts {
+                WebMenuItem(account.provider.name, detail: QuotaAlert(account.provider.limits, now: now)?.menuLabel(now: now)) {
+                  move(to: account.provider, model: account.model)
+                }
               }
-            }
-            .menuStyle(.borderlessButton).fixedSize()
-            .help("Your next message continues this thread on the account you pick")
-          }
-          if stop.workspaceLimit {
-            Button("Copy Request for Admin") {
-              NSPasteboard.general.clearContents()
-              NSPasteboard.general.setString(Self.adminRequest, forType: .string)
-            }
-          } else if stop.chatGptLimit {
-            Button("View Usage") { NSWorkspace.shared.open(URL(string: "https://chatgpt.com/#settings/Usage")!) }
+            } label: { Text("Switch account") }
           }
         }
-        .disabled(saving || !app.allows("orchestration:operate"))
+        .buttonStyle(.webInline())
+        .padding(.horizontal, Zoom.px(4))
+        if stop.workspaceLimit {
+          WebButton("Copy request for admin", variant: .ghost, size: .xs) {
+            NSPasteboard.general.clearContents()
+            NSPasteboard.general.setString(Self.adminRequest, forType: .string)
+          }
+        } else if stop.chatGptLimit {
+          WebButton("View usage", variant: .ghost, size: .xs) { NSWorkspace.shared.open(URL(string: "https://chatgpt.com/#settings/Usage")!) }
+        }
       }
+      .disabled(saving || !app.allows("orchestration:operate"))
     }
   }
 

@@ -8,10 +8,19 @@ public enum QuotaAlert: Equatable, Sendable {
 
   public static let lowPercent = 20
 
-  struct Window {
-    let label: String
-    let remaining: Int
-    let resetsAt: Date?
+  public struct Window: Sendable {
+    public let label: String
+    public let remaining: Int
+    public let resetsAt: Date?
+    /// The only window of its account needs no name.
+    var alone = true
+
+    /// "96% left · resets in 6d 14h".
+    public func summary(now: Date) -> String {
+      let name = alone || label.isEmpty ? "" : "\(label) · "
+      guard let resetsAt, resetsAt > now else { return "\(name)\(remaining)% left" }
+      return "\(name)\(remaining)% left · resets in \(QuotaAlert.span(until: resetsAt, now: now))"
+    }
 
     init(_ json: JSON, now: Date) {
       label = json["label"]?.string ?? ""
@@ -46,11 +55,22 @@ public enum QuotaAlert: Equatable, Sendable {
     case .low(let remaining): return "\(remaining)% left"
     case .empty(nil): return "Limit reached"
     case .empty(let backAt?):
-      let minutes = Int(backAt.timeIntervalSince(now) / 60)
-      if minutes < 1 { return "Back shortly" }
-      let (days, hours) = (minutes / 1440, minutes % 1440 / 60)
-      return "Back in " + (days > 0 ? "\(days)d \(hours)h" : hours > 0 ? "\(hours)h \(minutes % 60)m" : "\(minutes)m")
+      return backAt.timeIntervalSince(now) < 60 ? "Back shortly" : "Back in " + Self.span(until: backAt, now: now)
     }
+  }
+
+  static func span(until date: Date, now: Date) -> String {
+    let minutes = Int(date.timeIntervalSince(now) / 60)
+    let (days, hours) = (minutes / 1440, minutes % 1440 / 60)
+    return days > 0 ? "\(days)d \(hours)h" : hours > 0 ? "\(hours)h \(minutes % 60)m" : "\(minutes)m"
+  }
+
+  /// usageLimits.ts `tightestLimitWindow`.
+  public static func tightest(_ limits: JSON?, now: Date) -> Window? {
+    let windows = windows(limits, now: now)
+    var tightest = windows.min { $0.remaining < $1.remaining }
+    tightest?.alone = windows.count < 2
+    return tightest
   }
 
   /// One line per window: "Weekly: 12% left, resets Tue 14:05".

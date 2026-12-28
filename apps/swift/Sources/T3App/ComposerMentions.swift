@@ -37,7 +37,7 @@ extension AppModel {
       return ComposerSuggestion(
         id: "thread:\(id)", label: title,
         detail: thread["projectId"]?.string.flatMap { project($0)?["title"]?.string } ?? "Thread",
-        insert: "@\(made.record["label"]?.string ?? title)", icon: .messageSquare, serialized: made.link)
+        insert: "@\(made.record["label"]?.string ?? title)", mark: .project(thread["projectId"]?.string.flatMap { project($0)?["title"]?.string } ?? "Thread"), serialized: made.link)
     }
   }
 
@@ -57,7 +57,7 @@ extension AppModel {
         result.append((
           model.name.localizedCaseInsensitiveContains(query) ? 0 : 1,
           ComposerSuggestion(
-            id: "model:\(provider.id):\(model.id)", label: model.name, detail: provider.name, insert: token, icon: .bot,
+            id: "model:\(provider.id):\(model.id)", label: model.name, detail: provider.name, insert: token, mark: .provider(provider.driver),
             serialized: ComposerReferences.model(instanceId: provider.id, model: model.id))))
       }
     }
@@ -78,7 +78,7 @@ extension AppModel {
       return (
         exact ? 0 : 1,
         ComposerSuggestion(
-          id: "project:\(root)", label: title, detail: root, insert: "@\(title)", icon: .folder,
+          id: "project:\(root)", label: title, detail: root, insert: "@\(title)", mark: .project(title),
           serialized: ComposerReferences.fileLink(root))
       )
     }

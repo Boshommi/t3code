@@ -25,6 +25,9 @@ struct ProviderOption: Identifiable, Equatable {
     let defaultValue: JSON
     /// modelTraits.ts `isReasoningControl`.
     let isReasoning: Bool
+    /// The choice marked as the default.
+    var defaultChoice: String?
+    var descriptions: [String: String] = [:]
     /// Choices typed into the prompt instead of sent as a value, such as Ultrathink.
     let promptInjected: Set<String>
     var pickable: [(id: String, label: String)] { (choices ?? []).filter { !promptInjected.contains($0.id) } }
@@ -52,6 +55,8 @@ struct ProviderOption: Identifiable, Equatable {
         }
         let fallback = options.first { $0["isDefault"]?.bool == true }?["id"] ?? options.first?["id"]
         defaultValue = descriptor["currentValue"] ?? fallback ?? .null
+        defaultChoice = options.first { $0["isDefault"]?.bool == true }?["id"]?.string
+        for option in options { if let id = option["id"]?.string { descriptions[id] = option["description"]?.string } }
       case "boolean":
         choices = nil
         defaultValue = descriptor["currentValue"] ?? .bool(false)
@@ -354,11 +359,15 @@ struct ComposerSuggestion: Identifiable, Equatable {
   let detail: String
   /// Replaces the token being typed.
   let insert: String
-  var icon: Lucide?
+  var mark: Mark?
   /// What the message carries for `insert`, which the draft shows instead.
   var serialized: String?
   /// Runs instead of inserting.
   var command: String?
+
+  enum Mark: Equatable {
+    case file(String), project(String), provider(String), lucide(Lucide)
+  }
 }
 
 enum ComposerTokens {

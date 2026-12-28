@@ -139,7 +139,7 @@ import T3Core
     case "draftThreadRoute": return state?.current.map { $0.thread == nil && $0.draftProjectId != nil } == true
     case "composerEmpty": return (responder as? NSTextView)?.string.isEmpty == true
     case "isDesktop", "isMac": return true
-    // modelPickerOpen: the model menu is an NSMenu, which takes every key while open.
+    // modelPickerOpen: the picker's popup takes its keys itself (ModelPickerModel.key).
     default: return false
     }
   }

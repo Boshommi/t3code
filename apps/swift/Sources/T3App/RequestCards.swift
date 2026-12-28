@@ -360,7 +360,7 @@ struct ChildRequestView: View {
       }
     }
     .padding(Zoom.px(12))
-    .composerDrawer(tint: Theme.warning)
+    .background { Color.clear.glass(.composer, radius: Theme.Radius.xl2) }
     // A reconnect brings the parent a new connection, and this thread needs it too.
     .task(id: ObjectIdentifier(parent.connection)) {
       child?.stop()
@@ -381,15 +381,16 @@ struct RequestAttentionRow: View {
   let show: () -> Void
 
   var body: some View {
-    HStack(spacing: Zoom.px(8)) {
-      Icon(request.noun == "Approval" ? .shieldQuestion : .messageCircleQuestion, size: 14).foregroundStyle(Theme.warning)
-      Text("\(request.noun) needed").fontWeight(.medium)
-      Spacer(minLength: 0)
-      Button("Show", action: show).buttonStyle(.link)
+    HStack(spacing: Zoom.px(4)) {
+      ComposerBannerRow(icon: request.noun == "Approval" ? .shieldQuestion : .messageCircleQuestion, iconColor: Theme.warning) {
+        Text("\(request.noun) needed").fontWeight(.medium)
+      } actions: {
+        WebButton("Show", variant: .ghost, size: .xs, action: show)
+      }
     }
-    .font(Theme.Text.xs)
-    .padding(.horizontal, Zoom.px(12)).padding(.vertical, Zoom.px(8))
-    .composerDrawer(tint: Theme.warning)
+    .textStyle(.xs)
+    .padding(.horizontal, Zoom.px(4)).padding(.vertical, Zoom.px(5))
+    .background { Color.clear.glass(.composer, radius: Theme.Radius.xl2) }
   }
 }
 

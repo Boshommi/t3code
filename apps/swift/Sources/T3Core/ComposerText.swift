@@ -155,12 +155,11 @@ public enum ComposerReferences {
     }
   }
 
-  /// Replaces each picked `token` that stands on its own with what the message
-  /// sends for it, longest first so "@Fix login" never eats "@Fix login page".
-  public static func expand(_ text: String, tokens: [String: String]) -> String {
-    let present = tokens.keys.filter { !$0.isEmpty && text.contains($0) }.sorted { ($0.count, $0) > ($1.count, $1) }
-    guard !present.isEmpty else { return text }
-    var result = ""
+  /// Where each picked `token` stands on its own, longest first so "@Fix login" never eats "@Fix login page".
+  public static func occurrences(of tokens: some Collection<String>, in text: String) -> [(range: Range<String.Index>, token: String)] {
+    let present = tokens.filter { !$0.isEmpty && text.contains($0) }.sorted { ($0.count, $0) > ($1.count, $1) }
+    guard !present.isEmpty else { return [] }
+    var result: [(range: Range<String.Index>, token: String)] = []
     var index = text.startIndex
     var previous: Character?
     while index < text.endIndex {
@@ -175,16 +174,27 @@ public enum ComposerReferences {
             || (",.;:!?".contains(next) && after.dropFirst().first.map(\.isWhitespace) ?? true)
         })
       {
-        result += tokens[token]!
+        let end = text.index(index, offsetBy: token.count)
+        result.append((index..<end, token))
         previous = token.last
-        index = text.index(index, offsetBy: token.count)
+        index = end
       } else {
         previous = text[index]
-        result.append(text[index])
         index = text.index(after: index)
       }
     }
     return result
+  }
+
+  /// Replaces each picked token with what the message sends for it.
+  public static func expand(_ text: String, tokens: [String: String]) -> String {
+    var result = ""
+    var index = text.startIndex
+    for (range, token) in occurrences(of: tokens.keys, in: text) {
+      result += text[index..<range.lowerBound] + tokens[token]!
+      index = range.upperBound
+    }
+    return result + text[index...]
   }
 }
 

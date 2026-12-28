@@ -48,7 +48,10 @@ struct WorkingRow: View {
     let id: String
     let prompt: String
     let createdAt: Double?
-    let attachmentCount: Int
+    let imageCount: Int
+    let fileCount: Int
+    /// Images too large to keep with the prompt.
+    let missingCount: Int
   }
 
   var entries: [Entry] = []
@@ -60,10 +63,10 @@ struct WorkingRow: View {
         guard let list = batch.last?.array else { continue }
         let next = list.compactMap { item -> Entry? in
           guard let id = item["id"]?.string else { return nil }
-          let images = Int(item["imageCount"]?.number ?? 0) + (item["droppedImageNames"]?.array?.count ?? 0)
           return Entry(
             id: id, prompt: item["prompt"]?.string ?? "", createdAt: item["createdAt"]?.string.flatMap(Sidebar.parse),
-            attachmentCount: images + (item["files"]?.array?.count ?? 0))
+            imageCount: Int(item["imageCount"]?.number ?? 0), fileCount: item["files"]?.array?.count ?? 0,
+            missingCount: (item["droppedImageNames"]?.array?.count ?? 0) + (item["unreadableImageNames"]?.array?.count ?? 0))
         }
         if next != entries { entries = next }
         Debug.trace("prompt stash entries \(entries.count)")
@@ -86,107 +89,10 @@ struct WorkingRow: View {
   static func snippet(_ entry: Entry) -> String {
     let text = entry.prompt.split(whereSeparator: \.isWhitespace).joined(separator: " ")
     if !text.isEmpty { return text.count > 90 ? String(text.prefix(90)) + "…" : text }
-    if entry.attachmentCount == 0 { return "(empty)" }
-    return "(\(entry.attachmentCount) attachment\(entry.attachmentCount == 1 ? "" : "s"))"
-  }
-}
-
-/// ComposerStashBadge.tsx: a "Saved N" shoulder tab on the composer's top edge.
-struct StashBadge: View {
-  let count: Int
-  let open: () -> Void
-  @State private var hovering = false
-
-  var body: some View {
-    Button(action: open) {
-      HStack(spacing: Zoom.px(4)) {
-        Icon(.bookmark, size: 12)
-          .frame(width: Zoom.px(20))
-        Text("Saved")
-        Text("\(count)").fontWeight(.medium).monospacedDigit()
-          .frame(minWidth: Zoom.px(20))
-      }
-      .font(Theme.Text.xs)
-      .foregroundStyle(hovering ? Theme.foreground : Theme.mutedForeground)
-      .padding(.horizontal, Zoom.px(4))
-      .padding(.top, Zoom.px(5))
-      .padding(.bottom, Zoom.px(5))
-      .background(Theme.card, in: UnevenRoundedRectangle(topLeadingRadius: Zoom.px(16), topTrailingRadius: Zoom.px(16)))
-      .overlay {
-        UnevenRoundedRectangle(topLeadingRadius: Zoom.px(16), topTrailingRadius: Zoom.px(16))
-          .strokeBorder(Theme.composerOutline)
-      }
-      .contentShape(Rectangle())
-    }
-    .buttonStyle(.plain)
-    .onHover { hovering = $0 }
-    .help("Saved prompts")
-    .accessibilityLabel("Saved prompts: \(count). Open saved prompts.")
-  }
-}
-
-/// ComposerStashMenu.tsx: restore copies a prompt into the composer and keeps it saved.
-struct StashMenu: View {
-  let stash: PromptStash
-  let restore: (PromptStash.Entry) -> Void
-  let delete: (PromptStash.Entry) -> Void
-
-  var body: some View {
-    VStack(alignment: .leading, spacing: Zoom.px(2)) {
-      HStack(spacing: Zoom.px(4)) {
-        Icon(.bookmark, size: 12).frame(width: Zoom.px(20))
-        Text("Saved").foregroundStyle(Theme.mutedForeground)
-        Spacer()
-        Text("\(stash.entries.count)").fontWeight(.medium).monospacedDigit().foregroundStyle(Theme.mutedForeground)
-      }
-      .padding(.horizontal, Zoom.px(4)).frame(height: Zoom.px(24))
-      ScrollView {
-        VStack(alignment: .leading, spacing: 1) {
-          ForEach(stash.entries) { entry in StashMenuRow(entry: entry, restore: restore, delete: delete) }
-        }
-      }
-      .frame(maxHeight: Zoom.px(384))
-      .fixedSize(horizontal: false, vertical: true)
-      if let error = stash.error { Text(error).foregroundStyle(Theme.error).lineLimit(2) }
-    }
-    .font(Theme.Text.xs)
-    .padding(Zoom.px(6))
-    .frame(width: Zoom.px(420))
-  }
-}
-
-private struct StashMenuRow: View {
-  let entry: PromptStash.Entry
-  let restore: (PromptStash.Entry) -> Void
-  let delete: (PromptStash.Entry) -> Void
-  @State private var hovering = false
-
-  var body: some View {
-    HStack(spacing: Zoom.px(4)) {
-      Button { restore(entry) } label: {
-        HStack(spacing: Zoom.px(4)) {
-          Color.clear.frame(width: Zoom.px(20), height: 1)
-          Text(PromptStash.snippet(entry)).foregroundStyle(Theme.foreground.opacity(0.9)).lineLimit(1)
-          Spacer(minLength: Zoom.px(8))
-          Text(RowTime.label(entry.createdAt, now: Date())).monospacedDigit().foregroundStyle(Theme.mutedForeground)
-        }
-        .contentShape(Rectangle())
-      }
-      .buttonStyle(.plain)
-      .help("Restore into the composer")
-      Button { delete(entry) } label: {
-        Icon(.trash2, size: 12)
-      }
-      .buttonStyle(.plain)
-      .accessibilityLabel("Delete saved prompt")
-      .foregroundStyle(Theme.mutedForeground)
-      .opacity(hovering ? 1 : 0)
-      .help("Delete saved prompt")
-      .accessibilityLabel("Delete saved prompt")
-    }
-    .padding(.horizontal, Zoom.px(4))
-    .frame(height: Zoom.px(26))
-    .background(hovering ? Theme.accent : .clear, in: RoundedRectangle(cornerRadius: Theme.Radius.md))
-    .onHover { hovering = $0 }
+    let images = entry.imageCount + entry.missingCount
+    let count = images + entry.fileCount
+    if count == 0 { return "(empty)" }
+    let noun = images == 0 ? "file" : entry.fileCount == 0 ? "image" : "attachment"
+    return "(\(count) \(noun)\(count == 1 ? "" : "s"))"
   }
 }

@@ -1,17 +1,10 @@
 import AppKit
-import ImageIO
 import SwiftUI
 import T3Core
 import T3Net
-import UniformTypeIdentifiers
 
-/// ChatComposer.tsx: a floating card in the transcript lane with the prompt on
-/// top and the model, traits and access pills, attach and send below.
+/// ChatComposer.tsx: the prompt over its footer in one box, with the drawers tucked behind its top edge.
 struct ComposerView: View {
-  /// The full pill row's width, last seen uncompacted, and whether it now
-  /// shows icons only because the composer is narrower than that.
-  @State private var fullPillsWidth: CGFloat = 0
-  @State private var compactPills = false
   let settings: ComposerSettings?
   let providers: [ProviderOption]
   let running: Bool
@@ -33,43 +26,68 @@ struct ComposerView: View {
   let onModelSelection: (JSON) -> Void
   let onRuntimeMode: (String) -> Void
   let onInteractionMode: (String) -> Void
+  /// Quotes and inserts meant for another thread's composer are left to it.
+  var threadId: String? = nil
+  /// False while the server is unreachable: typing goes on, sending waits.
+  var canSubmit = true
+  /// Where the project's own default applies, the footer does not name the permissions.
+  var defaultRuntimeMode: String?
+
+  /// What the drawer over the box shows besides suggestions for a token.
+  private enum Drawer { case stash, history }
+
+  /// Outlives the view, to tell a send that came back to a composer already gone.
+  @MainActor private final class Life { var mounted = true }
+
+  @State private var life = Life()
+  @State private var editor = ComposerEditorHandle()
   @State private var draft = ""
+  /// The caret in UTF-16 units; -1 while text is selected.
+  @State private var caret = 0
+  @State private var focused = false
   @State private var images: [ImageDraft] = []
-  /// Quoted spans of assistant messages, sent ahead of the text (AssistantCitationChip).
-  @State private var citations: [AssistantCitation] = []
   @State private var rejected: String?
   @State private var suggestions: [ComposerSuggestion] = []
-  @State private var pasteMonitor: Any?
-  @State private var windowAnchor = WindowAnchor()
-  @Environment(\.colorScheme) private var colorScheme
-  @FocusState private var focused: Bool
+  @State private var searching = false
   @State private var selected = 0
+  /// The token Escape closed the menu on.
+  @State private var dismissed: String?
+  @State private var drawer: Drawer?
   @State private var projectPrompts: [String] = []
-  @State private var showingHistory = false
-  @State private var historyQuery = ""
+  /// How far ↑ went back through the thread's prompts.
+  @State private var recalled: Int?
   @State private var stash = PromptStash()
-  @State private var showingStash = false
-  /// What the message carries for each token picked from the menu or saved as a key.
+  /// What the message carries for each token in the draft: files, threads, models, quotes and saved keys.
   @State private var tokens: [String: String] = [:]
   /// Keys recognized in a paste, waiting to be secured (ComposerSecrets.swift).
   @State private var keys: [PastedKey] = []
   /// Keys the user chose to paste as they are.
   @State private var allowed: Set<String> = []
+  @State private var securing = false
   @State private var addingSecret = false
   @State private var addingProvider = false
+  @State private var picker: ModelPickerModel?
+  @State private var permissionsOpen = false
+  @State private var dropping = false
   @AppStorage("followUpBehavior") private var followUp = "steer"
   @Environment(\.rpcConnection) private var connection
   @Environment(\.environmentConnected) private var connected
   @Environment(\.inSidePane) private var inSidePane
-  /// Quotes and inserts meant for another thread's composer are left to it.
-  var threadId: String? = nil
+
+  // MARK: State
 
   private func isMine(_ note: Notification) -> Bool {
     guard let threadId, let target = note.userInfo?["threadId"] as? String else { return !inSidePane }
     return target == threadId
   }
 
-  static let placeholder = "Ask anything, @tag files/folders, $use skills, or / for commands"
+  private var placeholder: String {
+    if let approval = thread?.composer.approvals.first {
+      return approval.live && approval.supportsFeedback
+        ? "Send feedback to decline this request" : "Send a message to decline and redirect the agent"
+    }
+    return "Ask anything. @ files, $ skills, / commands"
+  }
 
   /// composerPromptSuggestions.ts `buildPromptSuggestionCorpus`: past prompts, newest first, each once.
   private var corpus: [String] {
@@ -77,160 +95,144 @@ struct ComposerView: View {
     return (threadPrompts + projectPrompts).filter { !$0.isEmpty && seen.insert($0).inserted }
   }
 
-  private var completion: String? {
-    ComposerTokens.activeToken(draft) == nil ? ComposerTokens.completion(corpus, typed: draft) : nil
+  /// The token being typed at the caret, with its place in the draft.
+  private var token: (sigil: Character, query: String, range: NSRange)? {
+    guard caret > 0, caret <= draft.utf16.count, let end = String.Index(draft.utf16.index(draft.startIndex, offsetBy: caret), within: draft)
+    else { return nil }
+    let head = String(draft[..<end])
+    guard let found = ComposerTokens.activeToken(head) else { return nil }
+    return (found.sigil, found.query, NSRange(found.range, in: head))
   }
 
-  private var hasText: Bool { !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
-  /// False while the server is unreachable: typing goes on, sending waits.
-  var canSubmit = true
-  /// The reader scrolled back from the latest message.
-  var resting = false
-  /// ChatComposer's resting layout: an empty, unfocused composer shrinks to one
-  /// row while the reader is scrolled back, and grows again at the bottom or on a click.
-  private var collapsed: Bool {
-    resting && !focused && draft.isEmpty && images.isEmpty && citations.isEmpty && rejected == nil && keys.isEmpty
+  private var completion: String? {
+    guard focused, drawer == nil, caret == draft.utf16.count, token == nil else { return nil }
+    return ComposerTokens.completion(corpus, typed: draft)
   }
-  private var canSend: Bool { canSubmit && keys.isEmpty && (hasText || !images.isEmpty || !citations.isEmpty) }
+
+  private var provider: ProviderOption? { providers.first { $0.id == settings?.instanceId } }
+  private var hasText: Bool { !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+  private var canSend: Bool { canSubmit && keys.isEmpty && (hasText || !images.isEmpty) }
 
   private var handoff: PendingHandoff? {
     settings.flatMap { PendingHandoff(from: handoffFrom, to: $0.modelSelection, providers: providers) }
   }
 
-  /// The text field keeps the `onSubmit` action from when it took focus, so
-  /// Enter would see a stale `running`, `connected` and `onSend`. It goes
-  /// through the latest composer value instead.
-  @MainActor private final class Latest {
-    var composer: ComposerView?
+  private var chips: [String: ComposerChip] {
+    var result: [String: ComposerChip] = [:]
+    for (token, value) in tokens where draft.contains(token) {
+      result[token] = ComposerChip(token: token, serialized: value, app: assist.app)
+    }
+    return result
   }
 
-  @State private var latest = Latest()
+  // MARK: Body
 
   var body: some View {
-    let _ = latest.composer = self
-    VStack(alignment: .leading, spacing: 0) {
-      HStack(spacing: Zoom.px(8)) {
-        VStack(alignment: .leading, spacing: Zoom.px(12)) {
-          if !citations.isEmpty { citationStrip }
-          if !images.isEmpty || rejected != nil { attachmentStrip }
-          if !keys.isEmpty {
-            PastedKeysView(keys: $keys, taken: secretNames, secure: secure) { key in
-              keys.removeAll { $0.id == key.id }
-              insert(key.original)
+    VStack(spacing: 0) {
+      if let handoff { HandoffDivider(handoff: handoff, providers: providers).padding(.bottom, Zoom.px(8)) }
+      ComposerDock {
+        if let thread { ComposerNotices(thread: thread) }
+      } tab: {
+        if !stash.entries.isEmpty, drawer == nil, !suggesting { StashTab(count: stash.entries.count) { open(.stash) } }
+      }
+      box
+        .background(alignment: .top) {
+          Group {
+            if drawer == .stash {
+              StashDrawer(
+                stash: stash, selected: $selected, restore: restoreStash,
+                delete: { entry in Task { if let connection { await stash.delete(entry.id, connection: connection) } } },
+                close: { drawer = nil })
+            } else if suggesting {
+              SuggestionDrawer(suggestions: suggestions, selected: $selected, empty: emptyText, accept: accept)
             }
           }
-          editor
+          .padding(.horizontal, Zoom.px(ComposerDrawer<EmptyView>.inset))
+          .alignmentGuide(.top) { $0[.bottom] - Zoom.px(ComposerDrawer<EmptyView>.overlap) }
         }
-        if collapsed {
-          attachButton
-          primaryAction
-        }
-      }
-      .padding(.leading, Zoom.px(16))
-      .padding(.trailing, Zoom.px(collapsed ? 10 : 16))
-      .padding(.top, Zoom.px(collapsed ? 8 : 16))
-      .padding(.bottom, Zoom.px(8))
-      .contentShape(Rectangle())
-      .onTapGesture { focused = true }
-      // A browser panel element pick (PreviewCapture.swift).
-      .onReceive(NotificationCenter.default.publisher(for: .composerCite)) { note in
-        guard isMine(note), let citation = note.userInfo?["citation"] as? AssistantCitation, !citations.contains(citation) else { return }
-        citations.append(citation)
-        focused = true
-      }
-      .onReceive(NotificationCenter.default.publisher(for: .composerInsert)) { note in
-        guard isMine(note) else { return }
-        let text = note.userInfo?["text"] as? String ?? ""
-        draft += (draft.isEmpty || draft.hasSuffix("\n") ? "" : "\n") + text
-        images += note.userInfo?["images"] as? [ImageDraft] ?? []
-        focused = true
-      }
-      if !collapsed { footer }
-    }
-    .animation(.snappy(duration: 0.18), value: collapsed)
-    .modifier(ComposerSurface(dark: colorScheme == .dark))
-    .overlay(alignment: .topLeading) {
-      if !suggestions.isEmpty {
-        suggestionMenu.alignmentGuide(.top) { $0[.bottom] + 8 }
-      }
-    }
-    .safeAreaInset(edge: .top, alignment: .trailing, spacing: -1) {
-      if !stash.entries.isEmpty {
-        StashBadge(count: stash.entries.count) { showingStash.toggle() }
-          .padding(.trailing, Zoom.px(16))
-          .popover(isPresented: $showingStash, arrowEdge: .top) {
-            StashMenu(stash: stash, restore: restoreStash) { entry in
-              Task { if let connection { await stash.delete(entry.id, connection: connection) } }
-            }
-          }
-      }
-    }
-    .safeAreaInset(edge: .top, spacing: Zoom.px(8)) {
-      if let handoff { HandoffDivider(handoff: handoff, providers: providers) }
+        .zIndex(1)
     }
     .frame(maxWidth: Theme.chatContentMaxWidth)
     .padding(.horizontal, Zoom.px(16))
-    .padding(.top, Zoom.px(4))
-    .padding(.bottom, Zoom.px(12))
     .frame(maxWidth: .infinity)
     .shortcutAnchor("composer")
     .shortcutHandlers(handlers)
-    .task(id: draft) { await updateSuggestions() }
+    .task(id: SuggestionKey(token: token?.query, sigil: token?.sigil, history: drawer == .history ? draft : nil)) {
+      await updateSuggestions()
+    }
     .onChange(of: draft) { old, new in
       catchPastedKeys(old, new)
       keepDraft()
     }
     .onChange(of: images.map(\.id)) { _, _ in keepDraft() }
-    .onChange(of: citations) { _, _ in keepDraft() }
     .onChange(of: keys) { _, _ in keepDraft() }
-    .sheet(isPresented: $addingSecret) {
+    .onChange(of: focused) { _, now in
+      if inSidePane { SideComposerFocus.shared.focused = now }
+      if now { Task { projectPrompts = await assist.recentPrompts() } }
+    }
+    // A browser panel element pick (PreviewCapture.swift), or a quote from an answer.
+    .onReceive(NotificationCenter.default.publisher(for: .composerCite)) { note in
+      guard isMine(note), let citation = note.userInfo?["citation"] as? AssistantCitation else { return }
+      insert(chip: "“\(citation.label)”", serialized: citation.serialized)
+    }
+    .onReceive(NotificationCenter.default.publisher(for: .composerInsert)) { note in
+      guard isMine(note) else { return }
+      let text = note.userInfo?["text"] as? String ?? ""
+      draft += (draft.isEmpty || draft.hasSuffix("\n") ? "" : "\n") + text
+      images += note.userInfo?["images"] as? [ImageDraft] ?? []
+      editor.focus()
+    }
+    .onReceive(NotificationCenter.default.publisher(for: .composerInbox)) { _ in takeInbox() }
+    .webDialog(isPresented: $addingSecret, width: 448) {
       AddSecretSheet(taken: secretNames) { name, value in await addSecret(name: name, value: value) }
     }
     .sheet(isPresented: $addingProvider) {
       if let app = assist.app { AddProviderSheet(model: app) { _ in addingProvider = false } }
     }
-    .onAppear { runScriptedSurface() }
-    .background(windowAnchor)
     .onAppear {
-      guard pasteMonitor == nil else { return }
-      // Only this composer's own focused field: other text fields and other windows paste normally.
-      pasteMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
-        guard focused, event.modifierFlags.contains(.command), event.charactersIgnoringModifiers == "v",
-          let window = event.window, window === windowAnchor.window, window.firstResponder is NSTextView,
-          pasteAttachments()
-        else { return event }
-        return nil
-      }
-    }
-    .onDisappear {
-      if let pasteMonitor { NSEvent.removeMonitor(pasteMonitor) }
-      pasteMonitor = nil
-      // The stored composer holds this box through its own `@State`.
-      latest.composer = nil
-    }
-    .task(id: focused) { if focused { projectPrompts = await assist.recentPrompts() } }
-    .onChange(of: focused) { if inSidePane { SideComposerFocus.shared.focused = focused } }
-    .onAppear {
+      life.mounted = true
+      runScriptedSurface()
       restoreDraft()
       takeInbox()
     }
-    .onReceive(NotificationCenter.default.publisher(for: .composerInbox)) { _ in takeInbox() }
+    .onDisappear { life.mounted = false }
     .task { if let connection { await stash.run(connection) } }
-    .popover(isPresented: $showingHistory) {
-      VStack(alignment: .leading, spacing: Zoom.px(6)) {
-        TextField("Search past prompts", text: $historyQuery).textFieldStyle(.roundedBorder)
-        List(ComposerTokens.search(corpus, query: historyQuery, limit: 30), id: \.self) { prompt in
-          Button {
-            draft = prompt
-            showingHistory = false
-          } label: { Text(prompt).lineLimit(2) }
-          .buttonStyle(.plain)
-        }
+  }
+
+  private var box: some View {
+    VStack(alignment: .leading, spacing: 0) {
+      VStack(alignment: .leading, spacing: Zoom.px(12)) {
+        if !images.isEmpty { ComposerAttachments(images: $images) }
+        ComposerEditor(
+          text: $draft, caret: $caret, handle: editor, placeholder: placeholder, completion: completion, chips: chips,
+          skills: Set((provider?.skills ?? []).map(\.name)), editable: true, focus: { focused = $0 }, key: key,
+          attach: attach, dragging: { dropping = $0 })
       }
-      .padding(Zoom.px(10))
-      .frame(width: Zoom.px(460), height: Zoom.px(340))
+      .padding([.horizontal, .top], Zoom.px(17))
+      .padding(.bottom, Zoom.px(8))
+      if !keys.isEmpty {
+        PastedKeyChips(keys: $keys, taken: secretNames, busy: securing) { key in
+          keys.removeAll { $0.id == key.id }
+          insert(key.original)
+        }
+        .padding(.horizontal, Zoom.px(13)).padding(.bottom, Zoom.px(8))
+      }
+      if let rejected {
+        Text(rejected).textStyle(.xs).foregroundStyle(Theme.destructiveForeground)
+          .padding(.horizontal, Zoom.px(17)).padding(.bottom, Zoom.px(8))
+      }
+      footer
     }
-    .onDrop(of: [.fileURL], isTargeted: nil) { providers in
+    .frame(maxWidth: .infinity, alignment: .leading)
+    .background {
+      if dropping {
+        rounded(Theme.Radius.xl2).fill(Theme.accent.opacity(0.45))
+          .overlay { rounded(Theme.Radius.xl2).strokeBorder(Theme.primary.opacity(0.7), lineWidth: Theme.borderWidth) }
+      }
+    }
+    .glass(.composer, radius: Theme.Radius.xl2)
+    .onTapGesture { editor.focus() }
+    .onDrop(of: [.fileURL], isTargeted: $dropping) { providers in
       for provider in providers {
         _ = provider.loadObject(ofClass: URL.self) { url, _ in
           guard let url else { return }
@@ -241,174 +243,135 @@ struct ComposerView: View {
     }
   }
 
+  // MARK: Footer
+
   private var footer: some View {
     HStack(spacing: Zoom.px(8)) {
-      if let settings {
-        let controls = ComposerControls(
-          settings: settings, providers: providers,
-          preferences: assist.app?.serverSettings["providerModelPreferences"] ?? .null,
-          onAddProvider: assist.app?.allows("settings:write") == true ? { addingProvider = true } : nil,
-          onModelSelection: onModelSelection,
-          onRuntimeMode: onRuntimeMode, onInteractionMode: onInteractionMode
-        )
-        .equatable()
-        // Fixed-size pills would set the window's minimum width; when they
-        // don't fit (narrow window, high zoom) they drop to icons, then clip.
-        // A width check, not ViewThatFits: that measured both rows on every
-        // frame of the sidebar slide and made it stutter.
-        controls
-          .environment(\.compactComposerPills, compactPills)
-          .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width in
-            if !compactPills { fullPillsWidth = width }
-          }
-          .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
-          .onGeometryChange(for: Bool.self) { $0.size.width < fullPillsWidth } action: { compactPills = $0 }
-          .clipped()
-          // Ahead of the equally flexible Spacer, which would otherwise take half the free width.
-          .layoutPriority(1)
-        QuotaBadge(limits: providers.first { $0.id == settings.instanceId }?.limits)
+      attachButton
+      if !keys.isEmpty {
+        WebButton(keys.count == 1 ? "Secure key" : "Secure all (\(keys.count))", size: .xs, loading: securing) { secureKeys() }
+          .disabled(securing || PastedKeyChips.duplicates(keys, taken: secretNames))
       }
       Spacer(minLength: 0)
-      attachButton
+      if let settings {
+        if settings.interactionMode == "plan" {
+          Button { onInteractionMode("default") } label: {
+            HStack(spacing: Zoom.px(6)) {
+              Icon(.listTodo, size: 16).foregroundStyle(Theme.mutedForeground)
+              Text("Plan")
+            }
+          }
+          .buttonStyle(ComposerControlStyle())
+          .webTooltip("Plan mode. Click to return to normal build mode.")
+        }
+        if let defaultRuntimeMode, settings.runtimeMode != defaultRuntimeMode {
+          RuntimeModeControl(mode: settings.runtimeMode, isOpen: $permissionsOpen, pick: onRuntimeMode)
+        }
+        ComposerModelTrigger(settings: settings, providers: providers, open: picker != nil) { togglePicker() }
+          .equatable()
+          .layoutPriority(-1)
+          .background { pickerAnchor(settings) }
+      }
+      WebButton(icon: .mic, label: "Start voice input", variant: .ghost, size: .iconSm) { dictate() }
+        .webTooltip("Start voice input", describes: false)
       primaryAction
     }
-    .padding(.leading, Zoom.px(8))
-    .padding(.trailing, Zoom.px(16))
-    .padding(.bottom, Zoom.px(16))
+    .frame(height: Zoom.px(32))
+    .padding([.horizontal, .bottom], Zoom.px(9))
   }
 
   private var attachButton: some View {
-    Button { pickImages() } label: {
-      Icon(.paperclip, size: 16)
+    WebMenu(side: .top, align: .start) {
+      WebMenuItem("Files…", icon: .file) { pick(folders: false) }
+      WebMenuItem("Folder…", icon: .folder) { pick(folders: true) }
+      if assist.app?.storesPastedKeys == true { WebMenuItem("Secret…", icon: .keyRound) { addingSecret = true } }
+    } label: {
+      WebButtonLabel(icon: .paperclip, variant: .ghost, size: .iconSm).offset(y: Zoom.px(1))
     }
-    .buttonStyle(ComposerIconStyle())
-    .contextMenu {
-      Button("Attach Files…") { pickImages() }
-      if assist.app?.storesPastedKeys == true { Button("Add a Secret…") { addingSecret = true } }
-    }
-    .help("Attach files or images (or drop or paste them here)")
-    .accessibilityLabel("Attach files")
+    .buttonStyle(.web(.ghost, size: .iconSm))
+    .webTooltip("Add to message", describes: false)
+    .accessibilityLabel("Add to message")
   }
 
-  private var editor: some View {
-    ZStack(alignment: .topLeading) {
-      // ComposerPromptEditor's inline completion: the rest of a past prompt
-      // as ghost text after the draft. The draft is laid out invisibly
-      // underneath so the ghost starts where the typed text ends and wraps
-      // with it, and the field grows to fit it.
-      if focused, let completion {
-        (Text(draft).foregroundColor(.clear) + Text(completion).foregroundColor(Theme.mutedForeground))
-          .font(Theme.Text.base)
-          .lineSpacing(Zoom.px(5))
-          .lineLimit(10)
-          .frame(maxWidth: .infinity, alignment: .leading)
-          .allowsHitTesting(false)
-          .accessibilityHidden(true)
-      }
-      field
+  @ViewBuilder private func pickerAnchor(_ settings: ComposerSettings) -> some View {
+    if let picker {
+      WebPopupAnchor(
+        kind: .popover, placement: WebPopupPlacement(side: .top, align: .end), takesKeys: true,
+        content: AnyView(
+          ModelPicker(
+            model: picker, runtimeMode: settings.runtimeMode, onRuntimeMode: onRuntimeMode,
+            onAddProvider: assist.app?.allows("settings:write") == true ? { addingProvider = true } : nil)),
+        configure: { popup in popup.onKey = { picker.key($0) } }, close: { self.picker = nil })
     }
   }
 
-  private var field: some View {
-    // macOS draws a TextField prompt in the primary color, so the placeholder is an overlay.
-    TextField("Message", text: $draft, prompt: Text(""), axis: .vertical)
-      .textFieldStyle(.plain)
-      .overlay(alignment: .topLeading) {
-        if draft.isEmpty {
-          Text(Self.placeholder).font(Theme.Text.base).foregroundStyle(Theme.mutedForeground).allowsHitTesting(false)
-        }
-      }
-      .font(Theme.Text.base)
-      .lineSpacing(Zoom.px(5))
-      .lineLimit(collapsed ? 1...1 : 3...10)
-      .focused($focused)
-      .onSubmit { [latest] in latest.composer?.send() }
-      // Shift-Return breaks the line at the caret, as on the web; plain Return still sends.
-      .onKeyPress(.return, phases: .down) { press in
-        if press.modifiers.isEmpty, let suggestion = suggestions[safe: selected], suggestion.command != nil {
-          accept(suggestion)
-          return .handled
-        }
-        guard press.modifiers.contains(.shift) else { return .ignored }
-        NSApp.sendAction(#selector(NSResponder.insertNewlineIgnoringFieldEditor(_:)), to: nil, from: nil)
-        return .handled
-      }
-      .onKeyPress(.tab) {
-        if let suggestion = suggestions[safe: selected] {
-          accept(suggestion)
-          return .handled
-        }
-        if let completion {
-          draft += completion
-          return .handled
-        }
-        return .ignored
-      }
-      .onKeyPress(.downArrow) {
-        guard !suggestions.isEmpty else { return .ignored }
-        selected = min(selected + 1, suggestions.count - 1)
-        return .handled
-      }
-      .onKeyPress(.upArrow) {
-        guard !suggestions.isEmpty else { return .ignored }
-        selected = max(selected - 1, 0)
-        return .handled
-      }
-      .onKeyPress(.escape) {
-        guard !suggestions.isEmpty else { return .ignored }
-        suggestions = []
-        return .handled
-      }
+  @discardableResult private func togglePicker(effort: Bool = false, permissions: Bool = false) -> Bool {
+    guard picker == nil, let settings else {
+      picker = nil
+      return true
+    }
+    let app = assist.app
+    let model = ModelPickerModel(
+      settings: settings, providers: providers, preferences: app?.serverSettings["providerModelPreferences"] ?? .null,
+      favorites: app?.serverSettings["favorites"] ?? .null, select: onModelSelection,
+      star: { row, on in
+        Task { await app?.updateSettings(SettingsPatch.favorite(provider: row.provider.id, model: row.model.id, on)) }
+      }, close: { picker = nil })
+    if effort { model.focusEffort() }
+    model.permissionsOpen = permissions
+    picker = model
+    return true
   }
 
-  private var attachmentStrip: some View {
-    ScrollView(.horizontal, showsIndicators: false) {
-      HStack(spacing: Zoom.px(8)) {
-        ForEach(images) { image in
-          DraftAttachmentView(draft: image) { images.removeAll { $0.id == image.id } }
+  /// The system's dictation, into the prompt.
+  private func dictate() {
+    editor.focus()
+    NSApp.sendAction(Selector(("startDictation:")), to: nil, from: nil)
+  }
+
+  /// ComposerPrimaryActions.tsx: stop while running with nothing typed, else
+  /// send, queue or steer. Disabled while the environment is disconnected,
+  /// so the prompt stays here until it reconnects.
+  @ViewBuilder private var primaryAction: some View {
+    if running, !canSend {
+      Button(action: onStop) {
+        RoundedRectangle(cornerRadius: Zoom.px(1.5)).frame(width: Zoom.px(8), height: Zoom.px(8))
+      }
+      .buttonStyle(ComposerSendStyle(stop: true))
+      .webTooltip("Interrupt", shortcut: Shortcuts.shared.label("thread.stop", when: ["turnRunning"]), describes: false)
+      .accessibilityLabel("Stop generation")
+    } else {
+      let mode = delivery(alternate: false)
+      let label = !connected ? "Environment disconnected"
+        : mode == .queue ? "Queue message" : mode == .steer ? "Steer message" : "Submit message"
+      Button {
+        // ComposerPrimaryActions.tsx: a ⌘-click does the alternate action.
+        let event = NSApp.currentEvent
+        send(alternate: running && event?.type == .leftMouseUp && event?.modifierFlags.contains(.command) == true)
+      } label: {
+        switch mode {
+        case .queue: Icon(.listPlus, size: 16)
+        case .steer: Icon(.cornerUpRight, size: 16)
+        default: ComposerSendArrow()
         }
-        if let rejected { Text(rejected).font(Theme.Text.xs).foregroundStyle(Theme.error) }
+      }
+      .buttonStyle(ComposerSendStyle())
+      // Two composers can be on screen: ⌘↩ sends from the one being typed in.
+      .keyboardShortcut(inSidePane == SideComposerFocus.shared.focused ? KeyboardShortcut(.return) : nil)
+      .disabled(!canSend || !connected)
+      .accessibilityLabel(label)
+      .webTooltip(running && connected ? runningHelp(mode) : label, describes: false)
+      .webContextMenu {
+        WebMenuSection("While the agent works") {
+          WebMenuPicker(
+            selection: $followUp,
+            options: [WebOption("steer", "Steer the current turn"), WebOption("queue", "Queue the message")])
+        }
       }
     }
   }
 
-  /// ComposerCommandMenu.tsx: floats above the card.
-  private var suggestionMenu: some View {
-    ScrollViewReader { scroll in
-      ScrollView {
-        suggestionRows
-      }
-      .scrollBounceBehavior(.basedOnSize)
-      .frame(height: Zoom.px(28) * CGFloat(min(suggestions.count, 8)))
-      .onChange(of: selected) { _, index in
-        if let suggestion = suggestions[safe: index] { scroll.scrollTo(suggestion.id) }
-      }
-    }
-    .padding(Zoom.px(4))
-    .glassCard(cornerRadius: Theme.Radius.lg + 2)
-  }
-
-  private var suggestionRows: some View {
-    VStack(alignment: .leading, spacing: 0) {
-      ForEach(Array(suggestions.enumerated()), id: \.element.id) { index, suggestion in
-        Button { accept(suggestion) } label: {
-          HStack(spacing: Zoom.px(8)) {
-            if let icon = suggestion.icon {
-              Icon(icon, size: 14).foregroundStyle(Theme.mutedForeground).frame(width: Zoom.px(16))
-            }
-            Text(suggestion.label).font(Theme.Text.sm).foregroundStyle(Theme.foreground).lineLimit(1)
-            Text(suggestion.detail).font(Theme.Text.xs).foregroundStyle(Theme.mutedForeground).lineLimit(1)
-            Spacer(minLength: 0)
-          }
-          .padding(.horizontal, Zoom.px(8))
-          .frame(height: Zoom.px(28))
-          .background(index == selected ? Theme.accent : .clear, in: RoundedRectangle(cornerRadius: Theme.Radius.md))
-          .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-      }
-    }
-  }
+  // MARK: Sending
 
   /// composerDispatch.ts `resolveComposerDispatchMode`: idle sends start a
   /// turn; while running the follow-up behavior applies, or its opposite.
@@ -419,46 +382,6 @@ struct ComposerView: View {
     let preferred: ThreadCommands.Delivery = followUp == "queue" ? .queue : .steer
     guard alternate else { return preferred }
     return preferred == .queue ? .steer : .queue
-  }
-
-  /// ComposerPrimaryActions.tsx: stop while running with nothing typed, else
-  /// send, queue or steer. Disabled while the environment is disconnected,
-  /// so the prompt stays here until it reconnects.
-  @ViewBuilder private var primaryAction: some View {
-    if running, !canSend {
-      Button(action: onStop) {
-        RoundedRectangle(cornerRadius: 1.5).frame(width: Zoom.px(8), height: Zoom.px(8))
-      }
-      .buttonStyle(ComposerCircleStyle(fill: Theme.error))
-      .help("Interrupt")
-      .accessibilityLabel("Stop")
-    } else {
-      let mode = delivery(alternate: false)
-      let label = !connected ? "Environment disconnected"
-        : mode == .queue ? "Queue message" : mode == .steer ? "Steer message" : "Submit message"
-      let icon: Lucide = !connected ? .wifiOff
-        : mode == .queue ? .listPlus : mode == .steer ? .cornerUpRight : .arrowUp
-      Button {
-        // ComposerPrimaryActions.tsx: a ⌘-click does the alternate action.
-        let event = NSApp.currentEvent
-        send(alternate: running && event?.type == .leftMouseUp && event?.modifierFlags.contains(.command) == true)
-      } label: {
-        Icon(icon, size: 16)
-      }
-      .buttonStyle(ComposerCircleStyle(fill: Theme.primary))
-      // Two composers can be on screen: ⌘↩ sends from the one being typed in.
-      .keyboardShortcut(inSidePane == SideComposerFocus.shared.focused ? KeyboardShortcut(.return) : nil)
-      .disabled(!canSend || !connected)
-      .accessibilityLabel(label)
-      .help(running && connected ? runningHelp(mode) : label)
-      .contextMenu {
-        Picker("While the Agent Works", selection: $followUp) {
-          Text("Steer the Current Turn").tag("steer")
-          Text("Queue the Message").tag("queue")
-        }
-        .pickerStyle(.inline)
-      }
-    }
   }
 
   private func runningHelp(_ mode: ThreadCommands.Delivery) -> String {
@@ -474,10 +397,10 @@ struct ComposerView: View {
   private func stashDraft() {
     Debug.trace("stash shortcut with \(draft.count) characters")
     guard let connection else { return }
-    let (text, attached, cited) = (draft, images, citations)
-    let prompt = serialized(text, citations: cited)
+    let (text, attached) = (draft, images)
+    let prompt = serialized(text)
     guard !prompt.isEmpty || !attached.isEmpty else {
-      if stash.entries.count == 1 { restoreStash(stash.entries[0]) } else { showingStash.toggle() }
+      if stash.entries.count == 1 { restoreStash(stash.entries[0]) } else { open(.stash) }
       return
     }
     Task {
@@ -487,7 +410,6 @@ struct ComposerView: View {
         // What was typed or attached while saving stays.
         if draft == text { draft = "" }
         images.removeAll { image in attached.contains { $0.id == image.id } && !dropped.contains(image.id) }
-        citations.removeAll { cited.contains($0) }
         rejected = dropped.isEmpty ? nil : "Too large to save with the prompt, so still attached here."
       }
     }
@@ -496,7 +418,7 @@ struct ComposerView: View {
   private var environmentId: String { assist.app?.config["environment"]?["environmentId"]?.string ?? "" }
 
   private func restoreStash(_ entry: PromptStash.Entry) {
-    showingStash = false
+    drawer = nil
     guard let connection else { return }
     Task {
       let restored: PromptStash.Restored
@@ -509,7 +431,7 @@ struct ComposerView: View {
       images += restored.images
       tokens.merge(restored.tokens) { _, new in new }
       rejected = restored.missing.isEmpty ? nil : "Not saved with this prompt: \(restored.missing.joined(separator: ", "))"
-      focused = true
+      editor.focus()
       let prompt = restored.prompt
       guard !prompt.isEmpty else { return }
       let current = draft.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -517,35 +439,133 @@ struct ComposerView: View {
     }
   }
 
+  // MARK: Suggestions
+
+  private struct SuggestionKey: Equatable {
+    let token: String?
+    let sigil: Character?
+    let history: String?
+  }
+
+  private var suggesting: Bool {
+    if drawer == .history { return true }
+    guard drawer == nil, let token, "\(token.sigil)\(token.query)" != dismissed else { return false }
+    // A finished command with nothing to offer is just text.
+    return !suggestions.isEmpty || searching || token.sigil == "@" || token.sigil == "$" || !draft.contains(" ")
+  }
+
+  private var emptyText: String {
+    if drawer == .history { return "No matching prompts." }
+    switch token?.sigil {
+    case "@": return searching ? "Searching workspace files..." : "No matching files or folders."
+    case "$": return "No skills found. Try / to browse provider commands."
+    default: return "No matching command."
+    }
+  }
+
+  private func open(_ drawer: Drawer) {
+    selected = 0
+    self.drawer = self.drawer == drawer ? nil : drawer
+    if self.drawer != nil { editor.focus() }
+  }
+
+  private func key(_ key: ComposerKey) -> Bool {
+    let stashing = drawer == .stash
+    if stashing || suggesting {
+      let count = stashing ? stash.entries.count : suggestions.count
+      switch key {
+      case .down, .up:
+        guard count > 0 else { return true }
+        selected = (selected + (key == .down ? 1 : count - 1)) % count
+        return true
+      case .escape:
+        if drawer != nil { drawer = nil } else { dismissed = token.map { "\($0.sigil)\($0.query)" } }
+        return true
+      case .submit, .tab:
+        if stashing {
+          guard key == .submit, stash.entries.indices.contains(selected) else { return false }
+          restoreStash(stash.entries[selected])
+          return true
+        }
+        if let suggestion = suggestions[safe: selected] {
+          accept(suggestion)
+          return true
+        }
+      }
+    }
+    switch key {
+    case .submit:
+      send()
+      return true
+    case .tab:
+      guard let completion else { return false }
+      return editor.replace(NSRange(location: draft.utf16.count, length: 0), with: completion)
+    case .up: return recall(1)
+    case .down: return recall(-1)
+    case .escape: return false
+    }
+  }
+
+  /// composerCommandKey.ts `navigatePromptHistory`: ↑ in an empty composer brings back what was sent.
+  private func recall(_ step: Int) -> Bool {
+    let position = recalled.flatMap { threadPrompts[safe: $0] == draft ? $0 : nil }
+    guard position != nil || draft.isEmpty else { return false }
+    let lines = draft as NSString
+    let onEdge = step > 0 ? !lines.substring(to: max(0, min(caret, lines.length))).contains("\n")
+      : !lines.substring(from: max(0, min(caret, lines.length))).contains("\n")
+    let next = (position ?? -1) + step
+    guard caret >= 0, onEdge, next >= -1, next < threadPrompts.count, position != nil || step > 0 else { return false }
+    recalled = next < 0 ? nil : next
+    draft = next < 0 ? "" : threadPrompts[next]
+    return true
+  }
+
   private func accept(_ suggestion: ComposerSuggestion) {
-    guard let token = ComposerTokens.activeToken(draft) else { return }
+    if drawer == .history {
+      drawer = nil
+      draft = suggestion.insert
+      return
+    }
+    guard let token else { return }
     if let command = suggestion.command {
-      draft.replaceSubrange(token.range, with: "")
+      editor.replace(token.range, with: "")
       runMenuCommand(command)
     } else {
       if let serialized = suggestion.serialized { tokens[suggestion.insert] = serialized }
-      draft.replaceSubrange(token.range, with: suggestion.serialized == nil ? suggestion.insert : suggestion.insert + " ")
+      editor.replace(token.range, with: suggestion.serialized == nil ? suggestion.insert : suggestion.insert + " ")
     }
     suggestions = []
     selected = 0
   }
 
   private func updateSuggestions() async {
-    guard let token = ComposerTokens.activeToken(draft) else {
-      suggestions = []
+    selected = 0
+    if drawer == .history {
+      suggestions = ComposerTokens.search(corpus, query: draft, limit: 30).map {
+        ComposerSuggestion(id: $0, label: $0.split(whereSeparator: \.isWhitespace).joined(separator: " "), detail: "", insert: $0)
+      }
       return
     }
+    guard let token else {
+      (suggestions, dismissed) = ([], nil)
+      return
+    }
+    if let dismissed, dismissed != "\(token.sigil)\(token.query)" { self.dismissed = nil }
     let query = token.query.lowercased()
-    let provider = providers.first { $0.id == settings?.instanceId }
     var next: [ComposerSuggestion] = []
     switch token.sigil {
     case "@":
+      searching = true
+      defer { if !Task.isCancelled { searching = false } }
       try? await Task.sleep(for: .milliseconds(120))
       if Task.isCancelled { return }
-      let files = await assist.searchFiles(token.query).map {
-        ComposerSuggestion(
-          id: $0, label: $0, detail: "", insert: ComposerTokens.mention($0).trimmingCharacters(in: .whitespaces), icon: .file,
-          serialized: ComposerReferences.fileLink($0))
+      let files = await assist.searchFiles(token.query).map { path in
+        let (name, link) = ((path as NSString).lastPathComponent, ComposerReferences.fileLink(path))
+        // Two files of one name in a message are told apart by their paths.
+        let clashes = tokens["@\(name)"].map { $0 != link } ?? false
+        return ComposerSuggestion(
+          id: path, label: name, detail: (path as NSString).deletingLastPathComponent, insert: "@" + (clashes ? path : name),
+          mark: .file(path), serialized: link)
       }
       next = (assist.app?.mentionSuggestions(token.query, threadId: thread?.threadId) ?? []) + files
     case "$":
@@ -561,10 +581,10 @@ struct ComposerView: View {
       }
     }
     if Task.isCancelled { return }
-    // Every row is laid out, so a provider with hundreds of skills must not fill the list.
-    suggestions = Array(next.prefix(60))
-    selected = 0
+    suggestions = Array(next.prefix(200))
   }
+
+  // MARK: Attachments
 
   private func add(_ url: URL) {
     if let image = ImageDraft(url: url) {
@@ -575,16 +595,18 @@ struct ComposerView: View {
     }
   }
 
-  private func pickImages() {
+  private func pick(folders: Bool) {
     let panel = NSOpenPanel()
     panel.allowsMultipleSelection = true
-    panel.allowedContentTypes = [.item]
-    if panel.runModal() == .OK { panel.urls.forEach(add) }
+    (panel.canChooseFiles, panel.canChooseDirectories) = (!folders, folders)
+    guard panel.runModal() == .OK else { return }
+    for url in panel.urls {
+      if folders { insert(chip: "@\(url.lastPathComponent)", serialized: ComposerReferences.fileLink(url.path + "/")) } else { add(url) }
+    }
   }
 
-  /// ⌘V with an image or files on the clipboard attaches them; text pastes as usual.
-  private func pasteAttachments() -> Bool {
-    let board = NSPasteboard.general
+  /// Images and files on the clipboard or in a drop become attachments; text goes in as text.
+  private func attach(_ board: NSPasteboard) -> Bool {
     if let urls = board.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL],
       !urls.isEmpty
     {
@@ -595,7 +617,7 @@ struct ComposerView: View {
       let found = PastedSecret.detectAll(text)
     {
       hold(found.secrets)
-      if !found.rest.isEmpty { (NSApp.keyWindow?.firstResponder as? NSTextView)?.insertText(found.rest, replacementRange: NSRange(location: NSNotFound, length: 0)) }
+      if !found.rest.isEmpty { insert(found.rest, spaced: false) }
       return true
     }
     // As on the web, an image wins over the text beside it (a browser's or
@@ -612,18 +634,34 @@ struct ComposerView: View {
     return true
   }
 
+  // MARK: Draft
+
+  /// Puts text at the caret, or at the end while the prompt is not being typed in.
+  private func insert(_ text: String, spaced: Bool = true) {
+    if let value = PastedSecret.detect(text)?.value { allowed.insert(value) }
+    let place = editor.view.map(\.selectedRange) ?? NSRange(location: draft.utf16.count, length: 0)
+    let before = (draft as NSString).substring(to: min(place.location, draft.utf16.count))
+    let gap = !spaced || before.isEmpty || before.last?.isWhitespace == true ? "" : " "
+    if !editor.replace(place, with: gap + text) { draft += gap + text }
+    editor.focus()
+  }
+
+  private func insert(chip token: String, serialized: String) {
+    var name = token
+    while let known = tokens[name], known != serialized { name += "′" }
+    tokens[name] = serialized
+    insert(name + " ")
+  }
+
   private func keepDraft() {
     guard let draftKey else { return }
     ComposerDrafts.keep(
-      ComposerDrafts.Draft(text: draft, images: images, citations: citations, tokens: tokens, keys: keys, allowed: allowed),
-      for: draftKey)
+      ComposerDrafts.Draft(text: draft, images: images, tokens: tokens, keys: keys, allowed: allowed), for: draftKey)
   }
 
   private func restoreDraft() {
-    guard let draftKey, draft.isEmpty, images.isEmpty, citations.isEmpty, keys.isEmpty,
-      let kept = ComposerDrafts.draft(for: draftKey)
-    else { return }
-    (images, citations, tokens, keys, allowed) = (kept.images, kept.citations, kept.tokens, kept.keys, kept.allowed)
+    guard let draftKey, draft.isEmpty, images.isEmpty, keys.isEmpty, let kept = ComposerDrafts.draft(for: draftKey) else { return }
+    (images, tokens, keys, allowed) = (kept.images, kept.tokens, kept.keys, kept.allowed)
     draft = kept.text
   }
 
@@ -635,7 +673,7 @@ struct ComposerView: View {
       let gap = draft.isEmpty || draft.last?.isWhitespace == true ? "" : more.contains("\n") ? "\n\n" : " "
       draft += gap + more
     }
-    focused = true
+    editor.focus()
   }
 
   /// Clears the composer at once, and puts the prompt back if the send fails
@@ -650,34 +688,28 @@ struct ComposerView: View {
   }
 
   private func submit(_ action: @escaping (String, [ImageDraft]) async -> Bool) {
-    let (text, attached, cited) = (draft, images, citations)
-    draft = ""
-    images = []
-    citations = []
-    rejected = nil
-    // The web serializes each chip where it sits; these lead the prompt.
-    let prompt = serialized(text, citations: cited)
-    Task { [latest, stash, connection, environmentId] in
+    let (text, attached) = (draft, images)
+    (draft, images, rejected, drawer) = ("", [], nil, nil)
+    let prompt = serialized(text)
+    Task { [life, stash, connection, environmentId] in
       guard !(await action(prompt, attached)) else {
         // A saved key's file belongs to the thread this went to.
         tokens = tokens.filter { !($0.key.hasPrefix("[") && text.contains($0.key)) }
         return
       }
       // The composer is gone, so the prompt goes where it can be found again.
-      guard latest.composer != nil else {
+      guard life.mounted else {
         if let connection { _ = await stash.save(prompt, images: attached, environmentId: environmentId, connection: connection) }
         return
       }
       let current = draft.trimmingCharacters(in: .whitespacesAndNewlines)
       draft = current.isEmpty ? text : text + "\n\n" + draft
       images = attached + images
-      citations = cited + citations
     }
   }
 
-  private func serialized(_ text: String, citations: [AssistantCitation]) -> String {
-    (citations.map(\.serialized) + [ComposerReferences.expand(text, tokens: tokens)]).filter { !$0.isEmpty }
-      .joined(separator: " ").trimmingCharacters(in: .whitespacesAndNewlines)
+  private func serialized(_ text: String) -> String {
+    ComposerReferences.expand(text, tokens: tokens).trimmingCharacters(in: .whitespacesAndNewlines)
   }
 
   // MARK: Commands
@@ -709,7 +741,7 @@ struct ComposerView: View {
 
   private func runMenuCommand(_ command: String) {
     switch command {
-    case "model": _ = Shortcuts.shared.click("composer.model")
+    case "model": togglePicker()
     case "secret": addingSecret = true
     case "fork": Task { [thread] in await thread?.forkLastResponse() }
     case "clear": thread?.freshSession = true
@@ -719,7 +751,7 @@ struct ComposerView: View {
 
   /// A draft that is one of the composer's own commands. False sends it as a message.
   private func runDraftCommand() -> Bool {
-    guard images.isEmpty, citations.isEmpty, let command = ComposerCommand.parse(draft) else { return false }
+    guard images.isEmpty, let command = ComposerCommand.parse(draft) else { return false }
     rejected = nil
     switch command {
     case .clear:
@@ -767,7 +799,7 @@ struct ComposerView: View {
 
   /// Names the draft already refers to, saved or typed.
   private var secretNames: [String] {
-    PastedSecret.references(in: serialized(draft, citations: [])).map(\.name)
+    PastedSecret.references(in: serialized(draft)).map(\.name)
   }
 
   /// Keys that reached the draft without ⌘V (the Edit menu, a drop) come out again.
@@ -790,10 +822,12 @@ struct ComposerView: View {
     }
   }
 
-  private func insert(_ text: String) {
-    if let value = PastedSecret.detect(text)?.value { allowed.insert(value) }
-    draft += (draft.isEmpty || draft.last?.isWhitespace == true ? "" : " ") + text
-    focused = true
+  private func secureKeys() {
+    securing = true
+    Task {
+      if !(await secure(keys)) { rejected = "Could not secure all keys. Try again." }
+      securing = false
+    }
   }
 
   private func secure(_ pending: [PastedKey]) async -> Bool {
@@ -809,10 +843,7 @@ struct ComposerView: View {
     guard let app = assist.app else { return "Not connected." }
     do {
       let file = try await app.storeSecret(value, threadId: thread?.threadId ?? app.draftThreadId)
-      let token = "[\(name)]"
-      tokens[token] = PastedSecret.reference(name: name, file: file)
-      draft += (draft.isEmpty || draft.last?.isWhitespace == true ? "" : " ") + token + " "
-      focused = true
+      insert(chip: "[\(name)]", serialized: PastedSecret.reference(name: name, file: file))
       return nil
     } catch {
       return "Could not save the key: \(SendFailure.describe(error))"
@@ -834,53 +865,40 @@ struct ComposerView: View {
     return true
   }
 
-  private var citationStrip: some View {
-    ScrollView(.horizontal, showsIndicators: false) {
-      HStack(spacing: Zoom.px(6)) {
-        ForEach(citations) { citation in
-          HStack(spacing: Zoom.px(4)) {
-            Icon(.quote, size: 12)
-            Text(citation.label).lineLimit(1)
-            Button { citations.removeAll { $0 == citation } } label: {
-              Icon(.x, size: 12)
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel("Remove quote")
-          }
-          .font(Theme.Text.xs)
-          .foregroundStyle(Theme.mutedForeground)
-          .padding(.horizontal, Zoom.px(8)).padding(.vertical, Zoom.px(4))
-          .background(Theme.mutedForeground.opacity(0.12), in: Capsule())
-          .help(citation.text)
-        }
-      }
-    }
-  }
-
-  /// ChatView.tsx and composer-logic.ts commands. The pickers open by clicking
-  /// their pills, as the web clicks its `data-composer-shortcut` buttons.
+  /// ChatView.tsx and composer-logic.ts commands.
   private var handlers: [String: () -> Bool] {
-    let click = Shortcuts.shared.click
-    return [
+    [
       "composer.stash": {
         stashDraft()
         return true
       },
       "composer.searchPromptHistory": {
-        showingHistory = true
+        open(.history)
         return true
       },
-      "modelPicker.toggle": { click("composer.model") },
-      "composer.effort": { click("composer.model") },
-      // The palette's "Add a secret to the message"; no key is bound to it.
+      "modelPicker.toggle": { togglePicker() },
+      "composer.effort": { togglePicker(effort: true) },
+      // The palette's "Add a secret to the message" and plan mode; no key is bound to them.
       "composer.addSecret": {
         guard assist.app?.storesPastedKeys == true else { return false }
         addingSecret = true
         return true
       },
+      "composer.togglePlan": {
+        guard let settings else { return false }
+        onInteractionMode(settings.interactionMode == "plan" ? "default" : "plan")
+        return true
+      },
       "composer.increaseEffort": { stepEffort(1) },
       "composer.decreaseEffort": { stepEffort(-1) },
-      "composer.mode": { click("composer.mode") },
+      "composer.mode": {
+        guard let settings else { return false }
+        if let defaultRuntimeMode, settings.runtimeMode != defaultRuntimeMode {
+          permissionsOpen.toggle()
+          return true
+        }
+        return togglePicker(permissions: true)
+      },
       // The opposite of the follow-up behavior: steer when Enter queues.
       "composer.sendAlternate": {
         guard running, canSend, connected else { return false }
@@ -903,374 +921,5 @@ struct ComposerView: View {
         return true
       },
     ]
-  }
-}
-
-/// The footer pills. Equatable on the values only, so typing in the prompt
-/// does not rebuild the menus.
-private struct ComposerControls: View, @MainActor Equatable {
-  let settings: ComposerSettings
-  let providers: [ProviderOption]
-  let preferences: JSON
-  let onAddProvider: (() -> Void)?
-  let onModelSelection: (JSON) -> Void
-  let onRuntimeMode: (String) -> Void
-  let onInteractionMode: (String) -> Void
-  /// Pills the user hid from the row (right-click to toggle); their settings still apply.
-  @AppStorage("composer.hiddenControls") private var hiddenRaw = ""
-
-  private var hidden: Set<String> { Set(hiddenRaw.split(separator: ",").map(String.init)) }
-
-  private func toggle(_ control: String) {
-    var next = hidden
-    if next.contains(control) { next.remove(control) } else { next.insert(control) }
-    hiddenRaw = next.sorted().joined(separator: ",")
-  }
-
-  /// runtimeModeConfig.ts
-  static let accessModes: [(id: String, label: String, icon: Lucide, detail: String)] = [
-    ("approval-required", "Supervised", .lock, "Ask before commands and file changes."),
-    ("auto-accept-edits", "Auto-accept edits", .penLine, "Auto-approve edits, ask before other actions."),
-    ("auto", "Auto", .shieldCheck, "Supported providers approve routine actions; others still ask."),
-    ("full-access", "Full access", .shieldOff, "Allow commands and edits without prompts."),
-  ]
-
-  static func == (left: Self, right: Self) -> Bool {
-    left.settings == right.settings && left.providers == right.providers && left.preferences == right.preferences
-      && (left.onAddProvider == nil) == (right.onAddProvider == nil)
-  }
-
-  var body: some View {
-    let access = Self.accessModes.first { $0.id == settings.runtimeMode } ?? Self.accessModes[0]
-    let plan = settings.interactionMode == "plan"
-    HStack(spacing: Zoom.px(4)) {
-      ComposerModelMenu(
-        settings: settings, providers: providers, preferences: preferences, showsTraits: !hidden.contains("options"),
-        onModelSelection: onModelSelection, onAddProvider: onAddProvider
-      ) { visibilitySection }
-      if !hidden.contains("access") {
-        separator
-        Menu {
-          Picker("Access", selection: Binding(get: { settings.runtimeMode }, set: { onRuntimeMode($0) })) {
-            ForEach(Self.accessModes, id: \.id) { mode in
-              Label(mode.label, icon: mode.icon).tag(mode.id)
-            }
-          }
-          .pickerStyle(.inline)
-          .labelsHidden()
-          visibilitySection
-        } label: {
-          PillLabel(title: access.label) { Image(lucide: access.icon) }
-        }
-        .composerPill()
-        .shortcutAnchor("composer.mode")
-        .help(access.detail)
-      }
-      if !hidden.contains("mode") {
-        separator
-        Button { onInteractionMode(plan ? "default" : "plan") } label: {
-          HStack(spacing: Zoom.px(6)) {
-            Icon(plan ? .listTodo : .hammer, size: 16)
-            Text(plan ? "Plan" : "Build")
-          }
-        }
-        .buttonStyle(ComposerPillStyle(active: plan))
-        .help(plan ? "Plan mode — click to return to normal build mode" : "Default mode — click to enter plan mode")
-      }
-    }
-    .fixedSize()
-    .contextMenu { visibilityToggles }
-  }
-
-  /// A pill's menu opens on right-click too, so each one ends with the toggles
-  /// the row's context menu offers.
-  @ViewBuilder private var visibilitySection: some View {
-    Divider()
-    Menu("Show in Composer") { visibilityToggles }
-  }
-
-  @ViewBuilder private var visibilityToggles: some View {
-    Toggle("Effort and Options", isOn: Binding(get: { !hidden.contains("options") }, set: { _ in toggle("options") }))
-    Toggle("Access", isOn: Binding(get: { !hidden.contains("access") }, set: { _ in toggle("access") }))
-    Toggle("Build / Plan", isOn: Binding(get: { !hidden.contains("mode") }, set: { _ in toggle("mode") }))
-  }
-
-  private var separator: some View {
-    Rectangle().fill(Theme.border).frame(width: 1, height: Zoom.px(16)).padding(.horizontal, 2)
-  }
-}
-
-extension EnvironmentValues {
-  @Entry var compactComposerPills = false
-}
-
-struct PillLabel<Glyph: View>: View {
-  let title: String
-  @ViewBuilder let icon: Glyph
-  @Environment(\.compactComposerPills) private var compact
-
-  var body: some View {
-    HStack(spacing: Zoom.px(6)) {
-      icon.font(.scaled(13)).frame(width: Zoom.px(16), height: Zoom.px(16))
-      if !compact { Text(title).lineLimit(1) }
-      Icon(.chevronDown, size: 12).foregroundStyle(Theme.mutedForeground)
-    }
-  }
-}
-
-extension View {
-  func composerPill() -> some View {
-    menuStyle(.button).buttonStyle(ComposerPillStyle()).menuIndicator(.hidden).fixedSize()
-  }
-}
-
-/// ComposerControl.tsx (size sm): 28 pt, muted label, accent fill on hover.
-struct ComposerPillStyle: ButtonStyle {
-  var active = false
-
-  func makeBody(configuration: Configuration) -> some View {
-    PillBody(configuration: configuration, active: active)
-  }
-
-  private struct PillBody: View {
-    let configuration: Configuration
-    let active: Bool
-    @State private var hovering = false
-    @Environment(\.isEnabled) private var enabled
-
-    var body: some View {
-      let lit = hovering || active || configuration.isPressed
-      configuration.label
-        .font(Theme.Text.sm.weight(.medium))
-        .foregroundStyle(lit ? Theme.foreground : Theme.mutedForeground)
-        .padding(.horizontal, Zoom.px(10))
-        .frame(height: Zoom.px(28))
-        .background(lit ? Theme.accent : .clear, in: RoundedRectangle(cornerRadius: Zoom.px(8), style: .continuous))
-        .contentShape(Rectangle())
-        .opacity(enabled ? 1 : 0.64)
-        .onHover { hovering = $0 }
-    }
-  }
-}
-
-/// Ghost `icon-sm` button: 28 pt square, accent fill on hover.
-struct ComposerIconStyle: ButtonStyle {
-  func makeBody(configuration: Configuration) -> some View { IconBody(configuration: configuration) }
-
-  private struct IconBody: View {
-    let configuration: Configuration
-    @State private var hovering = false
-
-    var body: some View {
-      configuration.label
-        .foregroundStyle(hovering ? Theme.foreground : Theme.mutedForeground)
-        .frame(width: Zoom.px(28), height: Zoom.px(28))
-        .background(hovering || configuration.isPressed ? Theme.accent : .clear, in: RoundedRectangle(cornerRadius: Zoom.px(8)))
-        .contentShape(Rectangle())
-        .onHover { hovering = $0 }
-    }
-  }
-}
-
-/// The round send / stop button.
-struct ComposerCircleStyle: ButtonStyle {
-  let fill: Color
-  @Environment(\.isEnabled) private var enabled
-
-  func makeBody(configuration: Configuration) -> some View {
-    configuration.label
-      .foregroundStyle(.white)
-      .frame(width: Zoom.px(32), height: Zoom.px(32))
-      .background(fill.opacity(configuration.isPressed ? 0.85 : 1), in: Circle())
-      .shadow(color: fill.opacity(enabled ? 0.24 : 0), radius: 1, y: 1)
-      .opacity(enabled ? 1 : 0.64)
-      .contentShape(Circle())
-  }
-}
-
-/// A picked image (64 pt thumbnail) or file (chip) before sending.
-private struct DraftAttachmentView: View {
-  let draft: ImageDraft
-  let onRemove: () -> Void
-  @State private var thumbnail: NSImage?
-
-  var body: some View {
-    if draft.isImage {
-      ZStack {
-        Theme.muted
-        if let thumbnail { Image(nsImage: thumbnail).resizable().scaledToFill() }
-      }
-      .frame(width: Zoom.px(64), height: Zoom.px(64))
-      .clipShape(RoundedRectangle(cornerRadius: Zoom.px(8), style: .continuous))
-      .overlay { RoundedRectangle(cornerRadius: Zoom.px(8), style: .continuous).strokeBorder(Theme.border) }
-      .overlay(alignment: .topTrailing) { removeButton.padding(Zoom.px(4)) }
-      .help(draft.name)
-      .task(id: draft.id) { thumbnail = Self.thumbnail(draft.data) }
-    } else {
-      HStack(spacing: Zoom.px(6)) {
-        Icon(.file, size: 14).foregroundStyle(Theme.mutedForeground)
-        Text(draft.name).foregroundStyle(Theme.foreground).lineLimit(1)
-        Text(draft.byteCount.formatted(.byteCount(style: .file))).font(Theme.Text.xs2).foregroundStyle(Theme.mutedForeground)
-        removeButton
-      }
-      .font(Theme.Text.xs)
-      .padding(.leading, Zoom.px(8))
-      .padding(.trailing, Zoom.px(4))
-      .frame(height: Zoom.px(28))
-      .overlay { RoundedRectangle(cornerRadius: Theme.Radius.md).strokeBorder(Theme.border) }
-    }
-  }
-
-  private var removeButton: some View {
-    Button(action: onRemove) {
-      Icon(.x, size: 10).foregroundStyle(.white)
-        .frame(width: Zoom.px(18), height: Zoom.px(18))
-        .background(.black.opacity(0.6), in: Circle())
-    }
-    .buttonStyle(.plain)
-    .help("Remove \(draft.name)")
-  }
-
-  /// Decodes a small thumbnail once instead of the full image on every render.
-  static func thumbnail(_ data: Data) -> NSImage? {
-    guard let source = CGImageSourceCreateWithData(data as CFData, nil),
-      let image = CGImageSourceCreateThumbnailAtIndex(
-        source, 0,
-        [
-          kCGImageSourceCreateThumbnailFromImageAlways: true,
-          kCGImageSourceCreateThumbnailWithTransform: true,
-          kCGImageSourceThumbnailMaxPixelSize: 128,
-        ] as CFDictionary)
-    else { return nil }
-    return NSImage(cgImage: image, size: .zero)
-  }
-}
-
-/// Messages waiting behind the active turn (QueuedRunsControl.tsx).
-struct QueueView: View {
-  let thread: ThreadModel
-  var threadTitle: (String) -> String? = { _ in nil }
-  @State private var editing: String?
-  @State private var editText = ""
-
-  var body: some View {
-    let queue = thread.queue
-    VStack(alignment: .leading, spacing: Zoom.px(6)) {
-      HStack {
-        Label("Queued", icon: .listPlus).foregroundStyle(Theme.mutedForeground)
-        Text("\(queue.queued.count)").fontWeight(.medium).foregroundStyle(Theme.mutedForeground).monospacedDigit()
-        Spacer()
-        if queue.isHeld {
-          Text("Paused").foregroundStyle(.orange).font(.ui(.caption))
-          Button("Resume") { Task { await thread.resumeQueue() } }
-        }
-      }
-      ForEach(Array(queue.queued.enumerated()), id: \.element.id) { index, entry in
-        HStack(alignment: .top, spacing: Zoom.px(6)) {
-          if editing == entry.runId {
-            TextField("Message", text: $editText, axis: .vertical)
-              .textFieldStyle(.roundedBorder)
-              .lineLimit(1...6)
-            Button("Save") {
-              let text = editText
-              editing = nil
-              Task { await thread.editQueued(entry.runId, text: text) }
-            }
-            Button("Cancel") { editing = nil }
-          } else {
-            QueuedText(entry: entry, threadTitle: threadTitle)
-            if queue.queued.count > 1 {
-              Button { Task { await thread.moveQueued(entry.runId, before: index > 0 ? queue.queued[index - 1].runId : nil) } } label: {
-                Icon(.arrowUp, size: 14)
-              }
-              .disabled(index == 0)
-              .help("Move up")
-              .accessibilityLabel("Move up")
-              Button {
-                Task { await thread.moveQueued(entry.runId, before: index + 2 < queue.queued.count ? queue.queued[index + 2].runId : nil) }
-              } label: {
-                Icon(.arrowDown, size: 14)
-              }
-              .disabled(index == queue.queued.count - 1)
-              .help("Move down")
-              .accessibilityLabel("Move down")
-            }
-            if queue.canSendNow {
-              Button("Send now") { Task { await thread.startQueued(entry.runId) } }
-            } else if queue.canPromote(entry) {
-              Button("Steer now") { Task { await thread.promoteQueued(entry.runId) } }
-            }
-            Button("Edit") {
-              editText = entry.text
-              editing = entry.runId
-            }
-            Button(role: .destructive) { Task { await thread.cancelQueued(entry.runId) } } label: {
-              Icon(.x, size: 14)
-            }
-            .help("Remove from queue")
-            .accessibilityLabel("Remove from queue")
-          }
-        }
-        .buttonStyle(.borderless)
-        .foregroundStyle(Theme.foreground.opacity(0.8))
-      }
-    }
-    .font(Theme.Text.xs)
-    .padding(.horizontal, Zoom.px(12))
-    .padding(.vertical, Zoom.px(8))
-    .composerDrawer()
-    .shortcutHandlers([
-      "thread.steerQueuedMessage": {
-        guard let first = queue.queued.first, queue.canSendNow || queue.canPromote(first) else { return false }
-        Task {
-          if queue.canSendNow { await thread.startQueued(first.runId) } else { await thread.promoteQueued(first.runId) }
-        }
-        return true
-      },
-      // Only from the start of the prompt, so ⌥↑ still moves the caret otherwise.
-      "thread.editQueuedMessage": {
-        guard editing == nil, let last = queue.queued.last,
-          (NSApp.keyWindow?.firstResponder as? NSTextView)?.selectedRange().location == 0
-        else { return false }
-        editText = last.text
-        editing = last.runId
-        return true
-      },
-    ])
-  }
-}
-
-/// ComposerBanner.tsx attached surface: a tab inset from the card's sides
-/// that sits on the composer's top edge.
-extension View {
-  func composerDrawer(tint: Color? = nil) -> some View {
-    let shape = UnevenRoundedRectangle(topLeadingRadius: Zoom.px(16), topTrailingRadius: Zoom.px(16), style: .continuous)
-    return frame(maxWidth: .infinity, alignment: .leading)
-      .background {
-        shape.fill(Theme.card)
-        if let tint { shape.fill(tint.opacity(0.08)) }
-      }
-      .overlay { shape.strokeBorder(tint.map { $0.opacity(0.28) } ?? Theme.composerOutline) }
-      .frame(maxWidth: Theme.chatContentMaxWidth - 44)
-      .padding(.horizontal, Zoom.px(16))
-      .padding(.top, Zoom.px(8))
-      .frame(maxWidth: .infinity)
-  }
-}
-
-/// Liquid Glass where the system has it, like the sidebar's thread card; the
-/// web's card with an outline and shadow before macOS 26.
-private struct ComposerSurface: ViewModifier {
-  let dark: Bool
-
-  func body(content: Content) -> some View {
-    let shape = RoundedRectangle(cornerRadius: Zoom.px(24), style: .continuous)
-    if #available(macOS 26, *) {
-      content.glassEffect(.regular, in: shape).contentShape(shape)
-    } else {
-      content
-        .background { shape.fill(Theme.card).shadow(color: .black.opacity(dark ? 0 : 0.1), radius: 14, y: 8) }
-        .overlay { shape.strokeBorder(Theme.composerOutline) }
-    }
   }
 }

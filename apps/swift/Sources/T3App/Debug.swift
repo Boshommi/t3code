@@ -408,6 +408,7 @@ enum Debug {
       let xy = value.split(separator: ",").compactMap { Double($0) }
       guard xy.count == 2 else { return }
       let point = view.convert(CGPoint(x: xy[0], y: view.isFlipped ? xy[1] : view.bounds.height - xy[1]), to: nil)
+      trace("click hits \(String(describing: view.hitTest(view.superview?.convert(point, from: nil) ?? point).map { type(of: $0) }))")
       for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
         if let event = NSEvent.mouseEvent(
           with: type, location: point, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,

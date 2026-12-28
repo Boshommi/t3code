@@ -159,6 +159,11 @@ extension CSSColor {
     return CSSColor(oklch: mapped.l, mapped.c, mapped.h).rounded
   }
 
+  /// `themeAccentWithContrast`: `hex` made as light or dark as it takes to read on every surface.
+  public static func accent(_ hex: UInt32, on surfaces: [CSSColor], minimum: Double, dark: Bool) -> CSSColor {
+    gamutMapped(solveLightness(CSSColor(hex: hex).oklch, against: surfaces, minimum: minimum, lighter: dark))
+  }
+
   /// `solveOklchLightness`: moves only the lightness until the color reads on every surface.
   static func solveLightness(
     _ base: (l: Double, c: Double, h: Double), against surfaces: [CSSColor], minimum: Double, lighter: Bool

@@ -345,6 +345,12 @@ import T3Core
           id: "action:add-secret", title: "Add a secret to the message", icon: .symbol(.keyRound),
           searchTerms: ["secret", "api key", "password", "token"], action: .run { perform { Shortcuts.shared.run("composer.addSecret") } }))
     }
+    if model?.thread != nil || model?.draftProjectId != nil {
+      items.append(
+        PaletteItem(
+          id: "action:toggle-plan", title: "Toggle plan mode", icon: .symbol(.listTodo), searchTerms: ["plan", "build", "interaction mode"],
+          action: .run { perform { Shortcuts.shared.run("composer.togglePlan") } }))
+    }
     items += threadActions
     items += sideThreadItems
     items.append(

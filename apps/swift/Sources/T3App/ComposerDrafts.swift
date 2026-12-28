@@ -7,7 +7,6 @@ import T3Core
   struct Draft {
     var text: String
     var images: [ImageDraft]
-    var citations: [AssistantCitation]
     var tokens: [String: String]
     var keys: [PastedKey]
     var allowed: Set<String>
@@ -24,7 +23,7 @@ import T3Core
   static func draft(for key: String) -> Draft? { drafts[key] }
 
   static func keep(_ draft: Draft, for key: String) {
-    let empty = draft.text.isEmpty && draft.images.isEmpty && draft.citations.isEmpty && draft.keys.isEmpty
+    let empty = draft.text.isEmpty && draft.images.isEmpty && draft.keys.isEmpty
     drafts[key] = empty ? nil : draft
     guard let mark = key.range(of: "new:") else { return }
     var shown = rows.shown

@@ -238,8 +238,8 @@ struct ThreadView: View {
         if !model.queue.queued.isEmpty {
           QueueView(thread: model, threadTitle: context.threadTitle)
         }
-        ComposerNotices(thread: model)
       }
+      .padding(.horizontal, Zoom.px(16)).padding(.bottom, Zoom.px(8))
       .padding(onLane(16))
       if model.extras.isProviderSubagent {
         subagentFooter.padding(onLane(16))
@@ -255,7 +255,11 @@ struct ThreadView: View {
           onModelSelection: { selection in Task { await model.setModelSelection(selection) } },
           onRuntimeMode: { mode in Task { await model.setRuntimeMode(mode) } },
           onInteractionMode: { mode in Task { await model.setInteractionMode(mode) } },
-          threadId: model.threadId, canSubmit: context.connectionIssue == nil && !model.details.movedAway, resting: !following)
+          threadId: model.threadId, canSubmit: context.connectionIssue == nil && !model.details.movedAway,
+          defaultRuntimeMode: model.app.flatMap { app in
+            app.threadShell(model.threadId)?["projectId"]?.string.map { app.newThreadDefaults(projectId: $0).runtimeMode }
+          })
+        .padding(.bottom, Zoom.px(20))
         .padding(onLane(16))
       }
     }
@@ -308,8 +312,7 @@ struct ThreadView: View {
         }
         .overlay(alignment: .bottom) {
           composerArea
-            // Measured while full: the resting row must not shrink the room the transcript keeps.
-            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { if following { composerHeight = $0 } }
+            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { composerHeight = $0 }
         }
         // `T3_TERMINAL_INPUT` opens the terminal and types into it, for scripted checks.
         Color.clear.frame(height: 0).task(id: model.rows.count) {
