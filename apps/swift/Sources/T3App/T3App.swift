@@ -23,8 +23,12 @@ struct T3App: App {
     AppState.shown = state
     Shortcuts.shared.install(state)
     // A SwiftPM executable starts as a background process without a Dock icon.
-    NSApplication.shared.setActivationPolicy(.regular)
-    NSApplication.shared.activate()
+    if Debug.unseen {
+      Debug.keepWindowsUnseen()
+    } else {
+      NSApplication.shared.setActivationPolicy(.regular)
+      NSApplication.shared.activate()
+    }
     AppearanceSettingsView.apply(UserDefaults.standard.string(forKey: "appearance") ?? "system")
     Debug.scheduleSnapshot()
     Debug.traceOcclusion()

@@ -88,6 +88,24 @@ enum Debug {
     }
   }
 
+  /// `T3_UNSEEN=1` runs without a Dock icon and with every window transparent and click-through,
+  /// so scripted snapshots neither cover the screen nor take the focus.
+  static let unseen = environment["T3_UNSEEN"] != nil
+
+  @MainActor static func keepWindowsUnseen() {
+    NSApplication.shared.setActivationPolicy(.accessory)
+    for name in [NSWindow.didUpdateNotification, NSWindow.didBecomeKeyNotification] {
+      NotificationCenter.default.addObserver(forName: name, object: nil, queue: nil) { _ in
+        MainActor.assumeIsolated {
+          for window in NSApplication.shared.windows where window.alphaValue != 0 {
+            window.alphaValue = 0
+            window.ignoresMouseEvents = true
+          }
+        }
+      }
+    }
+  }
+
   /// `T3_WINDOW_SIZE=1100x800` sizes the main window at launch, for layout checks.
   @MainActor static func applyWindowSize() {
     guard let size = environment["T3_WINDOW_SIZE"]?.split(separator: "x").compactMap({ Double($0) }), size.count == 2 else { return }
