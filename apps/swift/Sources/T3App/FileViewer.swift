@@ -152,7 +152,7 @@ struct FileActions: View {
   var body: some View {
     if let path = source.path {
       ForEach(files.editors, id: \.self) { editor in
-        Button(editor == "file-manager" ? "Reveal in Finder" : "Open in \(ThreadDetailsPanel.editorLabel(editor))") {
+        Button(editor == "file-manager" ? "Reveal in Finder" : "Open in \(Editors.label(editor))") {
           files.openInEditor(path, editor)
         }
       }

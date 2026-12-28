@@ -29,7 +29,7 @@ import T3Net
   func menu(_ href: String) -> [TranscriptMenuItem] {
     guard let file = ChatFileLink(href, cwd: cwd ?? "") else { return [] }
     var items = editors.map { editor in
-      TranscriptMenuItem(title: editor == "file-manager" ? "Show in Finder" : "Open in \(ThreadDetailsPanel.editorLabel(editor))") {
+      TranscriptMenuItem(title: editor == "file-manager" ? "Show in Finder" : "Open in \(Editors.label(editor))") {
         open(file, in: editor)
       }
     }

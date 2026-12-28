@@ -337,11 +337,7 @@ struct RootView: View {
     } else if let projectId = model.draftProjectId {
       DraftView(model: model, projectId: projectId, serverLabel: state.environments.count > 1 ? state.label(model) : nil)
     } else {
-      ContentUnavailableView(
-        "No thread selected", systemImage: "bubble.left.and.text.bubble.right",
-        description: Text("Pick a thread, or press ⌘N to start one."))
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .workspaceHeader {}
+      HomeView(state: state, model: model)
     }
   }
 }

@@ -344,13 +344,14 @@ final class AppModel {
   var draftSettings = ComposerSettings(modelSelection: .object([:]), runtimeMode: "full-access", interactionMode: "default")
   /// New-thread workspace: the project folder, or a fresh worktree from `draftBaseRef`.
   var draftUsesWorktree = false
+  /// The worktree starts at the branch's latest commit on its remote.
+  var draftStartsFromOrigin = false
   /// The group the draft's thread starts in, from a group heading's New Thread.
   var draftGroup: ThreadGroup?
   var draftBaseRef: String?
   var draftBranches: [BranchRef] = []
   /// Another worktree that already holds the picked branch, where the thread then runs.
   var draftWorktreePath: String?
-  var draftStartsFromOrigin = false
   var draftBranchBusy = false
   var actionError: String?
   /// Archived threads by project, loaded on demand like Settings → Archived.
@@ -616,13 +617,19 @@ final class AppModel {
     Task { try? await connection?.call("shell.openInEditor", payload: ["cwd": .string(cwd), "editor": .string(editor)]) }
   }
 
+  /// `resolveDefaultWorktreeBaseBranch` for a new worktree; else what the folder has checked out.
+  var defaultDraftBranch: BranchRef? {
+    let (current, main) = (draftBranches.first(where: \.current), draftBranches.first(where: \.isDefault))
+    return (draftUsesWorktree ? main ?? current : current ?? main) ?? draftBranches.first
+  }
+
   func loadDraftBranches(projectId: String) async {
     guard let connection, let root = project(projectId)?["workspaceRoot"]?.string else { return }
     let result = try? await connection.call(
       "vcs.listRefs", payload: ["cwd": .string(root), "limit": 200])
     guard draftProjectId == projectId, let refs = result?["refs"]?.array else { return }
     draftBranches = refs.compactMap(BranchRef.init)
-    draftBaseRef = (draftBranches.first(where: \.current) ?? draftBranches.first(where: \.isDefault) ?? draftBranches.first)?.name
+    draftBaseRef = defaultDraftBranch?.name
   }
 
   /// packages/client-runtime/src/operations/commands.ts `startThreadTurn` with a

@@ -29,6 +29,8 @@ final class TerminalSession {
   @ObservationIgnored private var writer: Task<Void, Never>?
   @ObservationIgnored private var size = Size(cols: 120, rows: 32)
   @ObservationIgnored private var scriptedInput = false
+  /// Sent once the shell runs: a project action's command.
+  @ObservationIgnored var firstInput: String?
 
   private struct Size: Equatable {
     var cols: Int
@@ -100,6 +102,10 @@ final class TerminalSession {
       if status == "exited" {
         onExit?()
         return
+      }
+      if let input = firstInput {
+        firstInput = nil
+        send(input)
       }
       if let input = Debug.environment["T3_TERMINAL_INPUT"], !scriptedInput, id == "term-1" {
         scriptedInput = true

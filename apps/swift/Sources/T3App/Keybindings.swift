@@ -212,7 +212,7 @@ struct KeybindingsSettingsView: View {
 }
 
 /// Captures the next key press as a binding value while active.
-private struct KeyRecorder: NSViewRepresentable {
+struct KeyRecorder: NSViewRepresentable {
   let active: Bool
   let captured: (String?) -> Void
 

@@ -14,7 +14,7 @@ struct ThreadView: View {
   @State private var shell: TerminalModel?
   @State private var showingPreview = false
   var assist = ComposerAssist()
-  @AppStorage("threadDetailsShown") private var showingDetails = true
+  @State private var git: SourceControlModel?
   @State private var finding = false
   @State private var findQuery = ""
   @State private var found = ThreadModel.FindResult()
@@ -36,8 +36,6 @@ struct ThreadView: View {
   @State private var following = true
   @State private var composerHeight: CGFloat = 0
   @State private var canvasSize = CGSize.zero
-  /// The details card as a popover, when the canvas is too narrow for it inline.
-  @State private var showingDetailsPopover = false
   /// The prompt "Edit from here" is confirming.
   @State private var rewinding: TranscriptRow?
   /// The MCP server being signed in to, and those signed in since the thread opened.
@@ -121,7 +119,7 @@ struct ThreadView: View {
   /// web, and the lane moves left of it; see `ChatCanvasMetrics`.
   private var canvas: ChatCanvasMetrics {
     ChatCanvasMetrics(
-      detailsOpen: showingDetails && !inSidePane, height: canvasSize.height,
+      detailsOpen: !inSidePane && ThreadPanelVisibility.shared.inline(detailsKey), height: canvasSize.height,
       maxContentWidth: ThemeStore.shared.chatContentMaxWidth, zoom: Zoom.shared.factor)
   }
 
@@ -206,12 +204,24 @@ struct ThreadView: View {
     }
   }
 
-  private var detailsPanel: some View {
-    ThreadDetailsPanel(
-      thread: model, context: context, sourceControl: sourceControl,
-      openChanges: { diffTarget = DiffTarget() },
-      jump: jump(toMessage:), maxHeight: canvasSize.height - Zoom.px(24)
-    )
+  private var detailsKey: String { (model.app?.key ?? "") + model.threadId }
+
+  @ViewBuilder private func detailsPanel(_ maxHeight: CGFloat) -> some View {
+    if let app = model.app {
+      ThreadDetailsPanel(
+        app: app, thread: model, projectId: model.projectId, context: context, git: git,
+        openChanges: { diffTarget = DiffTarget() }, jump: jump(toMessage:), runScript: run(script:), maxHeight: maxHeight)
+    }
+  }
+
+  private func run(script: ProjectScript) {
+    if shell == nil { shell = terminal() }
+    guard let shell else { return model.error = "Open a project folder to run its scripts." }
+    shell.run(script)
+    if script.autoOpenPreview, !script.previewUrl.isEmpty {
+      NotificationCenter.default.post(
+        name: .openInPreview, object: nil, userInfo: ["threadId": model.threadId, "url": script.previewUrl])
+    }
   }
 
   /// The composer floats over the transcript, as on the web, so resting it
@@ -300,15 +310,16 @@ struct ThreadView: View {
           reveal = TranscriptDocument.Reveal(id: entry, serial: (reveal?.serial ?? 0) + 1)
         }
         .overlay(alignment: .topTrailing) {
-          if showingDetails, detailsInline, !inSidePane {
-            detailsPanel.padding(Zoom.px(12))
-          }
+          if canvas.detailsOpen, detailsInline { detailsPanel(canvasSize.height - Zoom.px(24)).padding(Zoom.px(12)) }
         }
         .overlay(alignment: .top) {
           if context.connectionIssue == nil, let error = model.error ?? (AppModel.scriptedComposer == "error" ? "The provider stopped: the connection closed before the turn finished." : nil) {
             ThreadErrorBanner(error: error) { model.error = nil }.padding(.top, Zoom.px(12)).padding(onLane(16))
           }
         }
+        .modifier(DetailsPopover(isPresented: ThreadPanelVisibility.shared.popoverBinding(detailsKey, inline: detailsInline)) {
+          detailsPanel(canvasSize.height - Zoom.px(52))
+        })
         .overlay(alignment: .bottom) {
           composerArea
             .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { composerHeight = $0 }
@@ -332,43 +343,29 @@ struct ThreadView: View {
     .modifier(SideThreadHost(thread: model, context: context, previewShown: $showingPreview))
     .shortcutHandlers(inSidePane ? handlers.filter { ["chat.find", "diff.toggle", "thread.copyReference"].contains($0.key) } : handlers)
     .workspaceHeader {
-      HStack(spacing: Zoom.px(10)) {
-        if !context.projectTitle.isEmpty {
-          Text(context.projectTitle).foregroundStyle(Theme.mutedForeground)
-          Text("/").foregroundStyle(Theme.mutedForeground.opacity(0.6))
-        }
-        if model.extras.isSubagent, let parent = model.parentThreadId {
-          Button(context.threadTitle(parent) ?? "Parent thread") { openThread(parent) }
-            .buttonStyle(.plain).foregroundStyle(Theme.mutedForeground)
-            .accessibilityLabel("Open parent thread: \(context.threadTitle(parent) ?? "Parent thread")")
-          Text("/").foregroundStyle(Theme.mutedForeground.opacity(0.6))
-        }
-        Text(model.deleted ? "Deleted thread" : model.title).fontWeight(.medium).foregroundStyle(Theme.foreground)
-      }
-      .font(.scaled(14))
-      .lineLimit(1)
+      ThreadHeader(thread: model, projectTitle: context.projectTitle, openParent: openThread)
     } trailing: {
       HStack(spacing: Zoom.px(4)) {
-        PanelToggle(icon: .squareMenu, on: detailsInline ? showingDetails : showingDetailsPopover) {
-          if detailsInline { showingDetails.toggle() } else { showingDetailsPopover.toggle() }
+        DetailsToggle(key: detailsKey, inline: detailsInline)
+        HeaderToggle(
+          icon: .panelBottom, label: "Toggle terminal drawer", on: shell != nil, command: "terminal.toggle",
+          unavailable: context.cwd == nil ? "Terminal drawer is unavailable" : nil
+        ) { shell = shell == nil ? terminal() : nil }
+        HeaderToggle(icon: .panelRight, label: "Toggle right panel", on: showingPreview, command: "rightPanel.toggle") {
+          showingPreview.toggle()
         }
-        .help("Toggle thread details")
-        .accessibilityLabel("Thread details")
-        .popover(isPresented: $showingDetailsPopover, arrowEdge: .bottom) { detailsPanel }
-        SideSurfaceToggles(thread: model)
-        PanelToggle(icon: .panelBottom, on: shell != nil) {
-          shell = shell == nil ? terminal() : nil
-        }
-        .help("Toggle terminal drawer (\(Shortcuts.shared.label("terminal.toggle") ?? ""))")
-        .accessibilityLabel("Terminal")
-        PanelToggle(icon: .folder, on: showingPreview && panelSurface == .files) { togglePanel(.files) }
-          .help("Toggle files panel")
-          .accessibilityLabel("Files")
-        PanelToggle(icon: .panelRight, on: showingPreview && panelSurface == .browser) { togglePanel(.browser) }
-          .help("Toggle browser panel (\(Shortcuts.shared.label("preview.toggle") ?? ""))")
-          .accessibilityLabel("Browser")
       }
+      .padding(.trailing, Theme.borderWidth)
     }
+    .modifier(GitFollower(cwd: context.cwd, git: $git) {
+      let next = sourceControl()
+      let thread = model
+      next?.followed = { [weak thread] branch in
+        guard let thread, branch != thread.branch else { return }
+        Task { _ = await thread.dispatch(ThreadCommands.move(threadId: thread.threadId, branch: branch, worktreePath: thread.worktreePath)) }
+      }
+      return next
+    })
     .onChange(of: model.checkpoints.count) {
       // `T3_OPEN_DIFF=latest` opens the newest checkpoint's diff, for screenshots.
       if Debug.environment["T3_OPEN_DIFF"] == "latest", diffTarget == nil,
@@ -455,7 +452,8 @@ struct ThreadView: View {
       action(shell)
       return true
     }
-    return [
+    let scripts = model.app.flatMap { app in model.projectId.map { ProjectScriptStore(app: app, projectId: $0).scripts } } ?? []
+    var handlers: [String: () -> Bool] = [
       "chat.find": {
         // A focused file or terminal has its own find bar.
         if FocusedFind.show() { return true }
@@ -478,7 +476,7 @@ struct ThreadView: View {
       "terminal.previous": { shell?.cycle(-1) ?? false },
       "terminal.next": { shell?.cycle(1) ?? false },
       "threadPanel.toggle": {
-        showingDetails.toggle()
+        ThreadPanelVisibility.shared.toggle(detailsKey, inline: detailsInline)
         return true
       },
       "diff.toggle": {
@@ -505,15 +503,18 @@ struct ThreadView: View {
       },
       // OpenInPickerShortcut.ts: the thread's folder in the preferred editor.
       "editor.openFavorite": {
-        let preferred = UserDefaults.standard.string(forKey: "preferredEditor") ?? ""
-        let editors = context.editors
-        guard let cwd = context.cwd,
-          let editor = editors.contains(preferred) ? preferred : editors.first(where: { $0 != "file-manager" }) ?? editors.first
-        else { return false }
-        Task { try? await model.connection.call("shell.openInEditor", payload: ["cwd": .string(cwd), "editor": .string(editor)]) }
+        guard let cwd = context.cwd, let editor = Editors.preferred(context.editors) else { return false }
+        Editors.open(cwd, in: editor, on: model.connection)
         return true
       },
     ]
+    for script in scripts {
+      handlers[script.keyCommand] = {
+        run(script: script)
+        return true
+      }
+    }
+    return handlers
   }
 
   private var findBar: some View {
@@ -791,67 +792,86 @@ struct DraftView: View {
   let projectId: String
   /// The server the thread starts on, when there are several.
   var serverLabel: String?
-  @State private var showingDetails = true
-  @State private var showingDetailsPopover = false
   @State private var choosingBranch = false
   @State private var hasShoulderTab = false
   @State private var canvasSize = CGSize.zero
-  @AppStorage("preferredEditor") private var preferredEditor = ""
+  @State private var git: SourceControlModel?
+  @State private var shell: TerminalModel?
 
   private var canvas: ChatCanvasMetrics {
     ChatCanvasMetrics(
-      detailsOpen: showingDetails, height: canvasSize.height,
+      detailsOpen: ThreadPanelVisibility.shared.inline(detailsKey), height: canvasSize.height,
       maxContentWidth: ThemeStore.shared.chatContentMaxWidth, zoom: Zoom.shared.factor)
   }
   private var detailsInline: Bool { canvas.detailsCardInline(width: canvasSize.width) }
   private var lane: (x: CGFloat, width: CGFloat) { canvas.lane(width: canvasSize.width) }
+  private var detailsKey: String { model.key + model.draftThreadId }
 
-  private var projectTitle: String { model.project(projectId)?["title"]?.string ?? "project" }
-  private var editors: [String] { model.config["availableEditors"]?.array?.compactMap(\.string) ?? [] }
-  private var editor: String? {
-    editors.contains(preferredEditor) ? preferredEditor : editors.first { $0 != "file-manager" } ?? editors.first
-  }
+  private var project: JSON? { model.project(projectId) }
+  private var projectTitle: String { model.isScratch(project) ? "No project" : project?["title"]?.string ?? "project" }
+  private var root: String? { model.draftWorktreePath ?? project?["workspaceRoot"]?.string }
 
   var body: some View {
     // `project(_:)` reads the unobserved shell; `sections` changes with it, so a
     // project added just before this draft opened shows its title once it lands.
     let _ = model.sections
-    DraftHeroLayout(gap: hasShoulderTab ? 0 : Zoom.px(16)) {
-      (Text("What should we build in ") + Text(projectTitle).fontWeight(.medium) + Text("?"))
-        .font(.scaled(30)).tracking(-0.5).foregroundStyle(Theme.foreground)
-        .multilineTextAlignment(.center).lineLimit(2)
-      VStack(spacing: 0) {
-        composer
-        DraftToolbar(model: model, serverLabel: serverLabel, choosingBranch: $choosingBranch)
-          .padding(.horizontal, Zoom.px(16))
+    VStack(spacing: 0) {
+      DraftHeroLayout(gap: hasShoulderTab ? 0 : Zoom.px(16)) {
+        DraftHero(app: model, projectId: projectId, wide: (NSApp.mainWindow?.frame.width ?? 1400) / Zoom.shared.factor >= 1024)
+        VStack(spacing: 0) {
+          composer
+          DraftToolbar(model: model, serverLabel: serverLabel, choosingBranch: $choosingBranch)
+            .padding(.horizontal, Zoom.px(16))
+        }
       }
-    }
-    .onPreferenceChange(ComposerShoulderTab.self) { hasShoulderTab = $0 }
-    // The thread view's lane, clear of the details card; the composer overhangs it by 16.
-    .frame(width: lane.width + 2 * Zoom.px(16))
-    .padding(.leading, max(0, lane.x - Zoom.px(16)))
-    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
-    .onGeometryChange(for: CGSize.self) { $0.size } action: { canvasSize = $0 }
-    .overlay(alignment: .topTrailing) {
-      if showingDetails, detailsInline { details.padding(Zoom.px(12)) }
+      .onPreferenceChange(ComposerShoulderTab.self) { hasShoulderTab = $0 }
+      // The thread view's lane, clear of the details card; the composer overhangs it by 16.
+      .frame(width: lane.width + 2 * Zoom.px(16))
+      .padding(.leading, max(0, lane.x - Zoom.px(16)))
+      .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+      .onGeometryChange(for: CGSize.self) { $0.size } action: { canvasSize = $0 }
+      .overlay(alignment: .topTrailing) {
+        if canvas.detailsOpen, detailsInline { details(canvasSize.height - Zoom.px(24)).padding(Zoom.px(12)) }
+      }
+      .modifier(DetailsPopover(isPresented: ThreadPanelVisibility.shared.popoverBinding(detailsKey, inline: detailsInline)) {
+        details(canvasSize.height - Zoom.px(52))
+      })
+      if let shell {
+        Divider()
+        TerminalPanel(model: shell) { self.shell = nil }
+      }
     }
     .background(Theme.background)
     .navigationTitle("New thread")
     .workspaceHeader {
-      HStack(spacing: Zoom.px(10)) {
-        Text(projectTitle).foregroundStyle(Theme.mutedForeground)
-        Text("/").foregroundStyle(Theme.mutedForeground.opacity(0.6))
-        Text("New thread").fontWeight(.medium).foregroundStyle(Theme.foreground)
+      HStack(spacing: Zoom.px(12)) {
+        ProjectCrumb(app: model, projectId: projectId, title: projectTitle)
+        CrumbSlash()
+        Text("New thread").foregroundStyle(Theme.foreground)
+        Spacer(minLength: 0)
       }
-      .font(.scaled(14))
-      .lineLimit(1)
+      .textStyle(.sm, .medium).lineLimit(1)
+      .frame(maxWidth: .infinity, maxHeight: .infinity)
+      .background {
+        Color.clear.contentShape(Rectangle()).webContextMenu {
+          WebMenuItem("Project settings", icon: .settings) {
+            NotificationCenter.default.post(name: .showSettings, object: SettingsPage.projects)
+          }
+        }
+      }
     } trailing: {
-      PanelToggle(icon: .squareMenu, on: detailsInline ? showingDetails : showingDetailsPopover) {
-        if detailsInline { showingDetails.toggle() } else { showingDetailsPopover.toggle() }
+      HStack(spacing: Zoom.px(4)) {
+        DetailsToggle(key: detailsKey, inline: detailsInline)
+        HeaderToggle(
+          icon: .panelBottom, label: "Toggle terminal drawer", on: shell != nil, command: "terminal.toggle",
+          unavailable: root == nil ? "Terminal drawer is unavailable" : nil, action: toggleTerminal)
+        HeaderToggle(icon: .panelRight, label: "Toggle right panel", on: false, unavailable: "Right panel is unavailable") {}
       }
-      .help("Toggle thread details")
-      .accessibilityLabel("Thread details")
-      .popover(isPresented: $showingDetailsPopover, arrowEdge: .bottom) { details }
+      .padding(.trailing, Theme.borderWidth)
+    }
+    .modifier(GitFollower(cwd: root, git: $git) { model.sourceControl(projectId: projectId, threadId: nil, worktreePath: model.draftWorktreePath) })
+    .task(id: model.viewConnection.map(ObjectIdentifier.init)) {
+      if let connection = model.viewConnection { await SessionScopes.shared.load(connection) }
     }
     .shortcutHandlers([
       "composer.workspace": {
@@ -864,7 +884,32 @@ struct DraftView: View {
         choosingBranch = true
         return true
       },
+      "threadPanel.toggle": {
+        ThreadPanelVisibility.shared.toggle(detailsKey, inline: detailsInline)
+        return true
+      },
+      "terminal.toggle": {
+        toggleTerminal()
+        return true
+      },
     ])
+  }
+
+  private func toggleTerminal() { shell = shell == nil ? terminal : nil }
+
+  /// The thread keeps the draft's id, so its shells stay with it.
+  private var terminal: TerminalModel? { model.terminal(projectId: projectId, threadId: model.draftThreadId, worktreePath: model.draftWorktreePath) }
+
+  private func details(_ maxHeight: CGFloat) -> some View {
+    ThreadDetailsPanel(
+      app: model, thread: nil, projectId: projectId,
+      context: ThreadContext(
+        projectTitle: projectTitle, environmentLabel: serverLabel ?? model.label,
+        editors: model.config["availableEditors"]?.array?.compactMap(\.string) ?? [], cwd: root),
+      git: git, runScript: { script in
+        if shell == nil { shell = terminal }
+        shell?.run(script)
+      }, maxHeight: maxHeight)
   }
 
   private var composer: some View {
@@ -885,25 +930,6 @@ struct DraftView: View {
       onRuntimeMode: { model.draftSettings.runtimeMode = $0 },
       onInteractionMode: { model.draftSettings.interactionMode = $0 })
       .id("\(model.key)new:\(projectId)")
-  }
-
-  /// The draft's details card: where the thread will run.
-  private var details: some View {
-    VStack(alignment: .leading, spacing: 0) {
-      DetailsRow(icon: .laptop, title: serverLabel ?? model.label)
-      if let cwd = model.project(projectId)?["workspaceRoot"]?.string, let editor {
-        DetailsRow(icon: .externalLink, title: "Open in \(ThreadDetailsPanel.editorLabel(editor))") {
-          model.openInEditor(cwd: cwd, editor: editor)
-        } menu: {
-          ForEach(editors, id: \.self) { id in
-            Button(ThreadDetailsPanel.editorLabel(id)) { preferredEditor = id }
-          }
-        }
-      }
-    }
-    .padding(Zoom.px(8))
-    .frame(width: ThreadDetailsPanel.width)
-    .glassCard(cornerRadius: Zoom.px(24))
   }
 }
 

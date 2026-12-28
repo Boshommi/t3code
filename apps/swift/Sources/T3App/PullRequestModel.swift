@@ -37,6 +37,8 @@ final class PullRequestModel {
   var mergeMethodChoice: String?
   /// Line comments held back until the review is submitted.
   private(set) var drafts: [ReviewCommentDraft]
+  /// Reads no more than the thread details card's row shows.
+  @ObservationIgnored var detailOnly = false
 
   init(ref: PullRequestRef, connection: RpcConnection, environment: JSON) {
     self.ref = ref
@@ -52,8 +54,8 @@ final class PullRequestModel {
   func load() async {
     let payload = JSON.object(ref.payload)
     async let detail = connection.call("pullRequests.detail", payload: payload)
-    async let activity = try? connection.call("pullRequests.activity", payload: payload)
-    async let guide = try? connection.call("pullRequests.reviewGuide", payload: payload)
+    async let activity = detailOnly ? nil : try? connection.call("pullRequests.activity", payload: payload)
+    async let guide = detailOnly ? nil : try? connection.call("pullRequests.reviewGuide", payload: payload)
     if session == nil {
       session = try? await connection.get("/api/auth/session")
       if let settings = try? await connection.call("server.getSettings", payload: [:]) {
@@ -74,6 +76,7 @@ final class PullRequestModel {
     }
     if let activity = await activity { self.activity = activity }
     if let guide = await guide { self.guide = guide }
+    if detailOnly { return }
     async let stack: Void = loadStack()
     async let viewed: Void = loadViewed()
     _ = await (stack, viewed)

@@ -119,7 +119,7 @@ struct DraftToolbar: View {
   }
 }
 
-private struct StartFromRemote: View {
+struct StartFromRemote: View {
   @Binding var isOn: Bool
 
   var body: some View {
@@ -145,8 +145,8 @@ extension AppModel {
   func chooseDraftWorkspace(worktree: Bool) {
     guard worktree != draftUsesWorktree else { return }
     draftUsesWorktree = worktree
-    if worktree { draftWorktreePath = nil }
-    if !worktree, draftWorktreePath == nil, let current = draftBranches.first(where: \.current) { draftBaseRef = current.name }
+    draftWorktreePath = nil
+    draftBaseRef = defaultDraftBranch?.name
   }
 
   /// The branch a worktree starts from; in the current checkout, the branch to check out there.

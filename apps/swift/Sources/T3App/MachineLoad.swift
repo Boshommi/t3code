@@ -2,15 +2,15 @@ import SwiftUI
 import T3Core
 import T3Net
 
-/// ThreadMachineLoad.tsx: the machine's CPU, memory and disk. Read when shown, when the app
-/// comes forward, when the server's warnings change and on Refresh; never on a timer.
+/// ThreadDetailsMachineLoad.tsx: the machine's CPU, memory and disk. Read when shown, when the app
+/// comes forward, when the server's warnings change and when pointed at; never on a timer.
 struct MachineLoadSection: View {
   let app: AppModel
   @Environment(\.rpcConnection) private var connection
   @State private var resources: HostResources?
-  @State private var failure: String?
-  @State private var showingDisks = false
   @State private var reads = 0
+
+  private typealias Tone = DetailsUsageRow<AnyView>.Tone
 
   private struct Trigger: Equatable {
     let connection: ObjectIdentifier?
@@ -18,103 +18,122 @@ struct MachineLoadSection: View {
     let reads: Int
   }
 
+  private struct Row {
+    let label, value: String
+    let fill: Double?
+    let tone: Tone
+    let tooltip: AnyView
+  }
+
   var body: some View {
-    VStack(alignment: .leading, spacing: 0) {
-      HStack {
-        DetailsHeading("Machine load")
-        Spacer()
-        Button { reads += 1 } label: { Icon(.refreshCw, size: 12) }
-          .buttonStyle(.plain).foregroundStyle(Theme.mutedForeground).padding(.trailing, Zoom.px(10))
-          .help("Refresh").accessibilityLabel("Refresh machine load")
-      }
+    Group {
       if let resources {
-        if let cpu = resources.cpu {
-          UsageMeter(
-            title: "CPU", value: "\(Int((min(1, max(0, cpu)) * 100).rounded()))% of \(resources.cpuCount) cores", share: cpu,
-            tint: tint(.cpu))
-        }
-        meter("Memory", resources.memory, .memory)
-        if let storage = resources.storage {
-          Button { showingDisks.toggle() } label: { meter("Disk", storage, .disk) }
-            .buttonStyle(.plain).disabled(resources.disks.count < 2)
-            .help(resources.disks.count < 2 ? "" : showingDisks ? "Hide the storage breakdown" : "Show every disk")
-          if showingDisks {
-            ForEach(resources.disks) { disk in
-              UsageMeter(
-                title: disk.name, value: "\(Bytes.format(disk.usage.free)) free", share: Double(disk.usage.percent) / 100,
-                tint: Theme.mutedForeground, tag: disk.holdsT3 ? "T3" : nil)
-              .padding(.leading, Zoom.px(12))
-            }
+        let rows = rows(resources)
+        let (labels, values) = (rows.map(\.label), rows.map(\.value))
+        DetailsSection {
+          ForEach(rows, id: \.label) { row in
+            DetailsUsageRow(label: row.label, fill: row.fill, tone: row.tone, value: row.value, labels: labels, values: values) { row.tooltip }
           }
         }
-        if let io = app.hostPressure?[.io], io != .none {
-          HStack {
-            Text("Disk I/O")
-            Spacer()
-            Text(io == .severe ? "Tasks are waiting" : "Busy").foregroundStyle(tint(.io))
-          }
-          .font(.scaled(12)).padding(.horizontal, Zoom.px(10)).padding(.vertical, Zoom.px(4))
-        }
+        .onHover { if $0 { reads += 1 } }
       } else {
-        Text(failure ?? "Reading…").font(.scaled(12)).foregroundStyle(Theme.mutedForeground).padding(.horizontal, Zoom.px(10))
+        Color.clear.frame(height: 0)
       }
     }
     .task(id: Trigger(connection: connection.map(ObjectIdentifier.init), levels: app.hostPressure?.levels, reads: reads)) {
       guard let connection else { return }
-      do {
-        resources = HostResources(try await connection.call("server.getHostResources", payload: [:]))
-        failure = nil
-      } catch {
-        if resources == nil { failure = "Not reported by this server." }
-      }
+      if let next = try? await connection.call("server.getHostResources", payload: [:]) { resources = HostResources(next) }
     }
+    .onChange(of: connection.map(ObjectIdentifier.init)) { resources = nil }
     .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in reads += 1 }
   }
 
-  private func meter(_ title: String, _ usage: HostResources.Usage, _ kind: HostPressure.Kind) -> some View {
-    UsageMeter(
-      title: title, value: "\(Bytes.format(usage.used)) / \(Bytes.format(usage.total))", share: Double(usage.percent) / 100,
-      tint: tint(kind))
+  private func rows(_ resources: HostResources) -> [Row] {
+    let note = { (text: String) in AnyView(Text(text).foregroundStyle(Theme.foreground)) }
+    let percent = resources.cpu.map { (min(1, max(0, $0)) * 100).rounded() }
+    let memory = resources.memory
+    var rows = [
+      Row(
+        label: "CPU", value: percent.map { "\(Int($0))%" } ?? "Unavailable", fill: percent, tone: tone(.cpu),
+        tooltip: note(
+          tone(.cpu) == .normal ? "\(resources.cpuCount) CPU\(resources.cpuCount == 1 ? "" : "s")" : "Some tasks are waiting for a free CPU.")),
+      Row(
+        label: "Memory", value: Self.used(memory), fill: memory.total > 0 ? Double(memory.percent) : nil, tone: tone(.memory),
+        tooltip: note(
+          tone(.memory) == .normal ? "\(Bytes.format(memory.free)) available" : "Agents keep waiting while the system frees up memory.")),
+    ]
+    if let storage = resources.storage {
+      rows.append(
+        Row(
+          label: "Disk", value: Self.used(storage), fill: Double(storage.percent), tone: tone(.disk),
+          tooltip: AnyView(DiskTooltip(resources: resources, storage: storage, level: app.hostPressure?[.disk] ?? .none))))
+    }
+    if tone(.io) != .normal {
+      rows.append(
+        Row(
+          label: "Disk I/O", value: tone(.io) == .error ? "High wait time" : "Elevated wait time", fill: nil, tone: tone(.io),
+          tooltip: note("Some tasks are waiting for disk reads or writes.")))
+    }
+    return rows
   }
 
-  private func tint(_ kind: HostPressure.Kind) -> Color {
+  static func used(_ usage: HostResources.Usage) -> String { "\(Bytes.format(usage.used)) / \(Bytes.format(usage.total))" }
+
+  private func tone(_ kind: HostPressure.Kind) -> Tone {
     switch app.hostPressure?[kind] ?? .none {
-    case .severe: Theme.error
-    case .elevated: Theme.warning
-    case .none: Theme.primary
+    case .severe: .error
+    case .elevated: .warning
+    case .none: .normal
     }
   }
 }
 
-/// A label and value over a thin bar.
-struct UsageMeter: View {
-  let title: String
-  let value: String
-  let share: Double
-  var tint: Color = Theme.primary
-  var tag: String?
+private struct DiskTooltip: View {
+  let resources: HostResources
+  let storage: HostResources.Usage
+  let level: HostPressure.Level
 
   var body: some View {
-    VStack(spacing: Zoom.px(4)) {
-      HStack(spacing: Zoom.px(4)) {
-        Text(title).lineLimit(1)
-        if let tag {
-          Text(tag).font(.scaled(10, weight: .semibold)).padding(.horizontal, Zoom.px(4))
-            .background(Theme.accent, in: RoundedRectangle(cornerRadius: Zoom.px(4)))
-            .help("T3 Code keeps its data here")
-        }
-        Spacer(minLength: Zoom.px(8))
-        Text(value).foregroundStyle(Theme.mutedForeground).monospacedDigit().lineLimit(1)
+    let disks = resources.disks
+    VStack(alignment: .leading, spacing: Zoom.px(2)) {
+      switch level {
+      case .severe:
+        Text("Almost out of disk space · \(Bytes.format(storage.free)) free").foregroundStyle(Theme.errorForeground)
+        Text("Agents fail once the disk is full. Free space or remove unused worktrees.").foregroundStyle(Theme.mutedForeground)
+      case .elevated:
+        Text("Running low on disk space · \(Bytes.format(storage.free)) free").foregroundStyle(Theme.warningForeground)
+      case .none: EmptyView()
       }
-      .font(.scaled(12))
-      Capsule().fill(Theme.muted).frame(height: Zoom.px(4))
-        .overlay {
-          GeometryReader { bar in Capsule().fill(tint).frame(width: bar.size.width * min(1, max(0, share))) }
+      if level != .none { line }
+      if disks.count > 1, let all = resources.combined {
+        Text("\(Bytes.format(all.free)) free across \(disks.count) disks").foregroundStyle(Theme.foreground)
+        Text("\(MachineLoadSection.used(all)) used (\(all.percent)%)").foregroundStyle(Theme.mutedForeground)
+      } else {
+        Text("\(Bytes.format(storage.free)) free of \(Bytes.format(storage.total))").foregroundStyle(Theme.foreground)
+        Text("\(storage.percent)% used" + (disks.count == 1 ? " · 1 disk · \(disks[0].name)" : "")).foregroundStyle(Theme.mutedForeground)
+      }
+      if disks.count > 1 {
+        line
+        Grid(alignment: .trailingFirstTextBaseline, horizontalSpacing: Zoom.px(12), verticalSpacing: Zoom.px(2)) {
+          ForEach(disks) { disk in
+            GridRow {
+              HStack(alignment: .firstTextBaseline, spacing: Zoom.px(6)) {
+                Text(disk.name).lineLimit(1)
+                if disk.holdsT3 { Text("T3").textStyle(.xs3).foregroundStyle(Theme.mutedForeground) }
+              }
+              .gridColumnAlignment(.leading)
+              Text(MachineLoadSection.used(disk.usage)).foregroundStyle(Theme.foreground.opacity(0.8))
+              Text("\(disk.usage.percent)%").foregroundStyle(Theme.mutedForeground)
+            }
+          }
         }
+        .monospacedDigit()
+      }
     }
-    .padding(.horizontal, Zoom.px(10)).padding(.vertical, Zoom.px(5))
-    .contentShape(Rectangle())
-    .accessibilityElement(children: .combine)
+  }
+
+  private var line: some View {
+    Rectangle().fill(Theme.border.opacity(0.6)).frame(height: Theme.borderWidth).padding(.vertical, Zoom.px(4))
   }
 }
 
