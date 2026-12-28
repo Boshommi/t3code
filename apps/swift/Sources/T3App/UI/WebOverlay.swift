@@ -614,16 +614,20 @@ private struct WebDialogSurface: ViewModifier {
 struct WebDialogAction: View {
   let title: String
   var variant = WebButtonVariant.default
+  var size = WebButtonSize.default
   var loading = false
   let action: () -> Void
   @Environment(\.webOverlayModel) private var model
 
-  init(_ title: String, variant: WebButtonVariant = .default, loading: Bool = false, action: @escaping () -> Void) {
-    (self.title, self.variant, self.loading, self.action) = (title, variant, loading, action)
+  init(
+    _ title: String, variant: WebButtonVariant = .default, size: WebButtonSize = .default, loading: Bool = false,
+    action: @escaping () -> Void
+  ) {
+    (self.title, self.variant, self.size, self.loading, self.action) = (title, variant, size, loading, action)
   }
 
   var body: some View {
-    WebButton(title, variant: variant, loading: loading, action: action)
+    WebButton(title, variant: variant, size: size, loading: loading, action: action)
       .keyboardShortcut(.defaultAction)
       .onAppear { model?.hasDefaultAction = true }
   }

@@ -134,32 +134,49 @@ public struct HostPressure: Equatable, Sendable {
     return calendar.date(bySettingHour: 9, minute: 0, second: 0, of: day) ?? day
   }
 
-  public static func title(_ kind: Kind, name: String) -> String {
+  /// `hostPressureTitle`.
+  public static func title(_ kind: Kind, name: String?) -> String {
     switch kind {
-    case .memory: "\(name) is low on memory"
-    case .disk: "\(name) is almost out of disk space"
-    case .io: "Disk I/O waits on \(name)"
-    case .cpu: "\(name) is overloaded"
+    case .memory: name.map { "\($0) is low on memory" } ?? "Low on memory"
+    case .disk: name.map { "\($0) is almost out of disk space" } ?? "Almost out of disk space"
+    case .io: name.map { "Disk I/O waits on \($0)" } ?? "Disk I/O waits"
+    case .cpu: name.map { "\($0) is overloaded" } ?? "Machine overloaded"
     }
   }
 
-  public func explanation(_ kind: Kind) -> String {
+  /// `hostPressureSummary`, for several machines' first warnings.
+  public static func summary(_ kinds: [Kind]) -> String {
+    let count = kinds.count
+    guard let kind = kinds.first, kinds.allSatisfy({ $0 == kind }) else { return "\(count) machines need attention" }
+    switch kind {
+    case .memory: return "\(count) machines are low on memory"
+    case .disk: return "\(count) machines are almost out of disk space"
+    case .io: return "\(count) machines have disk I/O waits"
+    case .cpu: return "\(count) machines are overloaded"
+    }
+  }
+
+  /// `hostPressureExplanation`; without one machine's reading it leaves out the numbers.
+  public static func explanation(_ kind: Kind, _ pressure: HostPressure?) -> String {
     switch kind {
     case .memory:
-      guard let macMemory else {
-        return "Agents keep waiting while the system frees up memory, so they may stop responding. Stopping the largest agent helps the rest."
-      }
-      guard let bytes = macMemory.agentBytes else {
-        return "macOS can include local agents and their tools in T3 Code’s memory total."
-      }
-      return "Local agents and their tools use about \(Bytes.format(bytes)). macOS can include this in T3 Code’s memory total."
+      return pressure?.macMemoryMessage
+        ?? "Agents keep waiting while the system frees up memory, so they may stop responding. Stopping the largest agent helps the rest."
     case .disk:
       let advice = "Remove worktrees you no longer need."
-      guard let diskFreeBytes else { return "Agents fail once the disk is full. \(advice)" }
-      return "\(Bytes.format(diskFreeBytes)) left where T3 Code keeps its data and worktrees. Agents fail once it is full. \(advice)"
+      guard let free = pressure?.diskFreeBytes else { return "Agents fail once the disk is full. \(advice)" }
+      return "\(Bytes.format(free)) left where T3 Code keeps its data and worktrees. Agents fail once it is full. \(advice)"
     case .cpu: return "Some tasks are waiting for a free CPU."
     case .io: return "Some tasks are waiting for disk reads or writes."
     }
+  }
+
+  public var macMemoryMessage: String? {
+    guard let macMemory else { return nil }
+    guard let bytes = macMemory.agentBytes else {
+      return "macOS can include local agents and their tools in T3 Code’s memory total."
+    }
+    return "Local agents and their tools use about \(Bytes.format(bytes)). macOS can include this in T3 Code’s memory total."
   }
 }
 
@@ -213,6 +230,8 @@ public struct HostResources: Equatable, Sendable {
   public let disks: [Disk]
   /// Nil when mounts overlap (a WSL disk inside a Windows drive).
   public let combined: Usage?
+  /// Whether `storage` is the volume T3 stores its data on.
+  public let storageHoldsT3: Bool
 
   public init(_ json: JSON) {
     sampledAt = json["sampledAt"]?.number ?? 0
@@ -233,9 +252,9 @@ public struct HostResources: Equatable, Sendable {
     combined = disks.isEmpty || (wsl > 0 && wsl < mounted.count)
       ? nil : Usage(free: disks.reduce(0) { $0 + $1.usage.free }, total: disks.reduce(0) { $0 + $1.usage.total })
     if let free = json["diskFreeBytes"]?.number, let total = json["diskTotalBytes"]?.number, total > 0 {
-      storage = Usage(free: free, total: total)
+      (storage, storageHoldsT3) = (Usage(free: free, total: total), true)
     } else {
-      storage = combined ?? disks.first?.usage
+      (storage, storageHoldsT3) = (combined ?? disks.first?.usage, false)
     }
   }
 }

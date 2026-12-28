@@ -74,6 +74,7 @@ struct HandoffDialog: View {
   @State private var projects: [String: String] = [:]
   @Environment(\.webDismiss) private var dismiss
 
+  /// `defaultHandoffTarget`: several machines with none picked leave the choice blank.
   private var chosen: JSON? {
     let movable = options?.filter(movable) ?? []
     return movable.first { $0["environmentId"]?.string == picked } ?? movable.first

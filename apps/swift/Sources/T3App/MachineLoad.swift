@@ -179,97 +179,160 @@ struct HostPressureButton: View {
   var body: some View {
     let warnings = warnings
     if let first = warnings.first {
-      let title = HostPressure.title(first.kinds[0], name: first.name)
+      let title =
+        warnings.count == 1 ? HostPressure.title(first.kinds[0], name: first.name) : HostPressure.summary(warnings.map { $0.kinds[0] })
       Button { showing.toggle() } label: {
-        Icon(.triangleAlert, size: 16).foregroundStyle(ThreadBadge.Tone.warningText)
+        Icon(.triangleAlert, size: 16).foregroundStyle(Theme.warningForeground)
           .frame(width: Zoom.px(32), height: Zoom.px(32))
-          .background(hovered || showing ? Theme.sidebarRowHover : .clear, in: RoundedRectangle(cornerRadius: Zoom.px(8)))
+          .background(hovered || showing ? Theme.sidebarRowHover : .clear, in: rounded(Theme.Radius.md))
           .contentShape(Rectangle())
       }
-      .buttonStyle(.plain)
+      .buttonStyle(.webBare)
       .onHover { hovered = $0 }
-      .help(title).accessibilityLabel(title)
-      .popover(isPresented: $showing, arrowEdge: .top) {
-        VStack(alignment: .leading, spacing: Zoom.px(16)) {
-          ForEach(warnings) { warning in
-            HostPressureDetails(
-              app: warning.app, name: warning.name, environmentId: warning.environmentId, pressure: warning.pressure, kinds: warning.kinds,
-              showing: $showing)
+      .webTooltip(title, describes: false).accessibilityLabel(title)
+      .webPopover(isPresented: $showing, side: .top, align: .end, width: 320, padding: .compact) { details(warnings) }
+    }
+  }
+
+  private func details(_ warnings: [Warning]) -> some View {
+    VStack(alignment: .leading, spacing: 0) {
+      if warnings.count == 1 {
+        explanations(warnings[0].kinds, warnings[0].pressure, name: warnings[0].name)
+        agents(warnings[0])
+      } else {
+        let kinds = HostPressure.Kind.allCases.filter { kind in warnings.contains { $0.kinds.contains(kind) } }
+        explanations(kinds, nil, name: nil)
+        ForEach(warnings) { warning in
+          VStack(alignment: .leading, spacing: 0) {
+            Text(warning.name).textStyle(.xs, .medium).lineLimit(1)
+            if kinds.count > 1 {
+              note(warning.kinds.map { HostPressure.title($0, name: nil) }.joined(separator: " · ")).padding(.top, Zoom.px(2))
+            }
+            if warning.kinds.contains(.memory), let message = warning.pressure.macMemoryMessage { note(message).padding(.top, Zoom.px(4)) }
+            agents(warning)
           }
+          .frame(maxWidth: .infinity, alignment: .leading)
+          .padding(.top, Zoom.px(8)).overlay(alignment: .top) { hairline }.padding(.top, Zoom.px(12))
         }
-        .padding(Zoom.px(14))
-        .frame(width: Zoom.px(340), alignment: .leading)
+      }
+      dismissals(warnings)
+    }
+  }
+
+  private var hairline: some View { Theme.border.opacity(0.6).frame(height: 1) }
+
+  private func note(_ text: String) -> some View {
+    Text(text).textStyle(.xs2).foregroundStyle(Theme.mutedForeground).fixedSize(horizontal: false, vertical: true)
+  }
+
+  private func explanations(_ kinds: [HostPressure.Kind], _ pressure: HostPressure?, name: String?) -> some View {
+    VStack(alignment: .leading, spacing: Zoom.px(12)) {
+      ForEach(kinds, id: \.self) { kind in
+        VStack(alignment: .leading, spacing: Zoom.px(4)) {
+          WebPopoverTitle(HostPressure.title(kind, name: name))
+          note(HostPressure.explanation(kind, pressure)).frame(maxWidth: Zoom.px(256), alignment: .leading)
+        }
       }
     }
+  }
+
+  @ViewBuilder private func agents(_ warning: Warning) -> some View {
+    if !warning.pressure.agents.isEmpty {
+      VStack(spacing: Zoom.px(4)) {
+        ForEach(warning.pressure.agents.indices, id: \.self) {
+          HostPressureAgentRow(app: warning.app, agent: warning.pressure.agents[$0], byCPU: warning.pressure.ranksByCPU) { showing = false }
+        }
+      }
+      .padding(.top, Zoom.px(8))
+    }
+  }
+
+  private func dismissals(_ warnings: [Warning]) -> some View {
+    let hide = { (hide: HostPressure.Hide) in
+      showing = false
+      for warning in warnings {
+        HostPressureDismissals.shared.hide(warning.kinds, of: warning.pressure, environmentId: warning.environmentId, hide)
+      }
+    }
+    return VStack(alignment: .leading, spacing: Zoom.px(4)) {
+      Text("Dismiss notice").textStyle(.xs).foregroundStyle(Theme.mutedForeground)
+      VStack(spacing: 0) {
+        if warnings.allSatisfy(\.pressure.canHideUntilClear) { dismissal("Until it clears", .circleCheck) { hide(.untilClear) } }
+        dismissal("For 1 hour", .clock) { hide(.hour) }
+        dismissal("Until tomorrow", .calendarClock) { hide(.tomorrow) }
+      }
+      .padding(.horizontal, -Zoom.px(8))
+    }
+    .padding(.top, Zoom.px(8)).overlay(alignment: .top) { hairline }.padding(.top, Zoom.px(12))
+    .accessibilityElement(children: .contain).accessibilityLabel("Dismiss notice")
+  }
+
+  private func dismissal(_ title: String, _ icon: Lucide, action: @escaping () -> Void) -> some View {
+    Button(action: action) {
+      HStack(spacing: Zoom.px(6)) {
+        Icon(icon, size: 16)
+        Text(title)
+        Spacer(minLength: 0)
+      }
+    }
+    .buttonStyle(.web(.ghost, size: .compact, fill: true))
   }
 }
 
-private struct HostPressureDetails: View {
+private struct HostPressureAgentRow: View {
   let app: AppModel
-  let name: String
-  let environmentId: String
-  let pressure: HostPressure
-  let kinds: [HostPressure.Kind]
-  @Binding var showing: Bool
-  @State private var stopping: String?
+  let agent: HostPressure.Agent
+  let byCPU: Bool
+  let close: () -> Void
+  @State private var stopping = false
 
   var body: some View {
-    VStack(alignment: .leading, spacing: Zoom.px(12)) {
-      ForEach(kinds, id: \.self) { kind in
-        VStack(alignment: .leading, spacing: Zoom.px(2)) {
-          Text(HostPressure.title(kind, name: name)).font(.scaled(13, weight: .semibold))
-          Text(pressure.explanation(kind)).foregroundStyle(Theme.mutedForeground).fixedSize(horizontal: false, vertical: true)
-        }
-      }
-      if kinds != [.disk], !pressure.agents.isEmpty {
-        VStack(alignment: .leading, spacing: Zoom.px(4)) {
-          Text("Heaviest agents").font(.scaled(11, weight: .medium)).foregroundStyle(Theme.mutedForeground)
-          ForEach(pressure.agents.indices, id: \.self) { agentRow(pressure.agents[$0]) }
-        }
-      }
-      Menu("Dismiss notice") {
-        if pressure.canHideUntilClear { Button("Until it clears") { hide(.untilClear) } }
-        Button("For 1 hour") { hide(.hour) }
-        Button("Until tomorrow") { hide(.tomorrow) }
-      }
-      .fixedSize()
-    }
-    .font(.scaled(12))
-  }
-
-  private func agentRow(_ agent: HostPressure.Agent) -> some View {
+    let shell = agent.threadId.flatMap(app.threadShell)
     HStack(spacing: Zoom.px(8)) {
-      if let id = agent.threadId {
-        Button(app.threadShell(id)?["title"]?.string ?? agent.agent) {
-          showing = false
+      Group {
+        if let id = agent.threadId {
+          Button {
+            close()
+            app.open(threadId: id)
+          } label: { Text(shell?["title"]?.string ?? agent.agent).lineLimit(1) }
+          .buttonStyle(.webInline())
+        } else {
+          Text("\(agent.agent) (shared)").lineLimit(1)
+        }
+      }
+      .frame(maxWidth: .infinity, alignment: .leading)
+      Text(usage).foregroundStyle(Theme.mutedForeground).monospacedDigit().fixedSize()
+      if let id = agent.threadId, let shell, canMove(shell) {
+        Button("Move") {
+          close()
+          ThreadOrganiser.shared.handingOff = id
           app.open(threadId: id)
         }
-        .buttonStyle(.link).lineLimit(1)
-      } else {
-        Text("\(agent.agent) (shared)").lineLimit(1)
+        .buttonStyle(.webInline(.muted)).fixedSize()
       }
-      Spacer(minLength: 0)
-      Text(
-        pressure.ranksByCPU
-          ? agent.cpuCores.map { String(format: "%.1f cores", $0) } ?? Bytes.format(agent.memoryBytes)
-          : Bytes.format(agent.memoryBytes)
-      )
-      .foregroundStyle(Theme.mutedForeground).monospacedDigit()
       if let id = agent.threadId, app.capabilities["threadForceStop"]?.bool == true {
-        Button("Force stop") {
-          stopping = id
+        Button(stopping ? "Force stopping..." : "Force stop") {
+          stopping = true
           Task {
             await app.forceStop(threadId: id, runId: nil)
-            stopping = nil
+            stopping = false
           }
         }
-        .controlSize(.small).disabled(stopping == id)
+        .buttonStyle(.webInline(.muted)).fixedSize().disabled(stopping)
       }
     }
+    .textStyle(.xs)
   }
 
-  private func hide(_ hide: HostPressure.Hide) {
-    showing = false
-    HostPressureDismissals.shared.hide(kinds, of: pressure, environmentId: environmentId, hide)
+  private var usage: String {
+    guard byCPU, let cores = agent.cpuCores else { return Bytes.format(agent.memoryBytes) }
+    return "\(cores.formatted()) \(cores == 1 ? "core" : "cores")"
+  }
+
+  private func canMove(_ shell: JSON) -> Bool {
+    app.offersLinkedEnvironments && app.capabilities["threadHandoffBlocked"]?.bool == true
+      && shell["source"]?["handoffBlocked"]?.bool != true && (shell["archivedAt"] ?? .null).isNull && !Sidebar.isRunning(shell)
+      && !(shell["pendingBackgroundTasks"]?.array ?? []).contains { $0["kind"]?.string == "subagent" }
+      && ((shell["handoff"] ?? .null).isNull || shell["handoff"]?["state"]?.string == "failed")
   }
 }
