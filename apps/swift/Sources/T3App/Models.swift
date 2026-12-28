@@ -275,6 +275,12 @@ final class AppModel {
   var providers: [ProviderOption] = [] {
     didSet { if providers != oldValue { refreshDraftModel() } }
   }
+  /// The open thread's stop at a usage limit (ComposerLimits.swift).
+  var limitStop: LimitStop?
+  /// What this session may do; nil until the server says, which then still decides.
+  var sessionScopes: Set<String>?
+  /// The id the draft's thread will get, so keys can be saved for it before it starts.
+  @ObservationIgnored private(set) var draftThreadId = UUID().uuidString.lowercased()
   /// Raw `server.getConfig` and `server.getSettings`, for the Settings window.
   var config: JSON = .null {
     didSet { keybindings = Keybinding.from(config) }
@@ -379,6 +385,12 @@ final class AppModel {
         self?.capabilities = config["environment"]?["capabilities"] ?? .null
         self?.providers = ProviderOption.catalog(config)
         self?.replaceConfig(config)
+      }
+      Task { [weak self] in
+        guard let session = try? await connection.get("/api/auth/session"),
+          let scopes = (session["permissions"] ?? session["scopes"])?.array
+        else { return }
+        self?.sessionScopes = Set(scopes.compactMap(\.string))
       }
       // New-thread defaults and the environment's default theme read these.
       if let settings = try? await connection.call("server.getSettings", payload: [:]) { self?.serverSettings = settings }
@@ -516,6 +528,7 @@ final class AppModel {
     onActivate?()
     open(threadId: nil)
     draftProjectId = projectId
+    draftThreadId = UUID().uuidString.lowercased()
     let defaults = newThreadDefaults(projectId: projectId)
     draftSettings = ComposerSettings.defaults(defaults, providers: providers)
     draftDefaultModel = draftSettings.modelSelection
@@ -567,21 +580,26 @@ final class AppModel {
       actionError = "No model to send with. Enable a provider in Settings › Providers, then pick a model."
       return false
     }
-    let threadId = UUID().uuidString.lowercased()
+    let threadId = draftThreadId
+    // Another draft can start while this one launches; a failed launch keeps its id and saved keys.
+    draftThreadId = UUID().uuidString.lowercased()
     let messageId = UUID().uuidString.lowercased()
     let attachments: [JSON]
     do {
       attachments = try await uploadAttachments(images, connection: connection)
     } catch {
       actionError = "Could not upload attachments: \(SendFailure.describe(error))"
+      draftThreadId = threadId
       return false
     }
+    let records = ComposerMentions.records(in: trimmed)
+    let context: [String: JSON] = records.isEmpty ? [:] : ["context": ThreadCommands.context(records)]
     let input: JSON = [
       "commandId": .string(UUID().uuidString.lowercased()),
       "creationSource": "web",
       "threadId": .string(threadId),
       "projectId": .string(projectId),
-      "title": .string(threadTitleSeed(trimmed, images: images.count)),
+      "title": .string(threadTitleSeed(ComposerReferences.plain(trimmed), images: images.count)),
       "generateTitle": .bool(generateTitle),
       "modelSelection": draftSettings.modelSelection,
       "runtimeMode": .string(draftSettings.runtimeMode),
@@ -589,9 +607,9 @@ final class AppModel {
       "workspaceStrategy": draftUsesWorktree && draftBaseRef != nil
         ? ["type": "worktree", "baseRef": .string(draftBaseRef!)]
         : ["type": "root"],
-      "initialMessage": [
+      "initialMessage": .object([
         "messageId": .string(messageId), "text": .string(trimmed), "attachments": .array(attachments),
-      ],
+      ].merging(context) { _, new in new }),
     ]
     do {
       let result = try await connection.call("orchestration.launchThread", payload: input)
@@ -602,6 +620,7 @@ final class AppModel {
       return true
     } catch {
       actionError = "Could not start the thread: \(SendFailure.describe(error))"
+      draftThreadId = threadId
       return false
     }
   }
@@ -764,6 +783,7 @@ final class AppModel {
   func composerAssist(projectId: String?, cwd: String?) -> ComposerAssist {
     let root = cwd ?? projectId.flatMap { project($0)?["workspaceRoot"]?.string }
     return ComposerAssist(
+      app: self,
       searchFiles: { [weak self] query in
         guard let self, let connection = self.connection, let root else { return [] }
         let result = try? await connection.call(
@@ -985,7 +1005,9 @@ final class AppModel {
       ?? ThreadCache.load(environment: key, threadId: threadId)
     let model = ThreadModel(
       threadId: threadId, environment: key, connection: connection, capabilities: capabilities, resume: resume)
+    model.app = self
     thread = model
+    refreshLimitStop()
     model.start()
     // Opening a thread marks it read, as the web client does.
     if visit { Task { await perform(.visit, threadId: threadId) } }
@@ -1049,6 +1071,7 @@ final class AppModel {
       ProjectSection($0, environment: key, subagents: { [subagentCounts] _ in subagentCounts })
     }
     if next != sections { sections = next }
+    refreshLimitStop()
     onShellChanged?()
     notifier.observe(snapshot["threads"]?.array ?? [], openThreadId: selectedThreadId)
     Debug.trace("shell \(shell.status.rawValue): \(next.count) projects, \(next.reduce(0) { $0 + $1.threadCount }) threads")
@@ -1091,6 +1114,14 @@ final class ThreadModel {
   var subagents: [SubagentSummary] = []
   /// `rows` with each finished turn's work folded behind one "Worked for" row.
   var timeline: [TimelineItem] = []
+  /// What the composer may do here now (ComposerCommands.swift).
+  var composer = ThreadComposerState()
+  /// `/clear`: the next message starts a new provider session.
+  var freshSession = false
+  /// Attachments of sent messages still on their way to the server.
+  var uploading = 0
+  @ObservationIgnored private var lastSend: Task<Bool, Never>?
+  @ObservationIgnored weak var app: AppModel?
   /// Rewind targets, resume and subagent state (ThreadExtras.swift).
   var extras = ThreadExtras()
   @ObservationIgnored private var loadingHistory = false
@@ -1244,6 +1275,8 @@ final class ThreadModel {
     if hasMoreHistory != state.history.hasMoreHistory { hasMoreHistory = state.history.hasMoreHistory }
     let nextExtras = ThreadExtras(projection, rows: next, hasMoreHistory: state.history.hasMoreHistory)
     if nextExtras != extras { extras = nextExtras }
+    let nextComposer = ThreadComposerState(projection)
+    if nextComposer != composer { composer = nextComposer }
     let nextQueue = QueueState.derive(projection)
     if nextQueue != queue { queue = nextQueue }
     let nextRequests = PendingRequest.pending(in: projection)
@@ -1381,29 +1414,53 @@ final class ThreadModel {
   func send(_ text: String, images: [ImageDraft] = [], delivery: ThreadCommands.Delivery = .auto) async -> Bool {
     let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
     guard !trimmed.isEmpty || !images.isEmpty else { return true }
-    if images.isEmpty, trimmed.hasPrefix("!"), trimmed.count > 1 {
-      await runShell(String(trimmed.dropFirst()).trimmingCharacters(in: .whitespaces))
-      return true
+    if images.isEmpty, case .shell(let command) = ComposerCommand.parse(trimmed) {
+      return await dispatch(ThreadCommands.runShell(threadId: threadId, command: command))
     }
+    // One at a time: a message without attachments must not overtake one still uploading.
+    let (previous, approvals) = (lastSend, composer.approvals)
+    let task = Task {
+      _ = await previous?.value
+      return await deliver(trimmed, images: images, delivery: delivery, approvals: approvals)
+    }
+    lastSend = task
+    return await task.value
+  }
+
+  private func deliver(
+    _ text: String, images: [ImageDraft], delivery: ThreadCommands.Delivery, approvals: [ThreadComposerState.Approval]
+  ) async -> Bool {
     let messageId = UUID().uuidString.lowercased()
     if !running {
       pendingSend = (Date().timeIntervalSince1970 * 1000, state.projection?["runs"]?.array?.last?.id)
       runStartedAt = pendingSend?.at
     }
     let attachments: [JSON]
+    uploading += images.count
     do {
       attachments = try await uploadAttachments(images, connection: connection)
+      uploading -= images.count
     } catch {
+      uploading -= images.count
       self.error = "Could not upload attachments: \(SendFailure.describe(error))"
       pendingSend = nil
       return false
     }
+    let records = ComposerMentions.records(in: text)
+    switch await redirect(approvals, text: text, plain: attachments.isEmpty && records.isEmpty) {
+    case .answered: return true
+    case .refused: return false
+    case .proceed: break
+    }
+    let fresh = freshSession
     let sent = await dispatch(
-      ThreadCommands.send(
-        threadId: threadId, messageId: messageId, text: trimmed, attachments: attachments,
-        serverResolved: capabilities["serverResolvedCommandContext"]?.bool == true, activeRunId: activeRunId,
-        delivery: running ? delivery : .auto))
-    if !sent { pendingSend = nil }
+      ThreadCommands.extending(
+        ThreadCommands.send(
+          threadId: threadId, messageId: messageId, text: text, attachments: attachments,
+          serverResolved: capabilities["serverResolvedCommandContext"]?.bool == true, activeRunId: activeRunId,
+          delivery: running ? delivery : .auto),
+        freshContext: fresh, records: records))
+    if !sent { pendingSend = nil } else if fresh { freshSession = false }
     return sent
   }
 
@@ -1564,14 +1621,18 @@ final class ThreadModel {
   }
 
   /// useSideChat.ts: forks a side chat and sends its first message; returns the new thread's id.
+  /// Without text the side chat opens empty.
   func startSideChat(_ text: String) async -> String? {
     let target = UUID().uuidString.lowercased()
     do {
       try await call(ThreadCommands.forkSideChat(sourceThreadId: threadId, targetThreadId: target))
+      guard !text.isEmpty else { return target }
       try await call(
-        ThreadCommands.send(
-          threadId: target, messageId: UUID().uuidString.lowercased(), text: text, attachments: [],
-          serverResolved: capabilities["serverResolvedCommandContext"]?.bool == true, activeRunId: nil))
+        ThreadCommands.extending(
+          ThreadCommands.send(
+            threadId: target, messageId: UUID().uuidString.lowercased(), text: text, attachments: [],
+            serverResolved: capabilities["serverResolvedCommandContext"]?.bool == true, activeRunId: nil),
+          freshContext: false, records: ComposerMentions.records(in: text)))
       return target
     } catch {
       self.error = "\(error)"
@@ -1580,11 +1641,6 @@ final class ThreadModel {
   }
 
   func deleteSideChat(_ id: String) async { await dispatch(ThreadAction.delete.command(threadId: id)) }
-
-  /// A `!command` from the composer runs in the thread's directory, not the agent.
-  func runShell(_ command: String) async {
-    await dispatch(ThreadCommands.runShell(threadId: threadId, command: command))
-  }
 
   /// Returns false when the URL is not a recognizable pull request link.
   func linkPullRequest(_ url: String) async -> Bool {
@@ -1760,7 +1816,7 @@ enum ClientSettings {
   /// `followUpBehavior`: what sending does while a turn runs. The alternate
   /// shortcut (⌘↩) or a ⌘-click does the other.
   static var followUpBehavior: ThreadCommands.Delivery {
-    get { UserDefaults.standard.string(forKey: "followUpBehavior") == "steer" ? .steer : .queue }
+    get { UserDefaults.standard.string(forKey: "followUpBehavior") == "queue" ? .queue : .steer }
     set { UserDefaults.standard.set(newValue.rawValue, forKey: "followUpBehavior") }
   }
 }

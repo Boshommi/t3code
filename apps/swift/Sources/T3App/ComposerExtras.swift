@@ -70,32 +70,6 @@ struct WorkingRow: View {
     }
   }
 
-  /// Saves the prompt text. Attachments stay in the composer: this client does not stash them yet.
-  func save(_ prompt: String, connection: RpcConnection) async -> Bool {
-    let formatter = ISO8601DateFormatter()
-    formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-    let entry: JSON = [
-      "id": .string(UUID().uuidString.lowercased()), "createdAt": .string(formatter.string(from: Date())),
-      "prompt": .string(prompt), "attachments": [], "droppedImageNames": [],
-    ]
-    do {
-      _ = try await connection.call("promptStash.save", payload: ["entry": entry])
-      return true
-    } catch {
-      self.error = "Could not save the prompt: \(error)"
-      return false
-    }
-  }
-
-  func prompt(_ id: String, connection: RpcConnection) async -> String? {
-    do {
-      return try await connection.call("promptStash.get", payload: ["id": .string(id)])["prompt"]?.string
-    } catch {
-      self.error = "Could not load the saved prompt: \(error)"
-      return nil
-    }
-  }
-
   func delete(_ id: String, connection: RpcConnection) async {
     do {
       _ = try await connection.call("promptStash.delete", payload: ["id": .string(id)])

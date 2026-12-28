@@ -18,6 +18,10 @@ struct ComposerView: View {
   /// The last run's model selection, for the pending context handoff divider.
   var handoffFrom: JSON? = nil
   var assist = ComposerAssist()
+  /// Nil for a draft.
+  var thread: ThreadModel? = nil
+  /// Names what is typed here, so it is still there after a look at another thread.
+  var draftKey: String? = nil
   /// This thread's recent prompts, newest first: the project list is fetched
   /// at most once a minute and misses what was just sent.
   var threadPrompts: [String] = []
@@ -45,6 +49,15 @@ struct ComposerView: View {
   @State private var historyQuery = ""
   @State private var stash = PromptStash()
   @State private var showingStash = false
+  /// What the message carries for each token picked from the menu or saved as a key.
+  @State private var tokens: [String: String] = [:]
+  /// Keys recognized in a paste, waiting to be secured (ComposerSecrets.swift).
+  @State private var keys: [PastedKey] = []
+  /// Keys the user chose to paste as they are.
+  @State private var allowed: Set<String> = []
+  @State private var addingSecret = false
+  @State private var addingProvider = false
+  @AppStorage("followUpBehavior") private var followUp = "steer"
   @Environment(\.rpcConnection) private var connection
   @Environment(\.environmentConnected) private var connected
 
@@ -68,9 +81,9 @@ struct ComposerView: View {
   /// ChatComposer's resting layout: an empty, unfocused composer shrinks to one
   /// row while the reader is scrolled back, and grows again at the bottom or on a click.
   private var collapsed: Bool {
-    resting && !focused && draft.isEmpty && images.isEmpty && citations.isEmpty && rejected == nil
+    resting && !focused && draft.isEmpty && images.isEmpty && citations.isEmpty && rejected == nil && keys.isEmpty
   }
-  private var canSend: Bool { canSubmit && (hasText || !images.isEmpty || !citations.isEmpty) }
+  private var canSend: Bool { canSubmit && keys.isEmpty && (hasText || !images.isEmpty || !citations.isEmpty) }
 
   private var handoff: PendingHandoff? {
     settings.flatMap { PendingHandoff(from: handoffFrom, to: $0.modelSelection, providers: providers) }
@@ -91,7 +104,13 @@ struct ComposerView: View {
       HStack(spacing: Zoom.px(8)) {
         VStack(alignment: .leading, spacing: Zoom.px(12)) {
           if !citations.isEmpty { citationStrip }
-        if !images.isEmpty || rejected != nil { attachmentStrip }
+          if !images.isEmpty || rejected != nil { attachmentStrip }
+          if !keys.isEmpty {
+            PastedKeysView(keys: $keys, taken: secretNames, secure: secure) { key in
+              keys.removeAll { $0.id == key.id }
+              insert(key.original)
+            }
+          }
           editor
         }
         if collapsed {
@@ -148,6 +167,20 @@ struct ComposerView: View {
     .shortcutAnchor("composer")
     .shortcutHandlers(handlers)
     .task(id: draft) { await updateSuggestions() }
+    .onChange(of: draft) { old, new in
+      catchPastedKeys(old, new)
+      keepDraft()
+    }
+    .onChange(of: images.map(\.id)) { _, _ in keepDraft() }
+    .onChange(of: citations) { _, _ in keepDraft() }
+    .onChange(of: keys) { _, _ in keepDraft() }
+    .sheet(isPresented: $addingSecret) {
+      AddSecretSheet(taken: secretNames) { name, value in await addSecret(name: name, value: value) }
+    }
+    .sheet(isPresented: $addingProvider) {
+      if let app = assist.app { AddProviderSheet(model: app) { _ in addingProvider = false } }
+    }
+    .onAppear { runScriptedSurface() }
     .background(windowAnchor)
     .onAppear {
       guard pasteMonitor == nil else { return }
@@ -167,7 +200,10 @@ struct ComposerView: View {
       latest.composer = nil
     }
     .task(id: focused) { if focused { projectPrompts = await assist.recentPrompts() } }
-    .onAppear(perform: takeInbox)
+    .onAppear {
+      restoreDraft()
+      takeInbox()
+    }
     .onReceive(NotificationCenter.default.publisher(for: .composerInbox)) { _ in takeInbox() }
     .task { if let connection { await stash.run(connection) } }
     .popover(isPresented: $showingHistory) {
@@ -199,7 +235,10 @@ struct ComposerView: View {
     HStack(spacing: Zoom.px(8)) {
       if let settings {
         let controls = ComposerControls(
-          settings: settings, providers: providers, onModelSelection: onModelSelection,
+          settings: settings, providers: providers,
+          preferences: assist.app?.serverSettings["providerModelPreferences"] ?? .null,
+          onAddProvider: assist.app?.allows("settings:write") == true ? { addingProvider = true } : nil,
+          onModelSelection: onModelSelection,
           onRuntimeMode: onRuntimeMode, onInteractionMode: onInteractionMode
         )
         .equatable()
@@ -217,6 +256,7 @@ struct ComposerView: View {
           .clipped()
           // Ahead of the equally flexible Spacer, which would otherwise take half the free width.
           .layoutPriority(1)
+        QuotaBadge(limits: providers.first { $0.id == settings.instanceId }?.limits)
       }
       Spacer(minLength: 0)
       attachButton
@@ -232,6 +272,10 @@ struct ComposerView: View {
       Image(systemName: "paperclip").font(.scaled(14))
     }
     .buttonStyle(ComposerIconStyle())
+    .contextMenu {
+      Button("Attach Files…") { pickImages() }
+      if assist.app?.storesPastedKeys == true { Button("Add a Secret…") { addingSecret = true } }
+    }
     .help("Attach files or images (or drop or paste them here)")
     .accessibilityLabel("Attach files")
   }
@@ -271,6 +315,10 @@ struct ComposerView: View {
       .onSubmit { [latest] in latest.composer?.send() }
       // Shift-Return breaks the line at the caret, as on the web; plain Return still sends.
       .onKeyPress(.return, phases: .down) { press in
+        if press.modifiers.isEmpty, let suggestion = suggestions[safe: selected], suggestion.command != nil {
+          accept(suggestion)
+          return .handled
+        }
         guard press.modifiers.contains(.shift) else { return .ignored }
         NSApp.sendAction(#selector(NSResponder.insertNewlineIgnoringFieldEditor(_:)), to: nil, from: nil)
         return .handled
@@ -288,7 +336,7 @@ struct ComposerView: View {
       }
       .onKeyPress(.downArrow) {
         guard !suggestions.isEmpty else { return .ignored }
-        selected = min(selected + 1, min(suggestions.count, 8) - 1)
+        selected = min(selected + 1, suggestions.count - 1)
         return .handled
       }
       .onKeyPress(.upArrow) {
@@ -316,10 +364,28 @@ struct ComposerView: View {
 
   /// ComposerCommandMenu.tsx: floats above the card.
   private var suggestionMenu: some View {
+    ScrollViewReader { scroll in
+      ScrollView {
+        suggestionRows
+      }
+      .scrollBounceBehavior(.basedOnSize)
+      .frame(height: Zoom.px(28) * CGFloat(min(suggestions.count, 8)))
+      .onChange(of: selected) { _, index in
+        if let suggestion = suggestions[safe: index] { scroll.scrollTo(suggestion.id) }
+      }
+    }
+    .padding(Zoom.px(4))
+    .glassCard(cornerRadius: Theme.radius + 2)
+  }
+
+  private var suggestionRows: some View {
     VStack(alignment: .leading, spacing: 0) {
-      ForEach(Array(suggestions.prefix(8).enumerated()), id: \.element.id) { index, suggestion in
+      ForEach(Array(suggestions.enumerated()), id: \.element.id) { index, suggestion in
         Button { accept(suggestion) } label: {
           HStack(spacing: Zoom.px(8)) {
+            if let icon = suggestion.icon {
+              Image(systemName: icon).font(.scaled(12)).foregroundStyle(Theme.mutedForeground).frame(width: Zoom.px(16))
+            }
             Text(suggestion.label).font(Theme.Text.sm).foregroundStyle(Theme.foreground).lineLimit(1)
             Text(suggestion.detail).font(Theme.Text.xs).foregroundStyle(Theme.mutedForeground).lineLimit(1)
             Spacer(minLength: 0)
@@ -332,15 +398,15 @@ struct ComposerView: View {
         .buttonStyle(.plain)
       }
     }
-    .padding(Zoom.px(4))
-    .glassCard(cornerRadius: Theme.radius + 2)
   }
 
   /// composerDispatch.ts `resolveComposerDispatchMode`: idle sends start a
   /// turn; while running the follow-up behavior applies, or its opposite.
   private func delivery(alternate: Bool) -> ThreadCommands.Delivery {
     guard running else { return .auto }
-    let preferred = ClientSettings.followUpBehavior
+    // Stopping, compacting, or a provider that cannot steer: the message waits its turn.
+    if thread?.composer.canSteer == false || thread?.freshSession == true { return .queue }
+    let preferred: ThreadCommands.Delivery = followUp == "queue" ? .queue : .steer
     guard alternate else { return preferred }
     return preferred == .queue ? .steer : .queue
   }
@@ -374,10 +440,19 @@ struct ComposerView: View {
       .disabled(!canSend || !connected)
       .accessibilityLabel(label)
       .help(running && connected ? runningHelp(mode) : label)
+      .contextMenu {
+        Picker("While the Agent Works", selection: $followUp) {
+          Text("Steer the Current Turn").tag("steer")
+          Text("Queue the Message").tag("queue")
+        }
+        .pickerStyle(.inline)
+      }
     }
   }
 
   private func runningHelp(_ mode: ThreadCommands.Delivery) -> String {
+    if thread?.composer.approvals.isEmpty == false { return "Decline the approval and send this instead" }
+    if thread?.composer.canSteer == false { return "Queue message" }
     let alternate = mode == .queue ? "steer" : "queue"
     let shortcut = Shortcuts.shared.label("composer.sendAlternate", when: ["composerFocus", "turnRunning"])
     return "Click to \(mode.rawValue), ⌘-click\(shortcut.map { " or \($0)" } ?? "") to \(alternate)"
@@ -387,29 +462,59 @@ struct ComposerView: View {
   /// with nothing typed it restores a lone saved prompt or opens the list.
   private func stashDraft() {
     Debug.trace("stash shortcut with \(draft.count) characters")
-    let prompt = draft.trimmingCharacters(in: .whitespacesAndNewlines)
     guard let connection else { return }
-    guard !prompt.isEmpty else {
+    let (text, attached, cited) = (draft, images, citations)
+    let prompt = serialized(text, citations: cited)
+    guard !prompt.isEmpty || !attached.isEmpty else {
       if stash.entries.count == 1 { restoreStash(stash.entries[0]) } else { showingStash.toggle() }
       return
     }
-    Task { if await stash.save(prompt, connection: connection) { draft = "" } }
+    Task {
+      switch await stash.save(prompt, images: attached, environmentId: environmentId, connection: connection) {
+      case .failure(let failure): rejected = failure.message
+      case .success(let dropped):
+        // What was typed or attached while saving stays.
+        if draft == text { draft = "" }
+        images.removeAll { image in attached.contains { $0.id == image.id } && !dropped.contains(image.id) }
+        citations.removeAll { cited.contains($0) }
+        rejected = dropped.isEmpty ? nil : "Too large to save with the prompt, so still attached here."
+      }
+    }
   }
+
+  private var environmentId: String { assist.app?.config["environment"]?["environmentId"]?.string ?? "" }
 
   private func restoreStash(_ entry: PromptStash.Entry) {
     showingStash = false
     guard let connection else { return }
     Task {
-      guard let prompt = await stash.prompt(entry.id, connection: connection), !prompt.isEmpty else { return }
+      let restored: PromptStash.Restored
+      switch await stash.restore(entry.id, environmentId: environmentId, connection: connection) {
+      case .failure(let failure):
+        rejected = failure.message
+        return
+      case .success(let value): restored = value
+      }
+      images += restored.images
+      tokens.merge(restored.tokens) { _, new in new }
+      rejected = restored.missing.isEmpty ? nil : "Not saved with this prompt: \(restored.missing.joined(separator: ", "))"
+      focused = true
+      let prompt = restored.prompt
+      guard !prompt.isEmpty else { return }
       let current = draft.trimmingCharacters(in: .whitespacesAndNewlines)
       draft = current.isEmpty ? prompt : current + "\n\n" + prompt
-      focused = true
     }
   }
 
   private func accept(_ suggestion: ComposerSuggestion) {
     guard let token = ComposerTokens.activeToken(draft) else { return }
-    draft.replaceSubrange(token.range, with: suggestion.insert)
+    if let command = suggestion.command {
+      draft.replaceSubrange(token.range, with: "")
+      runMenuCommand(command)
+    } else {
+      if let serialized = suggestion.serialized { tokens[suggestion.insert] = serialized }
+      draft.replaceSubrange(token.range, with: suggestion.serialized == nil ? suggestion.insert : suggestion.insert + " ")
+    }
     suggestions = []
     selected = 0
   }
@@ -426,20 +531,27 @@ struct ComposerView: View {
     case "@":
       try? await Task.sleep(for: .milliseconds(120))
       if Task.isCancelled { return }
-      next = await assist.searchFiles(token.query).map {
-        ComposerSuggestion(id: $0, label: $0, detail: "", insert: ComposerTokens.mention($0))
+      let files = await assist.searchFiles(token.query).map {
+        ComposerSuggestion(
+          id: $0, label: $0, detail: "", insert: ComposerTokens.mention($0).trimmingCharacters(in: .whitespaces), icon: "doc",
+          serialized: ComposerReferences.fileLink($0))
       }
+      next = (assist.app?.mentionSuggestions(token.query, threadId: thread?.threadId) ?? []) + files
     case "$":
       next = (provider?.skills ?? []).filter { query.isEmpty || $0.name.localizedStandardContains(query) }.map {
         ComposerSuggestion(id: $0.name, label: "$\($0.name)", detail: $0.detail, insert: "$\($0.name) ")
       }
     default:
-      next = (provider?.commands ?? []).filter { query.isEmpty || $0.name.lowercased().hasPrefix(query) }.map {
+      let own = commandSuggestions
+      let shadowed = Set(own.map(\.id))
+      next = own.filter { query.isEmpty || $0.id.hasPrefix(query) }
+      next += (provider?.commands ?? []).filter { !shadowed.contains($0.name) }.filter { query.isEmpty || $0.name.lowercased().hasPrefix(query) }.map {
         ComposerSuggestion(id: $0.name, label: "/\($0.name)", detail: $0.detail, insert: "/\($0.name) ")
       }
     }
     if Task.isCancelled { return }
-    suggestions = next
+    // Every row is laid out, so a provider with hundreds of skills must not fill the list.
+    suggestions = Array(next.prefix(60))
     selected = 0
   }
 
@@ -468,6 +580,13 @@ struct ComposerView: View {
       urls.forEach(add)
       return true
     }
+    if assist.app?.storesPastedKeys == true, let text = board.string(forType: .string),
+      let found = PastedSecret.detectAll(text)
+    {
+      hold(found.secrets)
+      if !found.rest.isEmpty { (NSApp.keyWindow?.firstResponder as? NSTextView)?.insertText(found.rest, replacementRange: NSRange(location: NSNotFound, length: 0)) }
+      return true
+    }
     // As on the web, an image wins over the text beside it (a browser's or
     // Slack's "Copy Image" adds its URL). A document app's copy carries rich
     // text too, and its picture of the selection is not what the user meant.
@@ -482,6 +601,21 @@ struct ComposerView: View {
     return true
   }
 
+  private func keepDraft() {
+    guard let draftKey else { return }
+    ComposerDrafts.keep(
+      ComposerDrafts.Draft(text: draft, images: images, citations: citations, tokens: tokens, keys: keys, allowed: allowed),
+      for: draftKey)
+  }
+
+  private func restoreDraft() {
+    guard let draftKey, draft.isEmpty, images.isEmpty, citations.isEmpty, keys.isEmpty,
+      let kept = ComposerDrafts.draft(for: draftKey)
+    else { return }
+    (images, citations, tokens, keys, allowed) = (kept.images, kept.citations, kept.tokens, kept.keys, kept.allowed)
+    draft = kept.text
+  }
+
   private func takeInbox() {
     guard let inbox = ComposerInbox.take() else { return }
     images += inbox.images
@@ -491,10 +625,13 @@ struct ComposerView: View {
 
   /// Clears the composer at once, and puts the prompt back if the send fails
   /// (ChatView.tsx restores the draft the same way).
-  private func send(alternate: Bool = false) {
-    guard canSend, connected else { return }
+  /// False when no message left, because the composer kept it or ran it itself.
+  @discardableResult private func send(alternate: Bool = false) -> Bool {
+    if !keys.isEmpty { rejected = "Secure the pasted key, or remove it, before sending." }
+    guard canSend, connected, !runDraftCommand() else { return false }
     let mode = delivery(alternate: alternate)
     submit { text, attached in await onSend(text, attached, mode) }
+    return true
   }
 
   private func submit(_ action: @escaping (String, [ImageDraft]) async -> Bool) {
@@ -504,14 +641,176 @@ struct ComposerView: View {
     citations = []
     rejected = nil
     // The web serializes each chip where it sits; these lead the prompt.
-    let prompt = (cited.map(\.serialized) + [text]).filter { !$0.isEmpty }.joined(separator: " ")
-    Task {
-      guard !(await action(prompt, attached)) else { return }
+    let prompt = serialized(text, citations: cited)
+    Task { [latest, stash, connection, environmentId] in
+      guard !(await action(prompt, attached)) else {
+        // A saved key's file belongs to the thread this went to.
+        tokens = tokens.filter { !($0.key.hasPrefix("[") && text.contains($0.key)) }
+        return
+      }
+      // The composer is gone, so the prompt goes where it can be found again.
+      guard latest.composer != nil else {
+        if let connection { _ = await stash.save(prompt, images: attached, environmentId: environmentId, connection: connection) }
+        return
+      }
       let current = draft.trimmingCharacters(in: .whitespacesAndNewlines)
       draft = current.isEmpty ? text : text + "\n\n" + draft
       images = attached + images
       citations = cited + citations
     }
+  }
+
+  private func serialized(_ text: String, citations: [AssistantCitation]) -> String {
+    (citations.map(\.serialized) + [ComposerReferences.expand(text, tokens: tokens)]).filter { !$0.isEmpty }
+      .joined(separator: " ").trimmingCharacters(in: .whitespacesAndNewlines)
+  }
+
+  // MARK: Commands
+
+  private var hasFreshSessions: Bool {
+    thread?.composer.hasMessages == true && assist.app?.capabilities["freshContext"]?.bool == true
+  }
+
+  /// composerCommandItems: the commands this client runs. A provider's own
+  /// `/clear` stays where the server has no fresh sessions.
+  private var commandSuggestions: [ComposerSuggestion] {
+    var items = [ComposerSuggestion(id: "model", label: "/model", detail: "Switch response model for this thread", insert: "", command: "model")]
+    if assist.app?.storesPastedKeys == true {
+      items.append(ComposerSuggestion(id: "secret", label: "/secret", detail: "Add a key or password, kept out of chat", insert: "", command: "secret"))
+    }
+    if thread?.canSideChat == true {
+      items.append(ComposerSuggestion(id: "side", label: "/side", detail: "Ask a side question in a new side chat", insert: "/side "))
+      items.append(ComposerSuggestion(id: "btw", label: "/btw", detail: "Same as /side", insert: "/btw "))
+    }
+    if thread?.composer.forkRunId != nil {
+      items.append(ComposerSuggestion(id: "fork", label: "/fork", detail: "Fork from the last response", insert: "", command: "fork"))
+    }
+    if hasFreshSessions {
+      items.append(ComposerSuggestion(
+        id: "clear", label: "/clear", detail: "Start a fresh session; earlier messages stay visible", insert: "", command: "clear"))
+    }
+    return items
+  }
+
+  private func runMenuCommand(_ command: String) {
+    switch command {
+    case "model": _ = Shortcuts.shared.click("composer.model")
+    case "secret": addingSecret = true
+    case "fork": Task { [thread] in await thread?.forkLastResponse() }
+    case "clear": thread?.freshSession = true
+    default: break
+    }
+  }
+
+  /// A draft that is one of the composer's own commands. False sends it as a message.
+  private func runDraftCommand() -> Bool {
+    guard images.isEmpty, citations.isEmpty, let command = ComposerCommand.parse(draft) else { return false }
+    rejected = nil
+    switch command {
+    case .clear:
+      guard hasFreshSessions else { return false }
+      draft = ""
+      thread?.freshSession = true
+    case .fork:
+      guard let thread else { return false }
+      if thread.composer.forkRunId != nil { draft = "" }
+      Task { await thread.forkLastResponse() }
+    case .side(let prompt):
+      guard assist.app?.capabilities["sideChats"]?.bool == true else { return false }
+      guard let thread, thread.composer.hasMessages else {
+        rejected = "Send a message before starting a side chat."
+        return true
+      }
+      let text = draft
+      draft = ""
+      Task { if !(await thread.openSideChat(ComposerReferences.expand(prompt, tokens: tokens))), draft.isEmpty { draft = text } }
+    case .shell(let shell):
+      guard thread != nil else {
+        rejected = "Commands run in a thread. Send a message first, then try again."
+        return true
+      }
+      guard assist.app?.allows("terminal:operate") != false, assist.app?.allows("orchestration:operate") != false else {
+        rejected = "This connection cannot run commands on this environment."
+        return true
+      }
+      guard shell.utf16.count <= ComposerCommand.shellMaxLength else {
+        rejected = "This command is too long. Put it in a script and run that."
+        return true
+      }
+      return false
+    }
+    return true
+  }
+
+  // MARK: Keys
+
+  /// Names the draft already refers to, saved or typed.
+  private var secretNames: [String] {
+    PastedSecret.references(in: serialized(draft, citations: [])).map(\.name)
+  }
+
+  /// Keys that reached the draft without ⌘V (the Edit menu, a drop) come out again.
+  private func catchPastedKeys(_ old: String, _ new: String) {
+    guard new.utf16.count - old.utf16.count >= PastedSecret.minimumInsert, assist.app?.storesPastedKeys == true else { return }
+    let prefix = new.commonPrefix(with: old)
+    var inserted = new.dropFirst(prefix.count)
+    let tail = String(old.dropFirst(prefix.count).reversed()).commonPrefix(with: String(inserted.reversed()))
+    inserted = inserted.dropLast(tail.count)
+    guard let found = PastedSecret.detectAll(String(inserted)), !found.secrets.contains(where: { allowed.contains($0.value) })
+    else { return }
+    hold(found.secrets)
+    draft = prefix + found.rest + String(tail.reversed())
+  }
+
+  private func hold(_ found: [PastedSecret.Found]) {
+    for secret in found where !keys.contains(where: { $0.value == secret.value }) {
+      let name = PastedSecret.uniqueName(secret.name, taken: Set(secretNames + keys.map(\.name)))
+      keys.append(PastedKey(value: secret.value, name: name, original: secret.text))
+    }
+  }
+
+  private func insert(_ text: String) {
+    if let value = PastedSecret.detect(text)?.value { allowed.insert(value) }
+    draft += (draft.isEmpty || draft.last?.isWhitespace == true ? "" : " ") + text
+    focused = true
+  }
+
+  private func secure(_ pending: [PastedKey]) async -> Bool {
+    for key in pending {
+      guard await addSecret(name: key.name, value: key.value) == nil else { return false }
+      keys.removeAll { $0.id == key.id }
+    }
+    return true
+  }
+
+  /// Saves the key at once and puts its reference, shown as `[NAME]`, in the draft.
+  private func addSecret(name: String, value: String) async -> String? {
+    guard let app = assist.app else { return "Not connected." }
+    do {
+      let file = try await app.storeSecret(value, threadId: thread?.threadId ?? app.draftThreadId)
+      let token = "[\(name)]"
+      tokens[token] = PastedSecret.reference(name: name, file: file)
+      draft += (draft.isEmpty || draft.last?.isWhitespace == true ? "" : " ") + token + " "
+      focused = true
+      return nil
+    } catch {
+      return "Could not save the key: \(SendFailure.describe(error))"
+    }
+  }
+
+  private func runScriptedSurface() {
+    switch AppModel.scriptedComposer {
+    case "addSecret": addingSecret = true
+    case "addProvider": addingProvider = true
+    case "pasteKey": hold(PastedSecret.detectAll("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")?.secrets ?? [])
+    default: break
+    }
+  }
+
+  private func stepEffort(_ direction: Int) -> Bool {
+    guard let selection = settings?.steppingReasoning(direction, in: providers) else { return false }
+    onModelSelection(selection)
+    return true
   }
 
   private var citationStrip: some View {
@@ -551,7 +850,15 @@ struct ComposerView: View {
         return true
       },
       "modelPicker.toggle": { click("composer.model") },
-      "composer.effort": { click("composer.effort") },
+      "composer.effort": { click("composer.model") },
+      // The palette's "Add a secret to the message"; no key is bound to it.
+      "composer.addSecret": {
+        guard assist.app?.storesPastedKeys == true else { return false }
+        addingSecret = true
+        return true
+      },
+      "composer.increaseEffort": { stepEffort(1) },
+      "composer.decreaseEffort": { stepEffort(-1) },
       "composer.mode": { click("composer.mode") },
       // The opposite of the follow-up behavior: steer when Enter queues.
       "composer.sendAlternate": {
@@ -561,12 +868,16 @@ struct ComposerView: View {
       },
       "composer.sendAndNewThread": {
         guard canSend, connected else { return false }
-        send()
-        Shortcuts.shared.run("chat.newLocal")
+        if send() { Shortcuts.shared.run("chat.newLocal") }
+        return true
+      },
+      "composer.sendAndNextThread": {
+        guard thread != nil, canSend, connected else { return false }
+        if send() { Shortcuts.shared.run("thread.next") }
         return true
       },
       "composer.sendBackground": {
-        guard canSend, connected, let onSendBackground else { return false }
+        guard canSend, connected, let onSendBackground, !runDraftCommand() else { return false }
         submit(onSendBackground)
         return true
       },
@@ -579,6 +890,8 @@ struct ComposerView: View {
 private struct ComposerControls: View, @MainActor Equatable {
   let settings: ComposerSettings
   let providers: [ProviderOption]
+  let preferences: JSON
+  let onAddProvider: (() -> Void)?
   let onModelSelection: (JSON) -> Void
   let onRuntimeMode: (String) -> Void
   let onInteractionMode: (String) -> Void
@@ -602,68 +915,18 @@ private struct ComposerControls: View, @MainActor Equatable {
   ]
 
   static func == (left: Self, right: Self) -> Bool {
-    left.settings == right.settings && left.providers == right.providers
+    left.settings == right.settings && left.providers == right.providers && left.preferences == right.preferences
+      && (left.onAddProvider == nil) == (right.onAddProvider == nil)
   }
 
   var body: some View {
-    let provider = providers.first { $0.id == settings.instanceId }
-    let descriptors = settings.descriptors(in: providers)
     let access = Self.accessModes.first { $0.id == settings.runtimeMode } ?? Self.accessModes[0]
     let plan = settings.interactionMode == "plan"
     HStack(spacing: Zoom.px(4)) {
-      Menu {
-        ForEach(providers) { provider in
-          Menu(provider.ready ? provider.name : "\(provider.name) (unavailable)") {
-            ForEach(provider.models) { model in
-              Button {
-                onModelSelection(settings.switching(to: model, of: provider))
-              } label: {
-                if provider.id == settings.instanceId, model.id == settings.model {
-                  Label(model.name, systemImage: "checkmark")
-                } else {
-                  Text(model.name)
-                }
-              }
-            }
-          }
-          .disabled(!provider.ready)
-        }
-        visibilitySection
-      } label: {
-        PillLabel(title: settings.label(in: providers)) { ProviderMarkView(driver: provider?.driver ?? "") }
-      }
-      .composerPill()
-      .shortcutAnchor("composer.model")
-      .help("Model")
-      if !descriptors.isEmpty, !hidden.contains("options") {
-        separator
-        Menu {
-          ForEach(descriptors) { descriptor in
-            if let choices = descriptor.choices {
-              Picker(
-                descriptor.label,
-                selection: Binding(
-                  get: { settings.value(of: descriptor).string ?? "" },
-                  set: { onModelSelection(settings.setting(option: descriptor.id, to: .string($0))) })
-              ) {
-                ForEach(choices, id: \.id) { Text($0.label).tag($0.id) }
-              }
-            } else {
-              Toggle(
-                descriptor.label,
-                isOn: Binding(
-                  get: { settings.value(of: descriptor).bool ?? false },
-                  set: { onModelSelection(settings.setting(option: descriptor.id, to: .bool($0))) }))
-            }
-          }
-          visibilitySection
-        } label: {
-          PillLabel(title: traitsLabel(descriptors)) { Image(systemName: "brain") }
-        }
-        .composerPill()
-        .shortcutAnchor("composer.effort")
-        .help("Model options")
-      }
+      ComposerModelMenu(
+        settings: settings, providers: providers, preferences: preferences, showsTraits: !hidden.contains("options"),
+        onModelSelection: onModelSelection, onAddProvider: onAddProvider
+      ) { visibilitySection }
       if !hidden.contains("access") {
         separator
         Menu {
@@ -706,7 +969,7 @@ private struct ComposerControls: View, @MainActor Equatable {
   }
 
   @ViewBuilder private var visibilityToggles: some View {
-    Toggle("Model Options", isOn: Binding(get: { !hidden.contains("options") }, set: { _ in toggle("options") }))
+    Toggle("Effort and Options", isOn: Binding(get: { !hidden.contains("options") }, set: { _ in toggle("options") }))
     Toggle("Access", isOn: Binding(get: { !hidden.contains("access") }, set: { _ in toggle("access") }))
     Toggle("Build / Plan", isOn: Binding(get: { !hidden.contains("mode") }, set: { _ in toggle("mode") }))
   }
@@ -714,35 +977,13 @@ private struct ComposerControls: View, @MainActor Equatable {
   private var separator: some View {
     Rectangle().fill(Theme.border).frame(width: 1, height: Zoom.px(16)).padding(.horizontal, 2)
   }
-
-  /// modelTraits.ts `buildTraitsTriggerDisplay`: selected labels joined by
-  /// " · ", with fast mode folded into the first label.
-  private func traitsLabel(_ descriptors: [ProviderOption.OptionDescriptor]) -> String {
-    var labels: [String] = []
-    var fast: Bool?
-    for descriptor in descriptors {
-      let value = settings.value(of: descriptor)
-      if let choices = descriptor.choices {
-        labels.append(choices.first { $0.id == value.string }?.label ?? value.string ?? "")
-      } else if descriptor.id == "fastMode" {
-        fast = value.bool == true
-      } else {
-        labels.append("\(descriptor.label) \(value.bool == true ? "On" : "Off")")
-      }
-    }
-    labels.removeAll(where: \.isEmpty)
-    if fast == true {
-      if labels.isEmpty { labels.append("Fast") } else { labels[0] += " Fast" }
-    }
-    return labels.isEmpty ? (fast == nil ? "Options" : "Normal") : labels.joined(separator: " · ")
-  }
 }
 
 extension EnvironmentValues {
   @Entry var compactComposerPills = false
 }
 
-private struct PillLabel<Icon: View>: View {
+struct PillLabel<Icon: View>: View {
   let title: String
   @ViewBuilder let icon: Icon
   @Environment(\.compactComposerPills) private var compact
@@ -757,7 +998,7 @@ private struct PillLabel<Icon: View>: View {
 }
 
 extension View {
-  fileprivate func composerPill() -> some View {
+  func composerPill() -> some View {
     menuStyle(.button).buttonStyle(ComposerPillStyle()).menuIndicator(.hidden).fixedSize()
   }
 }
@@ -865,7 +1106,7 @@ private struct DraftAttachmentView: View {
       HStack(spacing: Zoom.px(6)) {
         Image(systemName: "doc").foregroundStyle(Theme.mutedForeground)
         Text(draft.name).foregroundStyle(Theme.foreground).lineLimit(1)
-        Text(draft.data.count.formatted(.byteCount(style: .file))).font(Theme.Text.xxs).foregroundStyle(Theme.mutedForeground)
+        Text(draft.byteCount.formatted(.byteCount(style: .file))).font(Theme.Text.xxs).foregroundStyle(Theme.mutedForeground)
         removeButton
       }
       .font(Theme.Text.xs)
@@ -1035,7 +1276,7 @@ struct QueueView: View {
             }
             Button("Cancel") { editing = nil }
           } else {
-            Text(AssistantCitation.plain(entry.text)).lineLimit(2).frame(maxWidth: .infinity, alignment: .leading)
+            Text(ComposerReferences.plain(AssistantCitation.plain(entry.text))).lineLimit(2).frame(maxWidth: .infinity, alignment: .leading)
             if queue.queued.count > 1 {
               Button { Task { await thread.moveQueued(entry.runId, before: index > 0 ? queue.queued[index - 1].runId : nil) } } label: {
                 Image(systemName: "arrow.up")
@@ -1052,7 +1293,9 @@ struct QueueView: View {
               .help("Move down")
               .accessibilityLabel("Move down")
             }
-            if queue.canPromoteToSteer {
+            if queue.canSendNow {
+              Button("Send now") { Task { await thread.startQueued(entry.runId) } }
+            } else if queue.canPromote(entry) {
               Button("Steer now") { Task { await thread.promoteQueued(entry.runId) } }
             }
             Button("Edit") {
@@ -1076,8 +1319,10 @@ struct QueueView: View {
     .composerDrawer()
     .shortcutHandlers([
       "thread.steerQueuedMessage": {
-        guard queue.canPromoteToSteer, let first = queue.queued.first else { return false }
-        Task { await thread.promoteQueued(first.runId) }
+        guard let first = queue.queued.first, queue.canSendNow || queue.canPromote(first) else { return false }
+        Task {
+          if queue.canSendNow { await thread.startQueued(first.runId) } else { await thread.promoteQueued(first.runId) }
+        }
         return true
       },
       // Only from the start of the prompt, so ⌥↑ still moves the caret otherwise.

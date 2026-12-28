@@ -147,6 +147,16 @@ if arguments.first == "terminal" {
   exit(failed == 0 ? 0 : 1)
 }
 
+// `t3-parity composer cases.json` and `composer-payloads`: harness/check-composer.ts.
+if arguments.first == "composer", let path = arguments.dropFirst().first {
+  print(composerResults(try JSON.parse(Data(contentsOf: URL(fileURLWithPath: path)))).serialized())
+  exit(0)
+}
+if arguments.first == "composer-payloads" {
+  print(ComposerPayloads.catalog.serialized())
+  exit(0)
+}
+
 // `t3-parity order [dir]` checks the order-key port.
 if arguments.first == "order" {
   let dir = URL(fileURLWithPath: arguments.dropFirst().first ?? "fixtures/order", isDirectory: true)

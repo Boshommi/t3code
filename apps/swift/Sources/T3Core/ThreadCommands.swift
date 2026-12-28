@@ -224,6 +224,6 @@ public enum ThreadCommands {
       linkPullRequest(threadId: t, url: "https://github.com/pingdotgg/t3code/pull/123")!,
       linkPullRequest(threadId: t, url: "https://gitlab.com/group/sub/repo/-/merge_requests/7")!,
       unlinkPullRequest(threadId: t, host: "github.com", repository: "pingdotgg/t3code", number: 123),
-    ]
+    ] + composerCatalog
   }
 }

@@ -11,6 +11,10 @@ struct ProviderOption: Identifiable, Equatable {
     let name: String
     let options: [OptionDescriptor]
     var isDefault = false
+    /// The name in tight places, without its family or vendor.
+    var shortName = ""
+    var isCustom = false
+    var isLegacy = false
   }
 
   /// A model option from `capabilities.optionDescriptors` (select or boolean).
@@ -19,6 +23,15 @@ struct ProviderOption: Identifiable, Equatable {
     let label: String
     let choices: [(id: String, label: String)]?
     let defaultValue: JSON
+    /// modelTraits.ts `isReasoningControl`.
+    let isReasoning: Bool
+    /// Choices typed into the prompt instead of sent as a value, such as Ultrathink.
+    let promptInjected: Set<String>
+    var pickable: [(id: String, label: String)] { (choices ?? []).filter { !promptInjected.contains($0.id) } }
+
+    static let reasoningIds: Set<String> = [
+      "reasoningEffort", "effort", "reasoning", "variant", "reasoning_effort", "thinking_level", "thought_level", "thinking",
+    ]
 
     static func == (left: Self, right: Self) -> Bool {
       left.id == right.id && left.label == right.label && left.defaultValue == right.defaultValue
@@ -29,6 +42,8 @@ struct ProviderOption: Identifiable, Equatable {
       guard let id = descriptor["id"]?.string else { return nil }
       self.id = id
       label = descriptor["label"]?.string ?? id
+      isReasoning = Self.reasoningIds.contains(id) || descriptor["role"]?.string == "reasoning"
+      promptInjected = Set((descriptor["promptInjectedValues"]?.array ?? []).compactMap(\.string))
       switch descriptor["type"]?.string {
       case "select":
         let options = descriptor["options"]?.array ?? []
@@ -60,13 +75,15 @@ struct ProviderOption: Identifiable, Equatable {
   var status = ""
   /// Instances sharing a group continue each other's provider threads without a handoff.
   var continuationGroup: String?
+  /// The account's `usageLimits`, for the low-quota notices.
+  var limits: JSON?
 
   /// providerModels.ts `getDefaultServerModel`.
   var defaultModel: Model? { models.first(where: \.isDefault) ?? models.first }
 
   static func == (left: ProviderOption, right: ProviderOption) -> Bool {
     left.id == right.id && left.name == right.name && left.ready == right.ready && left.models == right.models
-      && left.available == right.available && left.status == right.status
+      && left.available == right.available && left.limits == right.limits && left.status == right.status
       && left.skills.map(\.name) == right.skills.map(\.name) && left.commands.map(\.name) == right.commands.map(\.name)
   }
 
@@ -76,15 +93,23 @@ struct ProviderOption: Identifiable, Equatable {
       let models = (provider["models"]?.array ?? []).compactMap { model -> Model? in
         guard let slug = model["slug"]?.string else { return nil }
         let options = (model["capabilities"]?["optionDescriptors"]?.array ?? []).compactMap(OptionDescriptor.init)
+        let name = model["name"]?.string ?? slug
         return Model(
-          id: slug, name: model["name"]?.string ?? slug, options: options,
-          isDefault: model["isDefault"]?.bool == true && model["isCustom"]?.bool != true)
+          id: slug, name: name, options: options,
+          isDefault: model["isDefault"]?.bool == true && model["isCustom"]?.bool != true,
+          shortName: model["shortName"]?.string ?? ModelNames.short(name, driver: provider["driver"]?.string ?? ""),
+          isCustom: model["isCustom"]?.bool == true, isLegacy: model["isLegacy"]?.bool == true)
       }
       var option = ProviderOption(
         id: id, name: provider["displayName"]?.string ?? id,
         ready: provider["status"]?.string == "ready" && provider["installed"]?.bool != false,
         models: models)
       option.driver = provider["driver"]?.string ?? ""
+      option.limits = provider["usageLimits"]
+      if AppModel.scriptedComposer == "limit" {
+        let reset = JSON.string(Date(timeIntervalSinceNow: 7500).ISO8601Format())
+        option.limits = ["windows": [["id": "w", "kind": "weekly", "label": "Weekly", "usedPercent": 88, "resetsAt": reset]]]
+      }
       option.available = provider["availability"]?.string != "unavailable"
       option.status = provider["status"]?.string ?? ""
       option.continuationGroup = provider["continuation"]?["groupKey"]?.string
@@ -380,6 +405,9 @@ struct ImageDraft: Identifiable, Equatable {
   let data: Data
   /// A window capture's `SnapShotSource` (app, window title, accessible text).
   var source: JSON?
+  /// The attachment record of a file already on the server (a restored saved prompt); `data` is empty.
+  var uploaded: JSON?
+  var byteCount: Int { uploaded?["sizeBytes"]?.int ?? data.count }
 
   static let maxImageBytes = 10 * 1024 * 1024
   static let maxFileBytes = 50 * 1024 * 1024
@@ -410,6 +438,10 @@ struct ImageDraft: Identifiable, Equatable {
 func uploadAttachments(_ drafts: [ImageDraft], connection: RpcConnection) async throws -> [JSON] {
   var records: [JSON] = []
   for draft in drafts {
+    if let uploaded = draft.uploaded {
+      records.append(uploaded)
+      continue
+    }
     var input: [String: JSON] = [
       "name": .string(draft.name), "mimeType": .string(draft.mimeType), "sizeBytes": .number(Double(draft.data.count)),
     ]
@@ -460,6 +492,8 @@ enum AttachmentImages {
 /// What the composer needs from the app to complete `@`, `$`, `/` and past prompts.
 @MainActor
 struct ComposerAssist {
+  /// The environment, for mentions, commands and saved keys.
+  var app: AppModel?
   var searchFiles: (String) async -> [String] = { _ in [] }
   var recentPrompts: () async -> [String] = { [] }
 }
@@ -471,6 +505,11 @@ struct ComposerSuggestion: Identifiable, Equatable {
   let detail: String
   /// Replaces the token being typed.
   let insert: String
+  var icon: String?
+  /// What the message carries for `insert`, which the draft shows instead.
+  var serialized: String?
+  /// Runs instead of inserting.
+  var command: String?
 }
 
 enum ComposerTokens {

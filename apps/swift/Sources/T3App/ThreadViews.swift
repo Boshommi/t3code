@@ -170,6 +170,7 @@ struct ThreadView: View {
         if !model.queue.queued.isEmpty {
           QueueView(thread: model)
         }
+        ComposerNotices(thread: model)
       }
       .padding(onLane(16))
       if model.extras.isProviderSubagent {
@@ -177,7 +178,7 @@ struct ThreadView: View {
       } else {
         ComposerView(
           settings: model.settings, providers: providers, running: model.running, handoffFrom: model.handoffFrom,
-          assist: assist,
+          assist: assist, thread: model, draftKey: model.app.map { $0.key + model.threadId },
           threadPrompts: model.rows.suffix(40).reversed().filter { $0.kind == .user }.map {
             $0.body.trimmingCharacters(in: .whitespacesAndNewlines)
           },
@@ -799,7 +800,7 @@ struct DraftView: View {
   private var composer: some View {
     ComposerView(
       settings: model.draftSettings, providers: model.providers, running: false,
-      assist: model.composerAssist(projectId: projectId, cwd: nil),
+      assist: model.composerAssist(projectId: projectId, cwd: nil), draftKey: "\(model.key)new:\(projectId)",
       onSend: { text, images, _ in await model.launchDraft(text: text, images: images) },
       onSendBackground: { text, images in
         let (settings, worktree) = (model.draftSettings, model.draftUsesWorktree)
@@ -813,6 +814,7 @@ struct DraftView: View {
       onModelSelection: { model.draftSettings.modelSelection = $0 },
       onRuntimeMode: { model.draftSettings.runtimeMode = $0 },
       onInteractionMode: { model.draftSettings.interactionMode = $0 })
+      .id("\(model.key)new:\(projectId)")
   }
 
   /// BranchToolbar.tsx under the composer: where the thread runs, and the
