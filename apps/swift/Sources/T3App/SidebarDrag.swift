@@ -167,7 +167,7 @@ struct DropLine: View {
   var body: some View {
     ZStack(alignment: .trailing) {
       if hint.height > 0 {
-        RoundedRectangle(cornerRadius: Theme.radiusSmall).fill(Theme.primary.opacity(0.05))
+        RoundedRectangle(cornerRadius: Theme.Radius.md).fill(Theme.primary.opacity(0.05))
           .strokeBorder(Theme.primary.opacity(0.4), style: StrokeStyle(lineWidth: 1, dash: [4, 3]))
           .frame(height: hint.height)
       } else {

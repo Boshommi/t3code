@@ -42,8 +42,9 @@ struct SidebarThreadRow: View, Equatable {
 
   var body: some View {
     surface
-      .contentShape(RoundedRectangle(cornerRadius: Theme.radiusSmall))
+      .contentShape(RoundedRectangle(cornerRadius: Theme.Radius.md))
       .onHover { hovered = $0 }
+      .onAppear { if Debug.environment["T3_HOVER_ROW"] == thread.title { hovered = true } }
       .accessibilityElement(children: .combine)
       .accessibilityLabel([thread.title, badge?.label ?? time, context.project.title].joined(separator: ", "))
       .accessibilityAddTraits(active ? [.isButton, .isSelected] : .isButton)
@@ -113,7 +114,7 @@ struct SidebarThreadRow: View, Equatable {
     case .projectIcon:
       ProjectIconView(info: context.project)
       markers
-    case .projectName: Text(context.project.title).lineLimit(1)
+    case .projectName: Text(context.project.title).lineLimit(1).textStyle(.xs)
     case .environment: named(context.environment, compact: token.form == "compact") { MachineIcon(kind: context.machine) }
     case .branch:
       named(thread.branch ?? thread.worktreePath.map { ($0 as NSString).lastPathComponent } ?? "", compact: token.form == "compact") {
@@ -123,7 +124,7 @@ struct SidebarThreadRow: View, Equatable {
     case .issues: count(thread.issues, .circleDot, "linked issue")
     case .agents: ProviderStack(drivers: context.drivers)
     case .subagents: count(thread.subagents, .bot, thread.subagents == 1 ? "subagent running" : "subagents running")
-    case .time: Text(badge?.label ?? time).lineLimit(1)
+    case .time: Text(badge?.label ?? time).lineLimit(1).textStyle(.xs)
     case .spacer: Spacer(minLength: 0)
     case .terminals: EmptyView()
     }
@@ -143,7 +144,7 @@ struct SidebarThreadRow: View, Equatable {
   private func named(_ text: String, compact: Bool, @ViewBuilder icon: () -> some View) -> some View {
     HStack(spacing: Zoom.px(6)) {
       icon().foregroundStyle(SidebarTone.icon)
-      if !compact { Text(text).lineLimit(1).truncationMode(.middle) }
+      if !compact { Text(text).lineLimit(1).truncationMode(.middle).textStyle(.xs) }
     }
     .help(compact ? text : "")
   }
@@ -151,7 +152,7 @@ struct SidebarThreadRow: View, Equatable {
   private func count(_ value: Int, _ icon: Lucide, _ label: String) -> some View {
     HStack(spacing: Zoom.px(4)) {
       Icon(icon, size: 14).foregroundStyle(SidebarTone.icon)
-      Text("\(value)").monospacedDigit()
+      Text("\(value)").monospacedDigit().textStyle(.xs)
     }
     .fixedSize().help("\(value) \(label)")
   }
@@ -161,10 +162,10 @@ struct SidebarThreadRow: View, Equatable {
   private var secondary: Color { SidebarTone.secondary }
 
   private var titleColor: Color {
-    let base = Theme.foreground
+    let base = Theme.InSidebar.foreground
     if parked {
       if hovered || active || thread.woke || thread.needsAttention { return base }
-      return recedes ? SidebarTone.secondary : thread.unread ? Theme.mutedForeground : base.opacity(0.7)
+      return recedes ? SidebarTone.secondary : thread.unread ? Theme.InSidebar.mutedForeground : base.opacity(0.7)
     }
     return hovered || !recedes ? base : base.opacity(0.75)
   }
@@ -176,7 +177,7 @@ struct SidebarThreadRow: View, Equatable {
         if let next, next != thread.title { run(.rename(next)) }
       }
     } else {
-      Text(thread.title).font(.scaled(14, weight: recedes || parked ? .regular : .medium)).lineLimit(lines)
+      Text(thread.title).lineLimit(lines).textStyle(.sm, recedes || (parked && !active) ? .regular : .medium)
         .foregroundStyle(titleColor)
     }
   }
@@ -192,12 +193,12 @@ struct SidebarThreadRow: View, Equatable {
     } else if let badge {
       HStack(spacing: Zoom.px(4)) {
         ThreadBadgeIcon(badge: badge)
-        Text(badge.label)
-        if let since = badge.since { WorkingDuration(since: since) }
+        Text(badge.label).textStyle(.xs, .medium)
+        if let since = badge.since { WorkingDuration(since: since).textStyle(.xs, .medium) }
       }
-      .font(.scaled(12, weight: .medium)).foregroundStyle(badge.color).fixedSize()
+     .foregroundStyle(badge.color).fixedSize()
     } else {
-      Text(time).font(.scaled(12)).monospacedDigit().foregroundStyle(secondary).fixedSize()
+      Text(time).monospacedDigit().textStyle(.xs).foregroundStyle(secondary).fixedSize()
     }
   }
 
@@ -227,7 +228,7 @@ struct SidebarThreadRow: View, Equatable {
   private var slim: some View {
     let quiet = !(active && section == .snoozed) && !hovered
     return HStack(spacing: Zoom.px(10)) {
-      ProjectIconView(info: context.project).opacity(quiet ? 0.4 : 1).grayscale(quiet ? 1 : 0)
+      ProjectIconView(info: context.project).saturation(quiet ? 0 : 1).opacity(quiet ? 0.4 : 1)
       title().frame(maxWidth: .infinity, alignment: .leading)
       if thread.section == .pinned { pin }
       if thread.issues > 0 { count(thread.issues, .circleDot, "linked issue") }
@@ -236,11 +237,11 @@ struct SidebarThreadRow: View, Equatable {
           if section == .snoozed {
             HStack(spacing: Zoom.px(4)) {
               Icon(.alarmClock, size: 12)
-              Text(time).monospacedDigit()
+              Text(time).monospacedDigit().textStyle(.xs)
             }
             .foregroundStyle(ThreadBadge.Tone.infoText)
           } else {
-            Text(time).monospacedDigit().foregroundStyle(secondary)
+            Text(time).monospacedDigit().textStyle(.xs).foregroundStyle(secondary)
           }
         } else {
           slot
@@ -265,7 +266,7 @@ struct SidebarThreadRow: View, Equatable {
         } else if let badge {
           ThreadBadgeIcon(badge: badge)
         } else {
-          Text(time).monospacedDigit().foregroundStyle(secondary).fixedSize()
+          Text(time).monospacedDigit().textStyle(.xs).foregroundStyle(secondary).fixedSize()
         }
       }
       .frame(height: Zoom.px(24))
@@ -286,13 +287,12 @@ struct SidebarThreadRow: View, Equatable {
 
 /// Colours the sidebar mixes from the theme's own.
 enum SidebarTone {
-  /// index.css `--secondary-label` and `--icon-muted`.
-  static var secondary: Color { Theme.adaptive(light: 0x71717A, dark: 0x8F8F8F) }
-  static var icon: Color { Theme.adaptive(light: 0x71717A, dark: 0xA1A1A1) }
+  static var secondary: Color { Theme.InSidebar.secondaryLabel }
+  static var icon: Color { Theme.InSidebar.iconMuted }
   /// Header and footer icons: `text-muted-foreground/85`.
-  static var control: Color { Theme.mutedForeground.opacity(0.85) }
+  static var control: Color { Theme.InSidebar.mutedForeground.opacity(0.85) }
   /// `--sidebar-row-active`: under the pointer the open row keeps this.
-  static var active: Color { Theme.sidebarRowSelected }
+  static var active: Color { Theme.InSidebar.sidebarRowSelected }
 }
 
 /// A row's fill, focus ring and the bar that marks the open thread.
@@ -303,14 +303,14 @@ private struct RowSurface: ViewModifier {
   let focused: Bool
 
   func body(content: Content) -> some View {
-    let shape = RoundedRectangle(cornerRadius: Theme.radiusSmall)
+    let shape = RoundedRectangle(cornerRadius: Theme.Radius.md)
     content
-      .background(picked ? Theme.sidebarRowSelected : hovered ? Theme.sidebarRowHover : .clear, in: shape)
-      .overlay { if focused { shape.strokeBorder(Theme.primary, lineWidth: 2) } }
+      .background(picked ? Theme.InSidebar.sidebarRowSelected : hovered ? Theme.InSidebar.sidebarRowHover : .clear, in: shape)
+      .overlay { if focused { shape.strokeBorder(Theme.InSidebar.primary, lineWidth: 2) } }
       .overlay(alignment: .leading) {
         if active {
           UnevenRoundedRectangle(bottomTrailingRadius: Zoom.px(4), topTrailingRadius: Zoom.px(4))
-            .fill(Theme.success).frame(width: Zoom.px(4), height: Zoom.px(20))
+            .fill(Theme.InSidebar.success).frame(width: Zoom.px(4), height: Zoom.px(20))
         }
       }
   }
@@ -334,7 +334,7 @@ private struct GroupRail: View {
           path.addLine(to: CGPoint(x: x, y: row.size.height))
         }
       }
-      .stroke(Theme.foreground.opacity(lit ? 0.4 : 0.2), lineWidth: 1)
+      .stroke(Theme.InSidebar.foreground.opacity(lit ? 0.4 : 0.2), lineWidth: 1)
     }
     .allowsHitTesting(false)
     .accessibilityHidden(true)
@@ -365,14 +365,18 @@ struct PullRequestMark: View {
   var body: some View {
     HStack(spacing: Zoom.px(4)) {
       Icon(glyph, size: 14)
-      Text(badge.text).monospacedDigit()
+      Text(badge.text).monospacedDigit().textStyle(.xs)
     }
     .foregroundStyle(badge.color).fixedSize()
   }
 
   private var glyph: Lucide {
     if badge.kind == .stack { return .layers }
-    return switch badge.state {
+    return Self.glyph(badge.state)
+  }
+
+  static func glyph(_ state: String?) -> Lucide {
+    switch state {
     case "merged": .gitMerge
     case "closed": .gitPullRequestClosed
     case "draft": .gitPullRequestDraft
@@ -397,9 +401,9 @@ struct RowButton: View {
     Button(action: action) {
       HStack(spacing: Zoom.px(4)) {
         Icon(hovered ? icon : idle ?? icon, size: size)
-        if let text { Text(text).font(.scaled(12)) }
+        if let text { Text(text).textStyle(.xs) }
       }
-      .foregroundStyle(hovered ? Theme.foreground : Theme.mutedForeground.opacity(idle == nil ? 1 : 0.65))
+      .foregroundStyle(hovered ? Theme.InSidebar.foreground : Theme.InSidebar.mutedForeground.opacity(idle == nil ? 1 : 0.65))
       .padding(.horizontal, Zoom.px(pad))
       .frame(height: pad > 0 ? Zoom.px(20) : nil)
       .contentShape(Rectangle())
@@ -431,7 +435,7 @@ private struct SnoozeButton: View {
         }
       }
     } label: {
-      Icon(.clock, size: 12).foregroundStyle(hovered ? Theme.foreground : Theme.mutedForeground)
+      Icon(.clock, size: 12).foregroundStyle(hovered ? Theme.InSidebar.foreground : Theme.InSidebar.mutedForeground)
         .frame(width: Zoom.px(24), height: Zoom.px(20)).contentShape(Rectangle())
     }
     .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden)
@@ -447,9 +451,9 @@ private struct JumpHint: View {
   let label: String
 
   var body: some View {
-    Text(label).font(.scaled(12, weight: .medium)).foregroundStyle(Theme.mutedForeground)
+    Text(label).textStyle(.xs, .medium).foregroundStyle(Theme.InSidebar.mutedForeground)
       .padding(.horizontal, Zoom.px(4)).frame(minWidth: Zoom.px(20)).frame(height: Zoom.px(20))
-      .background(Theme.foreground.opacity(0.07), in: RoundedRectangle(cornerRadius: Zoom.px(4)))
+      .background(Theme.InSidebar.foreground.opacity(0.07), in: RoundedRectangle(cornerRadius: Zoom.px(4)))
       .fixedSize()
   }
 }
@@ -465,7 +469,7 @@ private struct RenameField: View {
   var body: some View {
     TextField("Thread title", text: $text)
       .textFieldStyle(.plain).labelsHidden()
-      .font(.scaled(14, weight: .medium)).foregroundStyle(Theme.foreground)
+      .font(.scaled(14, weight: .medium)).foregroundStyle(Theme.InSidebar.foreground)
       .focused($focused)
       .onAppear {
         text = title

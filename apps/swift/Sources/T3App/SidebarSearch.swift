@@ -23,11 +23,16 @@ import T3Core
       return
     }
     highlight = 0
+    // threadSearch.ts: every word may match anywhere in the title; the open thread, then the latest first.
+    let words = query.split(separator: " ")
     let titles = state.list.all.filter { row in
-      row.title.localizedStandardContains(query) || (row.pullRequest.map { query.contains($0.text) } ?? false)
+      words.allSatisfy { row.title.localizedStandardContains($0) } || (row.pullRequest.map { query.contains($0.text) } ?? false)
+    }.sorted { a, b in
+      let open = state.selectionTag
+      return a.id == open || b.id != open && (a.activityAt ?? 0) > (b.activityAt ?? 0)
     }
-    let old = results
-    results = titles.map { row in Result(row: row, match: old.first { $0.id == row.id }?.match) }
+    let listed = Set(titles.map(\.id))
+    results = titles.map { Result(row: $0) } + results.filter { $0.match != nil && !listed.contains($0.id) }
     guard query.count >= 2 else { return }
     searching = true
     defer { searching = false }
@@ -41,8 +46,7 @@ import T3Core
     }
     guard !Task.isCancelled else { return }
     failed = !state.environments.contains { $0.phase == .live }
-    let listed = Set(titles.map(\.id))
-    results = titles.map { Result(row: $0, match: found[$0.id]) }
+    results = titles.map { Result(row: $0) }
       + state.list.all.filter { !listed.contains($0.id) && found[$0.id] != nil }
       .sorted { (found[$0.id]?.quality ?? 1) > (found[$1.id]?.quality ?? 1) }
       .map { Result(row: $0, match: found[$0.id]) }
@@ -72,7 +76,7 @@ struct SidebarSearchField: View {
         .focused(focused)
         .overlay(alignment: .leading) {
           if model.query.isEmpty {
-            Text("Search").font(.scaled(14, weight: .medium)).foregroundStyle(Theme.mutedForeground).allowsHitTesting(false)
+            Text("Search").textStyle(.sm, .medium).foregroundStyle(Theme.InSidebar.mutedForeground).allowsHitTesting(false)
           }
         }
         .accessibilityLabel("Search threads")
@@ -96,9 +100,9 @@ struct SidebarSearchField: View {
     .padding(.horizontal, Zoom.px(8))
     .frame(height: Zoom.px(32))
     .frame(maxWidth: .infinity)
-    .background(hovered || focused.wrappedValue ? Theme.sidebarRowHover : .clear, in: RoundedRectangle(cornerRadius: Theme.radiusSmall))
+    .background(hovered || focused.wrappedValue ? Theme.InSidebar.sidebarRowHover : .clear, in: RoundedRectangle(cornerRadius: Theme.Radius.md))
     .overlay {
-      if focused.wrappedValue { RoundedRectangle(cornerRadius: Theme.radiusSmall).strokeBorder(Theme.primary.opacity(0.7)) }
+      if focused.wrappedValue { RoundedRectangle(cornerRadius: Theme.Radius.md).strokeBorder(Theme.InSidebar.primary.opacity(0.7)) }
     }
     .contentShape(Rectangle())
     .onHover { hovered = $0 }
@@ -127,6 +131,7 @@ struct SidebarSearchResults: View {
   let search: SidebarSearch
   let state: AppState
   let query: String
+  @State private var hoverCard = ThreadHoverCard()
 
   var body: some View {
     let lookup = SidebarLookup(state)
@@ -148,17 +153,29 @@ struct SidebarSearchResults: View {
                   search.highlight = index
                 }
               }
+              .onContinuousHover { phase in
+                switch phase {
+                case .active(let location):
+                  hoverCard.hover(result.id, at: location) {
+                    state.environment(result.row.environment).map { ThreadHoverCardInfo(result.row, model: $0, context: lookup.context(result.row)) }
+                  }
+                case .ended: hoverCard.leave(result.id)
+                }
+              }
+              .onDisappear { hoverCard.leave(result.id) }
               .onDrag { ThreadDrag.provider(result.row) }
               .contextMenu { ThreadMenu { ThreadActions(state: state, row: result.row).groups } }
             }
             if let note {
-              Text(note).font(.scaled(12)).foregroundStyle(Theme.mutedForeground.opacity(0.6))
+              Text(note).font(.scaled(12)).foregroundStyle(Theme.InSidebar.mutedForeground.opacity(0.6))
                 .frame(maxWidth: .infinity).padding(.vertical, Zoom.px(search.results.isEmpty ? 24 : 8))
             }
           }
           .padding(.horizontal, Zoom.px(8)).padding(.bottom, Zoom.px(8))
         }
       }
+      .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { hoverCard.rowWidth = $0 - Zoom.px(16) }
+      .onDisappear { hoverCard.tearDown() }
       .onChange(of: search.highlight) { _, index in
         if search.byKeyboard, let id = search.results[safe: index]?.id { proxy.scrollTo(id) }
       }
@@ -182,23 +199,24 @@ private struct ResultRow: View, Equatable {
   let open: Bool
 
   var body: some View {
-    let shape = RoundedRectangle(cornerRadius: Theme.radiusSmall)
-    HStack(alignment: .top, spacing: Zoom.px(10)) {
-      ProjectIconView(info: project).padding(.top, Zoom.px(2))
+    let shape = RoundedRectangle(cornerRadius: Theme.Radius.md)
+    HStack(spacing: Zoom.px(10)) {
+      ProjectIconView(info: project).saturation(quiet ? 0 : 1).opacity(quiet ? 0.4 : 1)
       VStack(alignment: .leading, spacing: 0) {
         HStack(spacing: Zoom.px(10)) {
-          Text(result.row.title).font(.scaled(14, weight: .medium)).foregroundStyle(Theme.foreground).lineLimit(1)
+          Text(result.row.title).textStyle(.sm, settled ? .regular : .medium)
+            .foregroundStyle(quiet ? Theme.InSidebar.secondaryLabel.opacity(0.7) : Theme.InSidebar.foreground).lineLimit(1)
             .frame(maxWidth: .infinity, alignment: .leading)
           if let pull = result.row.pullRequest, query.contains(pull.text) { PullRequestMark(badge: pull).font(.scaled(12)) }
-          Text(time).font(.scaled(12)).monospacedDigit().foregroundStyle(Theme.mutedForeground.opacity(0.55))
+          Text(time).monospacedDigit().textStyle(.xs).foregroundStyle(Theme.InSidebar.mutedForeground.opacity(0.55))
             .frame(minWidth: Zoom.px(32), alignment: .trailing)
         }
         .frame(height: Zoom.px(20))
         if let match = result.match, !match.snippet.isEmpty {
           HStack(spacing: Zoom.px(4)) {
-            Text(match.source == "user" ? "You:" : "Agent:")
+            Text(match.source == "user" ? "You:" : "Agent:").textStyle(.xs)
               .foregroundStyle(match.source == "user" ? ThreadBadge.Tone.infoText : ThreadBadge.Tone.successText).fixedSize()
-            Text(Self.excerpt(match.snippet, query)).foregroundStyle(Theme.mutedForeground.opacity(0.85)).lineLimit(1)
+            Text(Self.excerpt(match.snippet, query)).textStyle(.xs).foregroundStyle(Theme.InSidebar.mutedForeground.opacity(0.85)).lineLimit(1)
           }
           .font(.scaled(12)).frame(height: Zoom.px(16))
         }
@@ -206,11 +224,14 @@ private struct ResultRow: View, Equatable {
     }
     .padding(.horizontal, Zoom.px(10)).padding(.vertical, Zoom.px(4))
     .frame(minHeight: Zoom.px(36))
-    .background(highlighted || open ? Theme.sidebarRowHover : .clear, in: shape)
-    .overlay { if ringed { shape.strokeBorder(Theme.primary, lineWidth: 2) } }
+    .background(highlighted || open ? Theme.InSidebar.sidebarRowActive : .clear, in: shape)
+    .overlay { if ringed { shape.strokeBorder(Theme.InSidebar.primary, lineWidth: 2) } }
     .contentShape(Rectangle())
     .accessibilityElement(children: .combine).accessibilityAddTraits(.isButton)
   }
+
+  private var settled: Bool { result.row.section == .settled }
+  private var quiet: Bool { settled && !highlighted && !open }
 
   private static func excerpt(_ snippet: String, _ query: String) -> AttributedString {
     var text = AttributedString(snippet.replacingOccurrences(of: "\n", with: " "))
@@ -218,7 +239,7 @@ private struct ResultRow: View, Equatable {
       var from = text.startIndex
       while let range = text[from...].range(of: word, options: [.caseInsensitive, .diacriticInsensitive]) {
         text[range].font = .scaled(12, weight: .semibold)
-        text[range].foregroundColor = Theme.foreground
+        text[range].foregroundColor = Theme.InSidebar.foreground
         from = range.upperBound
       }
     }
@@ -257,9 +278,9 @@ struct RecentSearchList: View {
         Spacer(minLength: 0)
         if !clears { Icon(.arrowUpLeft, size: 14).opacity(highlighted || hovered ? 1 : 0.6) }
       }
-      .foregroundStyle(highlighted || hovered ? Theme.foreground : Theme.mutedForeground)
+      .foregroundStyle(highlighted || hovered ? Theme.InSidebar.foreground : Theme.InSidebar.mutedForeground)
       .padding(.horizontal, Zoom.px(8)).frame(height: Zoom.px(32))
-      .background(highlighted || hovered ? Theme.sidebarRowHover : .clear, in: RoundedRectangle(cornerRadius: Theme.radiusSmall))
+      .background(highlighted || hovered ? Theme.InSidebar.sidebarRowHover : .clear, in: RoundedRectangle(cornerRadius: Theme.Radius.md))
       .contentShape(Rectangle())
       .onHover {
         hovered = $0

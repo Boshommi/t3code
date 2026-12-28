@@ -15,9 +15,9 @@ struct SidebarIconButton: View {
       Group {
         if let glyph { Icon(glyph, size: glyphSize) } else { Image(systemName: icon).font(.scaled(14)) }
       }
-        .foregroundStyle(hovered ? Theme.foreground : SidebarTone.control)
+        .foregroundStyle(hovered ? Theme.InSidebar.foreground : SidebarTone.control)
         .frame(width: Zoom.px(size), height: Zoom.px(size))
-        .background(hovered ? Theme.sidebarRowHover : .clear, in: RoundedRectangle(cornerRadius: Zoom.px(8)))
+        .background(hovered ? Theme.InSidebar.sidebarRowHover : .clear, in: RoundedRectangle(cornerRadius: Zoom.px(8)))
         .contentShape(Rectangle())
     }
     .buttonStyle(BareButtonStyle())

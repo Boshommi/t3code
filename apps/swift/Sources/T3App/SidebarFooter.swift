@@ -52,9 +52,9 @@ private struct BackRow: View {
         Text("Back").font(.scaled(14, weight: .medium))
         Spacer(minLength: 0)
       }
-      .foregroundStyle(hovered ? Theme.foreground : SidebarTone.control)
+      .foregroundStyle(hovered ? Theme.InSidebar.foreground : SidebarTone.control)
       .padding(.horizontal, Zoom.px(8)).frame(height: Zoom.px(32))
-      .background(hovered ? Theme.sidebarRowHover : .clear, in: RoundedRectangle(cornerRadius: Theme.radiusSmall))
+      .background(hovered ? Theme.InSidebar.sidebarRowHover : .clear, in: RoundedRectangle(cornerRadius: Theme.Radius.md))
       .contentShape(Rectangle())
     }
     .buttonStyle(.plain)
@@ -71,10 +71,10 @@ private struct UndoNotice: View {
     HStack(spacing: Zoom.px(4)) {
       Text("\(notice),")
       Button(action: undo) { Text(Shortcuts.shared.label("thread.undo").map { "\($0) to undo" } ?? "Undo").underline() }
-        .buttonStyle(.plain).foregroundStyle(Theme.foreground)
+        .buttonStyle(.plain).foregroundStyle(Theme.InSidebar.foreground)
       Spacer(minLength: 0)
     }
-    .font(.scaled(11)).foregroundStyle(Theme.mutedForeground).lineLimit(1)
+    .font(.scaled(11)).foregroundStyle(Theme.InSidebar.mutedForeground).lineLimit(1)
     .frame(height: Zoom.px(24))
   }
 }

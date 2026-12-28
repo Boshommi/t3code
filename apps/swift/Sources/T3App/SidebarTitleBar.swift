@@ -60,10 +60,10 @@ private struct SidebarBrand: View {
       T3Wordmark()
         .frame(width: Zoom.px(9.8) * T3Wordmark.aspect, height: Zoom.px(9.8))
         .alignmentGuide(.firstTextBaseline) { $0[.bottom] }
-      Text("Code").foregroundStyle(Theme.mutedForeground)
+      Text("Code").foregroundStyle(Theme.InSidebar.mutedForeground)
     }
     .font(.scaled(14, weight: .medium))
-    .foregroundStyle(Theme.foreground)
+    .foregroundStyle(Theme.InSidebar.foreground)
     .fixedSize()
     .accessibilityElement(children: .ignore)
     .accessibilityLabel("T3 Code")

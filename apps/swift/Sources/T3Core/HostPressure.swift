@@ -71,6 +71,15 @@ public struct HostPressure: Equatable, Sendable {
     return macMemory == nil && rank(self[.cpu]) > rank(self[.memory])
   }
 
+  /// SidebarThreadHostPressureLine.tsx: what a thread's agent uses when it is among the heaviest during a warning.
+  public func note(threadId: String) -> String? {
+    guard macMemory != nil || self[.memory] == .severe || self[.cpu] == .severe,
+      let agent = agents.first(where: { $0.threadId == threadId }) else { return nil }
+    let cores = ranksByCPU ? agent.cpuCores : nil
+    let usage = cores.map { "\($0.formatted()) \($0 == 1 ? "core" : "cores")" } ?? Bytes.format(agent.memoryBytes)
+    return "Using \(usage) while this machine is \(ranksByCPU ? "overloaded" : "low on memory"). Stopping it helps the rest."
+  }
+
   func episode(_ kind: Kind) -> Double? {
     if kind == .memory, let macMemory { return macMemory.since }
     return severeSince?[kind]

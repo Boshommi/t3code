@@ -53,14 +53,14 @@ struct ThreadGroupHeading: View {
 
   var body: some View {
     HStack(spacing: Zoom.px(8)) {
-      Icon(.chevronDown, size: 12).rotationEffect(.degrees(collapsed ? -90 : 0)).foregroundStyle(Theme.mutedForeground)
+      Icon(.chevronDown, size: 12).rotationEffect(.degrees(collapsed ? -90 : 0)).foregroundStyle(Theme.InSidebar.mutedForeground)
       GroupIconView(icon: group.icon)
-      Text(group.name).font(.scaled(14, weight: .medium)).lineLimit(1)
-        .foregroundStyle(Theme.foreground.opacity(active || hovered ? 1 : 0.75))
+      Text(group.name).lineLimit(1).textStyle(.sm, .medium)
+        .foregroundStyle(Theme.InSidebar.foreground.opacity(active || hovered ? 1 : 0.75))
         .frame(maxWidth: .infinity, alignment: .leading)
       if hovered {
         Menu { ThreadMenu { actions.groups } } label: {
-          Icon(.ellipsis, size: 14).foregroundStyle(Theme.mutedForeground)
+          Icon(.ellipsis, size: 14).foregroundStyle(Theme.InSidebar.mutedForeground)
             .frame(width: Zoom.px(24), height: Zoom.px(24)).contentShape(Rectangle())
         }
         .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
@@ -69,16 +69,16 @@ struct ThreadGroupHeading: View {
         HStack(spacing: Zoom.px(6)) {
           if let wake = sharedWake {
             Icon(.alarmClock, size: 12)
-            Text(SnoozePreset.wakeLabel(wake, now: now))
+            Text(SnoozePreset.wakeLabel(wake, now: now)).textStyle(.xs)
           }
-          if collapsed, let badge = Self.urgent(members) { ThreadBadgeIcon(badge: badge) } else { Text("\(members.count)").monospacedDigit() }
+          if collapsed, let badge = Self.urgent(members) { ThreadBadgeIcon(badge: badge) } else { Text("\(members.count)").monospacedDigit().textStyle(.xs) }
         }
         .font(.scaled(12)).foregroundStyle(SidebarTone.secondary).fixedSize()
       }
     }
     .padding(.leading, Zoom.px(6)).padding(.trailing, Zoom.px(10))
     .frame(maxHeight: .infinity)
-    .background(hovered ? Theme.sidebarRowHover : .clear, in: RoundedRectangle(cornerRadius: Theme.radiusSmall))
+    .background(hovered ? Theme.InSidebar.sidebarRowHover : .clear, in: RoundedRectangle(cornerRadius: Theme.Radius.md))
     .contentShape(Rectangle())
     .padding(.top, Zoom.px(4))
     .onHover { hovered = $0 }
@@ -275,7 +275,7 @@ struct ThreadGroupEditor: View {
     VStack(alignment: .leading, spacing: Zoom.px(12)) {
       VStack(alignment: .leading, spacing: Zoom.px(4)) {
         Text("Edit group").font(.ui(.headline))
-        Text("Change the group's name, icon, and color.").font(Theme.Text.xs).foregroundStyle(Theme.mutedForeground)
+        Text("Change the group's name, icon, and color.").font(Theme.Text.xs).foregroundStyle(Theme.InSidebar.mutedForeground)
       }
       TextField("Name", text: $name).textFieldStyle(.roundedBorder).onSubmit(save)
       GroupIconEditor(draft: $draft)
@@ -378,7 +378,7 @@ private struct GroupIconEditor: View {
           ForEach(GroupIcon.colors, id: \.self) { name in
             Button { draft.color = name } label: {
               Circle().fill(GroupIcon.color(name)).frame(width: Zoom.px(18), height: Zoom.px(18))
-                .overlay { Circle().strokeBorder(Theme.foreground.opacity(draft.color == name ? 0.8 : 0.1), lineWidth: draft.color == name ? 2 : 1) }
+                .overlay { Circle().strokeBorder(Theme.InSidebar.foreground.opacity(draft.color == name ? 0.8 : 0.1), lineWidth: draft.color == name ? 2 : 1) }
                 .contentShape(Circle())
             }
             .buttonStyle(.plain).help(name.capitalized).accessibilityLabel(name.capitalized)

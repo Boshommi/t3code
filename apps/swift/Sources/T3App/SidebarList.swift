@@ -89,7 +89,7 @@ struct SidebarThreadList: View {
       switch item {
       case .draft(let draft): SidebarDraftRow(draft: draft, project: lookup.icon(draft.environment, draft.projectId), state: state)
       case .draftDivider:
-        Rectangle().fill(Theme.border.opacity(0.6)).frame(height: 1).padding(.horizontal, Zoom.px(10))
+        Rectangle().fill(Theme.InSidebar.border.opacity(0.6)).frame(height: 1).padding(.horizontal, Zoom.px(10))
       case .group(let group, let section, let members, let collapsed):
         ThreadGroupHeading(
           group: group, section: section, members: members, collapsed: collapsed,
@@ -126,9 +126,19 @@ struct SidebarThreadList: View {
       switch phase {
       case .active(let location):
         hoverCard.hover(thread.id, at: location) {
-          state.environment(thread.environment).map { ThreadHoverCardInfo(thread, model: $0, environmentLabel: state.label($0)) }
+          state.environment(thread.environment).map { ThreadHoverCardInfo(thread, model: $0, context: lookup.context(thread)) }
         }
       case .ended: hoverCard.leave(thread.id)
+      }
+    }
+    .background {
+      if Debug.environment["T3_HOVER_ROW"] == thread.title {
+        GeometryReader { row in
+          Color.clear.task {
+            guard let model = state.environment(thread.environment) else { return }
+            hoverCard.preview(ThreadHoverCardInfo(thread, model: model, context: lookup.context(thread)), row: row.frame(in: .global))
+          }
+        }
       }
     }
     // A row that changes shelves or scrolls out of the lazy stack never reports `.ended`.
@@ -237,13 +247,7 @@ struct SidebarThreadList: View {
     return RowContext(
       project: icon(thread.environment, thread.projectId), environment: machine?.label ?? "", machine: machine?.kind ?? "laptop",
       drivers: thread.providers.map { id in machine?.model.providers.first { $0.id == id }?.driver ?? "" },
-      connection: machine?.phase ?? .live, pressure: machine.flatMap { pressure(thread, $0.model, label: $0.label) })
-  }
-
-  private func pressure(_ thread: ThreadRow, _ model: AppModel, label: String) -> String? {
-    guard let pressure = model.hostPressure, pressure.agents.contains(where: { $0.threadId == thread.threadId }) else { return nil }
-    let kinds = pressure.shown(environmentId: model.environmentId ?? model.key, dismissals: HostPressureDismissals.shared.all, now: Date())
-    return kinds.first.map { HostPressure.title($0, name: label) }
+      connection: machine?.phase ?? .live, pressure: machine.flatMap { $0.phase == .live ? $0.model.hostPressure?.note(threadId: thread.threadId) : nil })
   }
 }
 
@@ -271,17 +275,17 @@ private struct SidebarDraftRow: View {
       HStack(spacing: Zoom.px(6)) {
         Icon(.squarePen, size: 12).foregroundStyle(ThreadBadge.Tone.warningText)
         ProjectIconView(info: project)
-        Text(project.title).font(.scaled(12, weight: .medium)).foregroundStyle(SidebarTone.secondary).lineLimit(1)
+        Text(project.title).textStyle(.xs, .medium).foregroundStyle(SidebarTone.secondary).lineLimit(1)
         Spacer(minLength: 0)
         if hovered { RowButton(label: "Discard draft", icon: .x, size: 12, pad: 4) { ComposerDrafts.discard(draft.id) } }
       }
       .frame(height: Zoom.px(20))
-      Text(draft.preview).font(.scaled(14, weight: .medium)).foregroundStyle(Theme.foreground.opacity(0.9)).lineLimit(1)
+      Text(draft.preview).textStyle(.sm, .medium).foregroundStyle(Theme.InSidebar.foreground.opacity(0.9)).lineLimit(1)
         .frame(height: Zoom.px(20))
     }
     .padding(.horizontal, Zoom.px(10)).padding(.vertical, Zoom.px(8))
     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
-    .background(Theme.warning.opacity(hovered ? 0.08 : 0.04), in: RoundedRectangle(cornerRadius: Theme.radiusSmall))
+    .background(Theme.InSidebar.warning.opacity(hovered ? 0.08 : 0.04), in: RoundedRectangle(cornerRadius: Theme.Radius.md))
     .contentShape(Rectangle())
     .onHover { hovered = $0 }
     .onTapGesture {
@@ -304,12 +308,12 @@ private struct ShelfHeader: View {
   @State private var hovered = false
 
   var body: some View {
-    let tint = hovered && count > 0 ? Theme.foreground : Theme.mutedForeground
+    let tint = hovered && count > 0 ? Theme.InSidebar.foreground : Theme.InSidebar.mutedForeground
     Button { if count > 0 { toggle() } } label: {
       HStack(spacing: Zoom.px(8)) {
-        Text(section.rawValue.capitalized).fontWeight(.medium)
+        Text(section.rawValue.capitalized).textStyle(.xs, .medium)
         Spacer(minLength: 0)
-        Text("\(count)").monospacedDigit()
+        Text("\(count)").monospacedDigit().textStyle(.xs)
         if count > 0 { Icon(.chevronDown, size: 12).rotationEffect(.degrees(expanded ? 0 : -90)) }
       }
       .font(.scaled(12)).foregroundStyle(tint)
@@ -332,10 +336,10 @@ private struct MoreRow: View {
     Button(action: action) {
       HStack(spacing: Zoom.px(10)) {
         Icon(.chevronDown, size: 16)
-        Text("Show \(count) more").font(.scaled(14))
+        Text("Show \(count) more").textStyle(.sm)
         Spacer(minLength: 0)
       }
-      .foregroundStyle(Theme.mutedForeground).padding(.horizontal, Zoom.px(10)).frame(maxHeight: .infinity).contentShape(Rectangle())
+      .foregroundStyle(Theme.InSidebar.mutedForeground).padding(.horizontal, Zoom.px(10)).frame(maxHeight: .infinity).contentShape(Rectangle())
     }
     .buttonStyle(.plain)
   }
@@ -349,9 +353,9 @@ private struct EmptyList: View {
   var body: some View {
     VStack(spacing: Zoom.px(8)) {
       Text(text).multilineTextAlignment(.center)
-      if let action { Button(action, action: run).buttonStyle(.plain).foregroundStyle(Theme.foreground).underline() }
+      if let action { Button(action, action: run).buttonStyle(.plain).foregroundStyle(Theme.InSidebar.foreground).underline() }
     }
-    .font(.scaled(12)).foregroundStyle(Theme.mutedForeground.opacity(0.6))
+    .font(.scaled(12)).foregroundStyle(Theme.InSidebar.mutedForeground.opacity(0.6))
     .frame(maxWidth: .infinity).padding(.vertical, Zoom.px(24)).padding(.horizontal, Zoom.px(10))
   }
 }
@@ -374,6 +378,6 @@ private struct LoadingRows: View {
   }
 
   private func bar(_ width: CGFloat, _ height: CGFloat) -> some View {
-    RoundedRectangle(cornerRadius: Zoom.px(4)).fill(Theme.foreground.opacity(0.06)).frame(width: Zoom.px(width), height: Zoom.px(height))
+    RoundedRectangle(cornerRadius: Zoom.px(4)).fill(Theme.InSidebar.foreground.opacity(0.06)).frame(width: Zoom.px(width), height: Zoom.px(height))
   }
 }

@@ -14,7 +14,7 @@ struct SidebarFrame<Content: View>: View {
       content.frame(maxWidth: .infinity, maxHeight: .infinity)
       SidebarFooter(state: state, back: back)
     }
-    .background(Theme.sidebar)
+    .background(Theme.InSidebar.sidebar)
   }
 }
 
@@ -86,12 +86,12 @@ private struct ScopeButton: View {
           }
         }
       }
-      .foregroundStyle(hovered || model.scopeMenuOpen ? Theme.foreground : SidebarTone.control)
+      .foregroundStyle(hovered || model.scopeMenuOpen ? Theme.InSidebar.foreground : SidebarTone.control)
       .frame(width: Zoom.px(28), height: Zoom.px(28))
-      .background(hovered || model.scopeMenuOpen ? Theme.sidebarRowHover : .clear, in: RoundedRectangle(cornerRadius: Zoom.px(8)))
+      .background(hovered || model.scopeMenuOpen ? Theme.InSidebar.sidebarRowHover : .clear, in: RoundedRectangle(cornerRadius: Zoom.px(8)))
       .overlay(alignment: .topTrailing) {
         if !model.excluded.isEmpty {
-          Circle().fill(Theme.warning).frame(width: Zoom.px(6), height: Zoom.px(6)).padding(Zoom.px(3))
+          Circle().fill(Theme.InSidebar.warning).frame(width: Zoom.px(6), height: Zoom.px(6)).padding(Zoom.px(3))
         }
       }
       .contentShape(Rectangle())
@@ -117,10 +117,10 @@ private struct ScopeChip: View {
         Text(title).lineLimit(1)
         Icon(.x, size: 12)
       }
-      .font(.scaled(12, weight: .medium)).foregroundStyle(hovered ? Theme.foreground : Theme.mutedForeground)
+      .font(.scaled(12, weight: .medium)).foregroundStyle(hovered ? Theme.InSidebar.foreground : Theme.InSidebar.mutedForeground)
       .padding(.horizontal, Zoom.px(8)).frame(height: Zoom.px(24))
-      .background(hovered ? Theme.accent : .clear, in: RoundedRectangle(cornerRadius: Theme.radiusSmall))
-      .overlay { RoundedRectangle(cornerRadius: Theme.radiusSmall).strokeBorder(Theme.input) }
+      .background(hovered ? Theme.InSidebar.accent : .clear, in: RoundedRectangle(cornerRadius: Theme.Radius.md))
+      .overlay { RoundedRectangle(cornerRadius: Theme.Radius.md).strokeBorder(Theme.InSidebar.input) }
       .contentShape(Rectangle())
     }
     .buttonStyle(.plain)

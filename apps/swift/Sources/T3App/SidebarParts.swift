@@ -84,10 +84,10 @@ enum RowStatus {
     case "working": ("circle.dashed", Theme.info, "Working")
     case "preparing": ("circle.dashed", Theme.info, "Preparing")
     case "action": ("exclamationmark.bubble", Theme.warning, "Needs your action")
-    case "request": ("person.crop.circle.badge.questionmark", Color.tw("indigo-600", dark: "indigo-300"), "Guest message waiting")
+    case "request": ("person.crop.circle.badge.questionmark", .tw("indigo-600", dark: "indigo-300"), "Guest message waiting")
     case "waiting": ("circle.dotted", Theme.mutedForeground, "Waiting")
     case "approval": ("exclamationmark.shield", Theme.warning, "Needs approval")
-    case "input": ("questionmark.bubble", Color.tw("indigo-600", dark: "indigo-300"), "Needs your answer")
+    case "input": ("questionmark.bubble", .tw("indigo-600", dark: "indigo-300"), "Needs your answer")
     case "limited": ("exclamationmark.circle", Theme.warning, "Usage limit reached")
     case "failed": ("exclamationmark.circle", Theme.error, "Failed")
     default: thread.unread ? ("checkmark.circle", Theme.success, "Finished — not viewed yet") : nil

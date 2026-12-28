@@ -3,13 +3,18 @@ import Foundation
 /// source-control-core threadPullRequests.ts: a thread's linked pull requests
 /// with the current one first, then stacks and singles by latest update.
 public enum PullRequestChains {
+  /// The same order as `ordered`'s stacks and singles, each stack kept together from its base up.
+  public static func groups(_ links: [JSON]) -> [[JSON]] {
+    chains(links).enumerated().sorted {
+      let (a, b) = ($0.element.map(updatedAt).max() ?? 0, $1.element.map(updatedAt).max() ?? 0)
+      return a != b ? a > b : $0.offset < $1.offset
+    }.map(\.element)
+  }
+
   public static func ordered(_ links: [JSON]) -> [JSON] {
     let chains = chains(links)
     guard let current = current(links, chains: chains) else { return [] }
-    let lines = chains.enumerated().sorted {
-      let (a, b) = ($0.element.map(updatedAt).max() ?? 0, $1.element.map(updatedAt).max() ?? 0)
-      return a != b ? a > b : $0.offset < $1.offset
-    }.flatMap(\.element)
+    let lines = groups(links).flatMap(\.self)
     return [current] + lines.filter { key($0) != key(current) }
   }
 

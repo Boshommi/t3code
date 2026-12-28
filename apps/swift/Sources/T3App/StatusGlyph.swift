@@ -126,7 +126,7 @@ struct ThreadBadge: Equatable {
 
   var color: Color {
     switch tone {
-    case .muted: Theme.mutedForeground
+    case .muted: Theme.InSidebar.mutedForeground
     case .info: Tone.infoText
     case .warning: Tone.warningText
     case .error: Tone.errorText
@@ -138,13 +138,12 @@ struct ThreadBadge: Equatable {
 }
 
 extension ThreadBadge.Tone {
-  /// index.css `--info-foreground` and its siblings, and the indigo rows use for questions.
-  static let infoText = Theme.adaptive(light: 0x1447E6, dark: 0x51A2FF)
-  static let warningText = Theme.adaptive(light: 0xBB4D00, dark: 0xFFB900)
-  static let errorText = Theme.adaptive(light: 0xC10007, dark: 0xFF6467)
-  static let successText = Theme.adaptive(light: 0x007A55, dark: 0x00D492)
-  static let questionText = Theme.adaptive(light: 0x4F39F6, dark: 0xA3B3FF)
-  static let guestText = Theme.adaptive(light: 0xA800B7, dark: 0xF4A8FF)
+  static var infoText: Color { Theme.InSidebar.infoForeground }
+  static var warningText: Color { Theme.InSidebar.warningForeground }
+  static var errorText: Color { Theme.InSidebar.errorForeground }
+  static var successText: Color { Theme.InSidebar.successForeground }
+  static var questionText: Color { .tw("indigo-600", dark: "indigo-300") }
+  static var guestText: Color { Theme.InSidebar.guestForeground }
 }
 
 struct ThreadBadgeIcon: View {

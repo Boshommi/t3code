@@ -74,12 +74,14 @@ struct SidebarScopeMenu: View {
   private func close() { model.scopeMenuOpen = false }
 
   private func field(_ entries: [Entry]) -> some View {
-    TextField("", text: $query, prompt: Text("Search projects…").foregroundStyle(Theme.mutedForeground.opacity(0.72)))
+    TextField("", text: $query, prompt: Text("Search projects...").foregroundStyle(Theme.placeholder))
       .textFieldStyle(.plain).font(.scaled(14))
       .focused($focused)
-      .frame(height: Zoom.px(26))
-      .overlay(alignment: .bottom) { Rectangle().fill(focused ? Theme.primary : Theme.border).frame(height: 1) }
-      .padding(.horizontal, Zoom.px(12)).padding(.top, Zoom.px(9)).padding(.bottom, Zoom.px(3))
+      .frame(height: Zoom.px(26)).padding(.leading, Zoom.px(20))
+      .overlay(alignment: .leading) { Icon(.search, size: 16).foregroundStyle(Theme.mutedForeground.opacity(0.55)) }
+      .padding(.bottom, Zoom.px(7))
+      .overlay(alignment: .bottom) { Rectangle().fill(focused ? Theme.ring : Theme.border.opacity(0.7)).frame(height: 1) }
+      .padding(.horizontal, Zoom.px(12)).padding(.top, Zoom.px(9)).padding(.bottom, Zoom.px(2))
       .onChange(of: query) { highlight = 0 }
       .onKeyPress(.downArrow) { move(1, entries) }
       .onKeyPress(.upArrow) { move(-1, entries) }
@@ -238,8 +240,8 @@ private struct ChosenMark: View {
 /// `ComboboxPopup`: an opaque card with a hairline and a soft shadow.
 struct PopoverSurface: ViewModifier {
   func body(content: Content) -> some View {
-    let shape = RoundedRectangle(cornerRadius: Theme.radius)
-    content.clipShape(shape).background(Theme.card, in: shape).overlay { shape.strokeBorder(Theme.border) }
+    let shape = RoundedRectangle(cornerRadius: Theme.Radius.lg)
+    content.clipShape(shape).background(Theme.popover, in: shape).overlay { shape.strokeBorder(Theme.foreground.opacity(0.1)) }
       .shadow(color: .black.opacity(0.1), radius: 8, y: 4)
   }
 }
