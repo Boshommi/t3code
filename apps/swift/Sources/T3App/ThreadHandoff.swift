@@ -1,10 +1,17 @@
 import SwiftUI
 import T3Core
 
+extension AppModel {
+  /// peerLinks.ts
+  var offersLinkedEnvironments: Bool {
+    supports("peerLinks") && config["managedPolicy"]?["limits"]?["linkedEnvironments"]?.bool != false
+  }
+}
+
 extension ThreadModel {
-  /// peerLinks.ts `offersLinkedEnvironments`, for a thread that can leave.
+  /// For a thread that can leave.
   var canHandOff: Bool {
-    guard can("peerLinks"), app?.config["managedPolicy"]?["limits"]?["linkedEnvironments"]?.bool != false,
+    guard can("peerLinks"), app?.offersLinkedEnvironments == true,
       !details.isSideChat, !extras.isSubagent, details.started
     else { return false }
     return details.handoff == nil || details.handoff?["state"]?.string == "failed"

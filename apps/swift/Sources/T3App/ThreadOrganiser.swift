@@ -6,7 +6,7 @@ extension AppModel {
   /// Settings that change which threads the sidebar lists, or how.
   static let sidebarSettings = ["threadGroupsEnabled", "hideTaggedThreads", "hiddenThreadTags"]
 
-  private func supports(_ capability: String) -> Bool {
+  func supports(_ capability: String) -> Bool {
     config["environment"]?["capabilities"]?[capability]?.bool == true
   }
 
@@ -132,6 +132,9 @@ extension AppState {
 /// heading or the command palette.
 @MainActor @Observable final class ThreadOrganiser {
   static let shared = ThreadOrganiser()
+
+  /// The thread to offer other machines for, once it is open.
+  var handingOff: String?
 
   enum Sheet: Identifiable {
     case addToGroup([ThreadRow])

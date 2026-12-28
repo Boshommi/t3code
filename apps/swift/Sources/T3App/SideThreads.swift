@@ -185,6 +185,11 @@ struct SideThreadHost: ViewModifier {
       }
     }
     .shortcutHandlers(inSidePane ? [:] : handlers)
+    .onChange(of: ThreadOrganiser.shared.handingOff == thread.threadId && thread.canHandOff, initial: true) { _, asked in
+      guard asked, !inSidePane else { return }
+      ThreadOrganiser.shared.handingOff = nil
+      movingThread = true
+    }
     .sheet(isPresented: $movingThread) { HandoffSheet(thread: thread) { movingThread = false } }
     // Restored after the first layout, so the pane's keys mount over the browser panel's.
     .onAppear {

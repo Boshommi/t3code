@@ -191,7 +191,7 @@ import T3Core
     }
     return PaletteItem(
       id: "thread-action:\(item.id)", title: item.title, icon: .symbol(icon), searchTerms: [item.title, "thread"] + item.terms,
-      shortcut: item.shortcut, trailing: item.icon == "checkmark" ? "Current" : nil, disabled: item.disabled, action: action)
+      shortcut: item.shortcut, trailing: item.icon == "checkmark" ? "Current" : item.shortcut == nil ? item.detail : nil, disabled: item.disabled, action: action)
   }
 
   var recentSearches: [PaletteItem] {

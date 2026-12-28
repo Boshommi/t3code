@@ -258,7 +258,10 @@ struct ThreadRow: Identifiable, Equatable {
 
   init(_ thread: JSON, environment: String, subagents: Int = 0, group: ThreadGroup? = nil) {
     let now = Date()
-    self.group = group
+    // `T3_THREAD_GROUP=Shell` groups the threads whose titles begin with it, for scripted snapshots.
+    self.group = group ?? Debug.environment["T3_THREAD_GROUP"].flatMap { name in
+      thread["title"]?.string?.hasPrefix(name) == true ? ThreadGroup(id: name, name: name, icon: nil) : nil
+    }
     section = Sidebar.section(thread, now: now)
     wakesAt = section == .snoozed ? thread["snoozedUntil"]?.string.flatMap(Sidebar.parse) : nil
     woke = Sidebar.woke(thread, now: now)

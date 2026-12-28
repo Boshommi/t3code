@@ -8,7 +8,11 @@ struct ThreadMenuItem: Identifiable {
   let title: String
   let icon: String
   var terms: [String] = []
+  /// The keybinding command that does the same to the open thread.
   var shortcut: String?
+  /// Dimmed after the title.
+  var detail: String?
+  var dividerBefore = false
   var disabled = false
   var destructive = false
   var children: [ThreadMenuItem] = []
@@ -33,9 +37,18 @@ struct ThreadMenuItem: Identifiable {
     guard let model else { return [] }
     let shell = model.shell(row.threadId) ?? .null
     let organize = organise(shell, model)
-    return [
-      status(shell, model), edit(shell, model) + Self.nested("organize", "Organize", "folder", organize), handOff(model), copies, end(shell),
+    var groups = [
+      status(shell, model), edit(shell, model) + Self.nested("organize", "Organize", "folder", organize),
+      Self.nested("hand-off", "Hand off", "arrow.triangle.branch", handOff(shell, model)) + copies, end(shell),
     ].filter { !$0.isEmpty }
+    // Shortcuts act on the open thread, so only its menu names them.
+    guard state.selectionTag == row.id else { return groups }
+    for group in groups.indices {
+      for index in groups[group].indices {
+        groups[group][index].detail = groups[group][index].shortcut.flatMap { Shortcuts.shared.label($0) }
+      }
+    }
+    return groups
   }
 
   /// The palette also offers what the web keeps in the thread's header.
@@ -60,9 +73,9 @@ struct ThreadMenuItem: Identifiable {
     items[0].shortcut = "thread.pin"
     if row.section == .snoozed {
       items.append(item("wake", "Wake", "alarm", .unsnooze))
-    } else if row.section != .settled, Sidebar.canSnooze(shell, now: Date()) {
+    } else {
       items.append(
-        ThreadMenuItem(id: "snooze", title: "Snooze", icon: "moon.zzz", children: Self.snoozeItems(model) { until in
+        ThreadMenuItem(id: "snooze", title: "Snooze", icon: "moon.zzz", disabled: !Sidebar.canSnooze(shell, now: Date()), children: Self.snoozeItems(model) { until in
           organiser.run(.snooze(until: until), [row], state: state)
         } custom: {
           organiser.sheet = .snooze([row], title: row.title)
@@ -130,16 +143,27 @@ struct ThreadMenuItem: Identifiable {
     return items
   }
 
-  private func handOff(_ model: AppModel) -> [ThreadMenuItem] {
+  private func handOff(_ shell: JSON, _ model: AppModel) -> [ThreadMenuItem] {
+    var items: [ThreadMenuItem] = []
     let targets = model.forkTargets(row)
-    if targets.isEmpty { return [] }
-    return [
-      ThreadMenuItem(id: "fork", title: "Fork to", icon: "arrow.triangle.branch", children: targets.enumerated().map { index, target in
+    if !targets.isEmpty {
+      items.append(ThreadMenuItem(id: "fork", title: "Fork to", icon: "arrow.triangle.branch", children: targets.enumerated().map { index, target in
         ThreadMenuItem(id: "fork-\(index)", title: target.label, icon: "arrow.triangle.branch") {
           Task { await model.fork(threadId: row.threadId, to: target.selection) }
         }
-      })
-    ]
+      }))
+    }
+    if model.offersLinkedEnvironments, (shell["handoff"] ?? .null).isNull || shell["handoff"]?["state"]?.string == "failed" {
+      items.append(
+        ThreadMenuItem(
+          id: "continue-elsewhere", title: "Continue on another machine…", icon: "laptopcomputer.and.arrow.down",
+          disabled: Sidebar.isRunning(shell)
+        ) {
+          organiser.handingOff = row.threadId
+          state.open(row)
+        })
+    }
+    return items
   }
 
   private var copies: [ThreadMenuItem] {
@@ -160,6 +184,7 @@ struct ThreadMenuItem: Identifiable {
     if let path = row.worktreePath ?? row.projectId.flatMap({ model?.project($0)?["workspaceRoot"]?.string }) {
       other.append(copy("copy-path", "Path", path))
     }
+    if other.count > 1 { other[1].dividerBefore = true }
     items.append(ThreadMenuItem(id: "copy", title: "Copy other", icon: "doc.on.doc", children: other))
     return items
   }
@@ -176,9 +201,9 @@ struct ThreadMenuItem: Identifiable {
   static func snoozeItems(_ model: AppModel, snooze: @escaping (Date) -> Void, custom: @escaping () -> Void) -> [ThreadMenuItem] {
     SnoozePreset.all(model.serverSettings["snoozePresets"], now: Date(), time: ClientSettings.formatTime).map { preset in
       ThreadMenuItem(
-        id: "snooze-\(preset.id)", title: preset.when.isEmpty ? preset.label : "\(preset.label) (\(preset.when))", icon: "moon.zzz"
+        id: "snooze-\(preset.id)", title: preset.label, icon: "moon.zzz", detail: preset.when.isEmpty ? nil : preset.when
       ) { snooze(preset.picked(at: Date())) }
-    } + [ThreadMenuItem(id: "snooze-custom", title: "Custom…", icon: "calendar", run: custom)]
+    } + [ThreadMenuItem(id: "snooze-custom", title: "Custom…", icon: "calendar", dividerBefore: true, run: custom)]
   }
 }
 
@@ -238,9 +263,12 @@ extension WebMenuBuilder {
   }
 
   private static func entry(_ item: ThreadMenuItem) -> [WebMenuEntry] {
+    let divider = item.dividerBefore ? WebMenuDivider().entries : []
     if !item.children.isEmpty {
-      return WebMenuSub(item.title, disabled: item.disabled) { item.children.flatMap(entry) }.entries
+      return divider + WebMenuSub(item.title, disabled: item.disabled) { item.children.flatMap(entry) }.entries
     }
-    return WebMenuItem(item.title, role: item.destructive ? .destructive : nil, disabled: item.disabled) { item.run() }.entries
+    return divider + WebMenuItem(
+      item.title, detail: item.detail, role: item.destructive ? .destructive : nil, disabled: item.disabled
+    ) { item.run() }.entries
   }
 }

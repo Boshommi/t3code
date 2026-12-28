@@ -117,7 +117,7 @@ struct SidebarThreadRow: View, Equatable {
       ProjectIconView(info: context.project)
       markers
     case .projectName: Text(context.project.title).lineLimit(1).textStyle(.xs)
-    case .environment: named(context.environment, compact: token.form == "compact") { MachineIcon(kind: context.machine) }
+    case .environment: named(context.environment, compact: token.form == "compact") { MachineIcon(kind: context.machine, size: 14) }
     case .branch:
       named(thread.branch ?? thread.worktreePath.map { ($0 as NSString).lastPathComponent } ?? "", compact: token.form == "compact") {
         Icon(thread.worktreePath == nil ? .gitBranch : .folderGit2, size: 14)
@@ -426,7 +426,8 @@ private struct SnoozeButton: View {
   @State private var hovered = false
 
   var body: some View {
-    WebMenu(align: .end, isOpen: $isOpen) {
+    // `align=end` flips at the window's edge, which the sidebar always is.
+    WebMenu(align: .start, isOpen: $isOpen) {
       if thread.woke {
         WebMenuItem("Dismiss Woke notification") { ThreadOrganiser.shared.run(.visit, [thread], state: state) }
         WebMenuDivider()
@@ -437,6 +438,7 @@ private struct SnoozeButton: View {
             ThreadOrganiser.shared.run(.snooze(until: preset.picked(at: Date())), [thread], state: state)
           }
         }
+        WebMenuDivider()
         WebMenuItem("Custom…") { ThreadOrganiser.shared.sheet = .snooze([thread], title: thread.title) }
       }
     } label: {
@@ -474,7 +476,10 @@ private struct RenameField: View {
   var body: some View {
     TextField("Thread title", text: $text)
       .textFieldStyle(.plain).labelsHidden()
-      .font(.scaled(14, weight: .medium)).foregroundStyle(Theme.InSidebar.foreground)
+      .font(.scaled(14, weight: .medium)).foregroundStyle(Theme.InSidebar.cardForeground)
+      .padding(.horizontal, Zoom.px(4)).frame(height: Zoom.px(20))
+      .background(Theme.InSidebar.card, in: rounded(Theme.Radius.sm))
+      .overlay { rounded(Theme.Radius.sm).strokeBorder(focused ? Theme.InSidebar.foreground : Theme.InSidebar.input) }
       .focused($focused)
       .onAppear {
         text = title

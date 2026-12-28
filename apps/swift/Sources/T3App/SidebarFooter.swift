@@ -62,19 +62,29 @@ private struct BackRow: View {
   }
 }
 
-/// SidebarThreadUndoNotice.tsx: "Settled, ⌘Z to undo" for the five seconds it can be undone.
+/// SidebarThreadUndoNotice.tsx: "Settled, ⌘Z to undo" for the five seconds it can be undone, as much
+/// of it as fits beside the icons.
 private struct UndoNotice: View {
   let notice: String
   let undo: () -> Void
 
   var body: some View {
-    HStack(spacing: Zoom.px(4)) {
-      Text("\(notice),")
-      Button(action: undo) { Text(Shortcuts.shared.label("thread.undo").map { "\($0) to undo" } ?? "Undo").underline() }
-        .buttonStyle(.plain).foregroundStyle(Theme.InSidebar.foreground)
-      Spacer(minLength: 0)
+    let label = Shortcuts.shared.label("thread.undo").map { "\($0) to undo" } ?? "Undo"
+    ViewThatFits(in: .horizontal) {
+      HStack(spacing: Zoom.px(4)) {
+        Text("\(notice),").textStyle(.xs2.leading(24))
+        button { Text(label).textStyle(.xs2.leading(24), .medium) }
+      }
+      button { Text(label).textStyle(.xs2.leading(24), .medium) }
+      button { Icon(.undo2, size: 16) }
     }
-    .font(.scaled(11)).foregroundStyle(Theme.InSidebar.mutedForeground).lineLimit(1)
-    .frame(height: Zoom.px(24))
+    .foregroundStyle(Theme.InSidebar.sidebarMutedForeground).lineLimit(1)
+    .frame(maxWidth: .infinity, alignment: .trailing).frame(height: Zoom.px(24))
+    .accessibilityElement(children: .ignore).accessibilityLabel("\(notice), \(label)")
+    .accessibilityAddTraits(.isButton).accessibilityAction(.default, undo)
+  }
+
+  private func button(@ViewBuilder _ label: () -> some View) -> some View {
+    Button(action: undo) { label().contentShape(Rectangle()) }.buttonStyle(.webInline())
   }
 }

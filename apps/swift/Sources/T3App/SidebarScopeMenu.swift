@@ -177,7 +177,7 @@ struct SidebarScopeMenu: View {
         ForEach(state.environments, id: \.key) { environment in
           MenuLine(label: state.label(environment), icon: {
             CheckMark(on: !model.excluded.contains(environment.key), some: false)
-            MachineIcon(kind: environment.machineKind).foregroundStyle(Theme.mutedForeground)
+            MachineIcon(kind: environment.machineKind, size: 14).foregroundStyle(Theme.mutedForeground)
           }, trailing: { if environment.serverIsLocal { Text("This machine").font(.scaled(12)).foregroundStyle(Theme.mutedForeground) } }) {
             if let index = model.excluded.firstIndex(of: environment.key) { model.excluded.remove(at: index) } else { model.excluded.append(environment.key) }
           }
