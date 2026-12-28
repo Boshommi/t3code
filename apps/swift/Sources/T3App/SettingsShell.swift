@@ -58,7 +58,7 @@ enum SettingsPage: String, CaseIterable, Identifiable {
     case .keybindings: "shortcuts keys"
     case .providers: "codex claude cursor binary path home launch arguments models environment variables update"
     case .integrations: "browser"
-    case .scheduledTasks: "schedule webhook cron"
+    case .scheduledTasks: "schedule webhook cron once workflow runs questions"
     case .sourceControl: "git github token branch commit pull request review issue tracker linear jira"
     case .storage: "database cleanup vacuum"
     case .connections: "pair devices qr link"
@@ -237,7 +237,9 @@ struct SettingsDetail: View {
         projectIds: Self.supportsProjectOverrides(model)
           ? model.sections.first { $0.id == projectKey }?.members.map(\.projectId) ?? [] : [])
     case .integrations: IntegrationsSettingsView(model: model)
-    case .scheduledTasks: ScheduledTasksView(model: model)
+    case .scheduledTasks:
+      ScheduledTasksView(model: model)
+      WorkflowRunsSection(model: model)
     case .sourceControl:
       SourceControlSettingsView(model: model)
       IssueTrackerSettingsSection(model: model)

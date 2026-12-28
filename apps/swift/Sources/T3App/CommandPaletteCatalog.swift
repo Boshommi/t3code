@@ -262,6 +262,11 @@ import T3Core
     }
     items.append(
       PaletteItem(
+        id: "action:scheduled-tasks", title: "Open scheduled tasks", icon: .symbol("calendar.badge.clock"),
+        searchTerms: ["scheduled tasks", "schedule", "cron", "automation", "webhook", "once", "workflows", "runs"],
+        action: .run { perform { settings(.scheduledTasks) } }))
+    items.append(
+      PaletteItem(
         id: "action:usage", title: "Open usage", icon: .symbol("chart.bar"),
         searchTerms: ["usage", "use", "tokens", "cost", "spend", "limits", "stats", "analytics"], shortcut: "usage.open",
         action: .run { perform { settings(.usage) } }))
