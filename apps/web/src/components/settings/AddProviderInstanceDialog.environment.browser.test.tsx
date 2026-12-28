@@ -309,4 +309,27 @@ describe("AddProviderInstanceDialog environment routing", () => {
     });
     expect(signInStep()).toBeNull();
   });
+
+  it("advances to the sign-in step after adding a Claude account", async () => {
+    setup();
+    await using _screen = await render(dialog());
+    await choose("Claude");
+    await click("Next");
+    await click("Add provider");
+
+    expect(settingsHooks.mutate).toHaveBeenCalledWith({
+      operation: "create",
+      instanceId: "claudeAgent_2",
+      instance: {
+        driver: "claudeAgent",
+        enabled: true,
+        displayName: "Claude 2",
+        config: { shadowHomePath: "~/.claude-t3/claudeAgent_2" },
+      },
+    });
+    expect(actions.onOpenChange).not.toHaveBeenCalled();
+    expect(signInStep()?.textContent).toContain("remote-device/claudeAgent_2");
+    await click("Finish sign-in");
+    expect(actions.onOpenChange).toHaveBeenCalledWith(false);
+  });
 });

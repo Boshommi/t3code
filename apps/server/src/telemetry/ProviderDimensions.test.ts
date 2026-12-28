@@ -98,6 +98,7 @@ it("reports a name outside the bundled catalog only from a vendor list it can tr
     ["codex", "apiKey"],
     ["claudeAgent", "max"],
     ["claudeAgent", "apiKey"],
+    ["claudeAgent", "oauthToken"],
   ] as const) {
     expect(label(driver, signedIn(type))).toBe("acme-private");
     expect(label(driver, signedIn(type, { endpoint: "https://gateway.example" }))).toBe(
@@ -170,6 +171,7 @@ it("reports a sign-in kind that survives the Full projection", () => {
     ["Claude subscription", "subscription"],
     ["Acme Corp Plan", "subscription"],
     ["apiKey", "apiKey"],
+    ["oauthToken", "oauthToken"],
     ["customEndpoint", "customEndpoint"],
     ["bedrock", "bedrock"],
   ] as const) {

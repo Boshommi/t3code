@@ -1,6 +1,10 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { claudeRateLimitEventToUpdate, claudeUsageResponseToLimits } from "./claudeUsageLimits.ts";
+import {
+  claudeRateLimitEventToUpdate,
+  claudeUsageResponseToLimits,
+  parseClaudeUnifiedRateLimitHeaders,
+} from "./claudeUsageLimits.ts";
 
 const checkedAt = "2026-07-18T10:00:00.000Z";
 const noNames = { overageIncluded: undefined } as const;
@@ -146,6 +150,129 @@ describe("claudeRateLimitEventToUpdate", () => {
           usedPercent: 85,
           windowDurationMins: 10080,
           resetsAt: "2026-07-14T03:33:20.000Z",
+        },
+      ],
+    });
+  });
+});
+
+describe("parseClaudeUnifiedRateLimitHeaders", () => {
+  it("maps 5h, 7d, opaque hex usage-scopes, overage status, and organization/workspace ids", () => {
+    const parsed = parseClaudeUnifiedRateLimitHeaders({
+      checkedAt,
+      headers: {
+        "anthropic-ratelimit-unified-5h-utilization": "0.25",
+        "anthropic-ratelimit-unified-5h-reset": "1784383200",
+        "anthropic-ratelimit-unified-7d-utilization": "0.4",
+        "anthropic-ratelimit-unified-7d-reset": "1784901600",
+        "anthropic-ratelimit-unified-overage-status": "allowed",
+        "anthropic-ratelimit-unified-usage-scopes": JSON.stringify({
+          others: {
+            "264d05e766ec": {
+              utilization: 0.125,
+              resets_at: 1784901600,
+              at_limit: false,
+            },
+          },
+        }),
+        "anthropic-organization-id": "org-123",
+        "anthropic-workspace-id": "ws-456",
+      },
+      existingNames: noNames,
+    });
+
+    expect(parsed.organizationId).toBe("org-123");
+    expect(parsed.workspaceId).toBe("ws-456");
+    expect(parsed.limits).toEqual({
+      checkedAt,
+      windows: [
+        {
+          id: "five_hour",
+          kind: "session",
+          label: "Session",
+          usedPercent: 25,
+          windowDurationMins: 300,
+          resetsAt: "2026-07-18T14:00:00.000Z",
+          overageAllowed: true,
+        },
+        {
+          id: "seven_day",
+          kind: "weekly",
+          label: "Weekly",
+          usedPercent: 40,
+          windowDurationMins: 10080,
+          resetsAt: "2026-07-24T14:00:00.000Z",
+          overageAllowed: true,
+        },
+        {
+          id: "seven_day_model_allowance",
+          kind: "weekly",
+          label: "Model allowance",
+          usedPercent: 12.5,
+          windowDurationMins: 10080,
+          resetsAt: "2026-07-24T14:00:00.000Z",
+          overageAllowed: true,
+        },
+      ],
+    });
+  });
+
+  it("reuses existing scoped limit names so opaque hex scopes align with rate_limit_event updates", () => {
+    const parsed = parseClaudeUnifiedRateLimitHeaders({
+      checkedAt,
+      headers: {
+        "anthropic-ratelimit-unified-usage-scopes": JSON.stringify({
+          others: {
+            "264d05e766ec": { utilization: 0.3, resets_at: 1784901600, at_limit: false },
+          },
+        }),
+      },
+      existingNames: { overageIncluded: "Fable" },
+    });
+
+    expect(parsed.limits?.windows).toEqual([
+      {
+        id: "seven_day_fable",
+        kind: "weekly",
+        label: "Fable",
+        usedPercent: 30,
+        windowDurationMins: 10080,
+        resetsAt: "2026-07-24T14:00:00.000Z",
+      },
+    ]);
+    expect(
+      claudeRateLimitEventToUpdate(
+        {
+          status: "allowed",
+          rateLimitType: "seven_day_overage_included" as never,
+          utilization: 0.35,
+        },
+        parsed.names,
+      )?.windows[0]?.id,
+    ).toBe("seven_day_fable");
+  });
+
+  it("falls back to representative-claim and rejected status when prefixed window headers are absent", () => {
+    const parsed = parseClaudeUnifiedRateLimitHeaders({
+      checkedAt,
+      headers: {
+        "anthropic-ratelimit-unified-representative-claim": "seven_day",
+        "anthropic-ratelimit-unified-status": "rejected",
+        "anthropic-ratelimit-unified-reset": "1784901600",
+      },
+      existingNames: noNames,
+    });
+
+    expect(parsed.limits).toEqual({
+      checkedAt,
+      windows: [
+        {
+          id: "seven_day",
+          kind: "weekly",
+          label: "Weekly",
+          usedPercent: 100,
+          windowDurationMins: 10080,
+          resetsAt: "2026-07-24T14:00:00.000Z",
         },
       ],
     });

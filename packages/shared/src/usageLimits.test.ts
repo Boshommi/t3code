@@ -589,6 +589,96 @@ describe("pools", () => {
     ]);
   });
 
+  it("keeps OAuth-token Claude accounts distinct from browser-logged-in and other OAuth-token Claude accounts, while merging the same token across environments", () => {
+    const browserClaude = provider({
+      instanceId: ProviderInstanceId.make("claudeAgent"),
+      driver: claude,
+      displayName: "Claude",
+      auth: {
+        status: "authenticated",
+        email: "primary@example.com",
+        type: "max",
+        label: "Claude Max Subscription",
+        workspaceId: "org-primary",
+      },
+      usageLimits: { checkedAt, windows: [{ ...window, usedPercent: 10 }] },
+    });
+    const oauthWill = provider({
+      instanceId: ProviderInstanceId.make("claude_will"),
+      driver: claude,
+      displayName: "claude [will]",
+      auth: {
+        status: "authenticated",
+        type: "oauthToken",
+        label: "Claude OAuth Token",
+        workspaceId: "org-will",
+      },
+      usageLimits: {
+        checkedAt,
+        credentialFingerprint: "fp-will",
+        windows: [{ ...window, usedPercent: 42 }],
+      },
+    });
+    const oauthOther = provider({
+      instanceId: ProviderInstanceId.make("claude_other"),
+      driver: claude,
+      displayName: "claude [other]",
+      auth: {
+        status: "authenticated",
+        type: "oauthToken",
+        label: "Claude OAuth Token",
+        workspaceId: "org-other",
+      },
+      usageLimits: {
+        checkedAt,
+        credentialFingerprint: "fp-other",
+        windows: [{ ...window, usedPercent: 65 }],
+      },
+    });
+
+    const input = new Map([
+      [
+        EnvironmentId.make("env-a"),
+        {
+          ...laptop,
+          serverConfig: { providers: [browserClaude, oauthWill, oauthOther] },
+        },
+      ],
+      [
+        EnvironmentId.make("env-b"),
+        {
+          entry: { target: { label: "Desktop" } },
+          serverConfig: {
+            providers: [
+              {
+                ...oauthWill,
+                usageLimits: {
+                  checkedAt: "2026-09-03T11:30:00.000Z",
+                  credentialFingerprint: "fp-will",
+                  windows: [{ ...window, usedPercent: 48 }],
+                },
+              },
+            ],
+          },
+        },
+      ],
+    ]);
+
+    const accounts = collectLimitAccounts(input);
+    expect(accounts).toHaveLength(3);
+    expect(accounts.map((account) => account.key)).toEqual([
+      "env-a:claudeAgent",
+      "env-a:claude_will",
+      "env-a:claude_other",
+    ]);
+    const willAccount = accounts.find((account) => account.key === "env-a:claude_will");
+    expect(willAccount?.limits.windows[0]?.usedPercent).toBe(48);
+    expect(willAccount?.environments.map((environment) => environment.label)).toEqual([
+      "Laptop",
+      "Desktop",
+    ]);
+  });
+
   it.each([
     [
       "one remote hub under environment-local ids",

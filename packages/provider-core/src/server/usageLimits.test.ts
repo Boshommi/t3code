@@ -79,6 +79,22 @@ describe("applyUsageLimitsUpdate", () => {
       windows: [{ ...session, usedPercent: 55 }, weekly],
     });
   });
+
+  it("preserves credentialFingerprint across streamed rate_limit_event updates", () => {
+    const withFingerprint = { ...published, credentialFingerprint: "oauth-token-fp-will" };
+    const next = applyUsageLimitsUpdate({
+      previous: withFingerprint,
+      checkedAt: "2026-09-03T12:00:10.000Z",
+      update: {
+        windows: [{ id: "seven_day", kind: "weekly", label: "Weekly", usedPercent: 28 }],
+      },
+    });
+    expect(next).toEqual({
+      checkedAt: "2026-09-03T12:00:10.000Z",
+      credentialFingerprint: "oauth-token-fp-will",
+      windows: [session, { ...weekly, usedPercent: 28 }],
+    });
+  });
 });
 
 describe("resolveUsageLimitsAfterProbe", () => {

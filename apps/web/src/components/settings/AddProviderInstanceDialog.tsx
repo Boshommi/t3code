@@ -66,6 +66,7 @@ import { useSecretSources } from "./SecretSourceInput";
 import { SettingsGroup } from "./SettingsGroup";
 import { SettingsRow } from "./settingsLayout";
 
+const CLAUDE_DRIVER_KIND = ProviderDriverKind.make("claudeAgent");
 const CODEX_DRIVER_KIND = ProviderDriverKind.make("codex");
 const ACP_DRIVER_KIND = ProviderDriverKind.make("acpRegistry");
 const ACP_DEFINITION = providerClients.get(ACP_DRIVER_KIND)!;
@@ -497,7 +498,10 @@ export function AddProviderInstanceDialog({
     if (
       signInAfterAdding &&
       !closed.current &&
-      (driver === CODEX_DRIVER_KIND || choice.kind === "agent" || choice.kind === "agentId")
+      (driver === CLAUDE_DRIVER_KIND ||
+        driver === CODEX_DRIVER_KIND ||
+        choice.kind === "agent" ||
+        choice.kind === "agentId")
     ) {
       setCreated({ instanceId: id, name });
       return;
