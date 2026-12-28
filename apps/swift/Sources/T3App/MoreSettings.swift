@@ -39,7 +39,6 @@ struct AppearanceSettingsView: View {
           .padding(.horizontal, 16).padding(.bottom, 12)
       }
     }
-    ClientInterfaceSettingsSection()
   }
 
   private func importTheme() {

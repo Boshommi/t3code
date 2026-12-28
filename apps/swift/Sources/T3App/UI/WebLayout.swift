@@ -236,27 +236,30 @@ struct WebCallout<Action: View>: View {
   let compact: Bool
   /// `surface="glass"`, over other content.
   let glass: Bool
+  /// `controlAlignment="first-line"`: the icon and the button stay beside the title.
+  let firstLine: Bool
   let action: Action
   @Environment(\.colorScheme) private var scheme
 
   init(
     _ title: String?, icon: Lucide? = nil, description: String? = nil, variant: WebCalloutVariant = .default, compact: Bool = false,
-    glass: Bool = false, @ViewBuilder action: () -> Action
+    glass: Bool = false, firstLine: Bool = false, @ViewBuilder action: () -> Action
   ) {
     (self.title, self.icon, self.description, self.variant) = (title, icon, description, variant)
-    (self.compact, self.glass, self.action) = (compact, glass, action())
+    (self.compact, self.glass, self.firstLine, self.action) = (compact, glass, firstLine, action())
   }
 
   var body: some View {
     let look = look
     let sidebar = variant == .sidebar
     let text: TextStyle = sidebar ? .xs2 : compact ? .xs : .sm
-    HStack(spacing: Zoom.px(8)) {
-      if let icon { Icon(icon).foregroundStyle(look.icon) }
+    HStack(alignment: firstLine ? .top : .center, spacing: Zoom.px(8)) {
+      if let icon { Icon(icon).foregroundStyle(look.icon).padding(.top, firstLine ? Zoom.px(4) : 0) }
       VStack(alignment: .leading, spacing: Zoom.px(2)) {
         if let title { Text(title).textStyle(text, .medium).foregroundStyle(look.title) }
         if let description { Text(description).textStyle(text).foregroundStyle(look.text) }
       }
+      .padding(.top, firstLine ? Zoom.px(2) : 0)
       .frame(maxWidth: .infinity, alignment: .leading)
       if Action.self != EmptyView.self { HStack(spacing: Zoom.px(4)) { action }.fixedSize() }
     }

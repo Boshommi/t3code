@@ -91,6 +91,8 @@ extension SettingsPatch {
           ProviderEnvironment.variable("ANTHROPIC_BASE_URL", value: "http://proxy", sensitive: false),
           ProviderEnvironment.variable("ANTHROPIC_API_KEY", secret: ["provider": "work-vault", "reference": "op://Private/Claude/key"]),
         ])),
+      BackgroundActivity.override([:], "automaticGitFetchInterval", 60_000), BackgroundActivity.override([:], "pauseWhenOnBattery", true),
+      BackgroundActivity.policy(["backgroundActivity": ["profile": "custom", "overrides": ["pauseWhenHostLocked": false]]], "performance"),
       idleCompaction("off", settings: ["idleCompaction": "onReturn"]), idleCompaction("off", settings: ["compactIdleThreads": "onReturn"]),
       idleCompaction("beforeCacheExpires", settings: ["compactIdleThreads": false]),
       usageHistoryRetention(days: 365), usageHistoryRetention(days: nil), set("snoozePresets", .array(defaultSnoozePresets)),

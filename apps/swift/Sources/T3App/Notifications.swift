@@ -12,19 +12,24 @@ final class ThreadNotifier: NSObject, UNUserNotificationCenterDelegate {
   }
 
   private var previous: [String: Seen]?
-  private var authorized = false
+  private static var authorized = false
   private let open: (String) -> Void
   /// Notifications need a bundled app; a bare `swift run` binary has no bundle id.
-  private let center: UNUserNotificationCenter? =
-    Bundle.main.bundleIdentifier == nil ? nil : UNUserNotificationCenter.current()
+  private static var center: UNUserNotificationCenter? { Bundle.main.bundleIdentifier == nil ? nil : .current() }
+  private let center = ThreadNotifier.center
 
   init(open: @escaping (String) -> Void) {
     self.open = open
     super.init()
     center?.delegate = self
-    center?.requestAuthorization(options: [.alert, .sound, .badge]) { [weak self] granted, error in
+    if ClientPrefs.string("notificationMode") != "off" { Self.authorize() }
+  }
+
+  /// Asks macOS once; later calls only read the answer.
+  static func authorize() {
+    center?.requestAuthorization(options: [.alert, .sound, .badge]) { granted, error in
       Debug.trace("notifications granted \(granted) \(error.map { "\($0)" } ?? "")")
-      Task { @MainActor in self?.authorized = granted }
+      Task { @MainActor in authorized = granted }
     }
   }
 
@@ -65,7 +70,7 @@ final class ThreadNotifier: NSObject, UNUserNotificationCenterDelegate {
         : status == "request" ? "Guest message waiting"
         : status == "limited" ? "Usage limit reached"
         : status == "failed" ? "Thread failed" : "Input needed"
-      post(title: title, body: thread["title"]?.string ?? "", threadId: id, kind: kind)
+      post(title: title, body: thread["title"]?.string ?? "", threadId: id, kind: kind, failed: status == "failed")
     }
     previous = next
     // Every write redraws the Dock tile, and this runs on each shell update.
@@ -73,19 +78,30 @@ final class ThreadNotifier: NSObject, UNUserNotificationCenterDelegate {
     if NSApplication.shared.dockTile.badgeLabel != badge { NSApplication.shared.dockTile.badgeLabel = badge }
   }
 
-  private func post(title: String, body: String, threadId: String, kind: String) {
+  private func post(title: String, body: String, threadId: String, kind: String, failed: Bool) {
     Debug.trace("notify: \(title) — \(body)")
-    guard ClientSettings.notifications else { return }
+    if NSApplication.shared.isActive, ClientPrefs.bool("inAppNotificationsEnabled") {
+      WebToasts.show(
+        kind == "completion" ? .success : failed ? .error : .warning, title, description: body,
+        actions: [.init("Open thread") { [open] in open(threadId) }])
+      return
+    }
+    let mode = kind == "completion" && ClientPrefs.bool("notificationsOnlyWhenNeeded") ? "off" : ClientPrefs.string("notificationMode")
+    guard mode != "off" else { return }
+    guard mode != "sound" else {
+      NSSound(named: kind == "completion" ? "Glass" : "Ping")?.play()
+      return
+    }
     // Banners need a signed app; an ad-hoc build is refused, so bounce the
     // Dock icon instead: until noticed for input, once for a completion.
-    guard let center, authorized else {
+    guard let center, Self.authorized else {
       NSApplication.shared.requestUserAttention(kind == "completion" ? .informationalRequest : .criticalRequest)
       return
     }
     let content = UNMutableNotificationContent()
     content.title = title
     content.body = body
-    content.sound = .default
+    content.sound = mode == "notifications-and-sound" ? .default : nil
     content.threadIdentifier = threadId
     content.userInfo = ["threadId": threadId]
     center.add(UNNotificationRequest(identifier: "\(threadId)-\(UUID())", content: content, trigger: nil))

@@ -6,14 +6,8 @@ import SwiftUI
 @MainActor
 final class QuitShortcut {
   static let shared = QuitShortcut()
-  static let modes = [("hold", "Hold ⌘Q"), ("double-click", "Press ⌘Q twice"), ("direct", "Quit at once")]
   static let holdDuration: TimeInterval = 1.2
   static let doublePressWindow: TimeInterval = 0.5
-
-  static var mode: String {
-    get { UserDefaults.standard.string(forKey: "quitConfirmationMode") ?? "hold" }
-    set { UserDefaults.standard.set(newValue, forKey: "quitConfirmationMode") }
-  }
 
   private var monitor: Any?
   private var holdStartedAt: Date?
@@ -37,7 +31,7 @@ final class QuitShortcut {
   /// Returns true when the press was consumed.
   private func handle(_ event: NSEvent) -> Bool {
     let now = Date()
-    switch Self.mode {
+    switch ClientPrefs.string("confirmQuit") {
     case "direct":
       return false
     case "double-click":

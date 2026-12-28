@@ -361,6 +361,18 @@ enum Debug {
       let global = window.convertPoint(toScreen: local).flippedForCG
       CGWarpMouseCursorPosition(global)
       CGEvent(mouseEventSource: nil, mouseType: .mouseMoved, mouseCursorPosition: global, mouseButton: .left)?.post(tap: .cghidEventTap)
+    } else if kind == "scroll" {
+      // `scroll:x,y,dy`: the innermost scroll view under the point, down by dy.
+      let xyd = value.split(separator: ",").compactMap { Double($0) }
+      guard xyd.count == 3, let root = window.contentView?.superview else { return }
+      let point = view.convert(CGPoint(x: xyd[0], y: view.isFlipped ? xyd[1] : view.bounds.height - xyd[1]), to: nil)
+      var hit = root.hitTest(root.superview?.convert(point, from: nil) ?? point)
+      while let current = hit, !(current is NSScrollView) { hit = current.superview }
+      guard let scroll = hit as? NSScrollView else { trace("scroll \(value): no scroll view"); return }
+      let origin = scroll.contentView.bounds.origin
+      let end = max(0, (scroll.documentView?.frame.height ?? 0) - scroll.contentView.bounds.height)
+      scroll.contentView.scroll(to: CGPoint(x: origin.x, y: min(end, origin.y + xyd[2])))
+      scroll.reflectScrolledClipView(scroll.contentView)
     } else if kind == "move" {
       // Tracking areas only see the real cursor, so the view under the point gets the move directly.
       let xy = value.split(separator: ",").compactMap { Double($0) }

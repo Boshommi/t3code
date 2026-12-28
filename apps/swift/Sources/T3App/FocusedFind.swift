@@ -51,15 +51,3 @@ extension ClientSettings {
     (UserDefaults.standard.string(forKey: "terminalShell") ?? "").trimmingCharacters(in: .whitespaces)
   }
 }
-
-struct TerminalSettingsSection: View {
-  @AppStorage("terminalShell") private var shell = ""
-
-  var body: some View {
-    SettingsSection("Terminal") {
-      SettingsRow("Shell", description: "An executable name or full path for new terminals. Leave empty for the server’s default.") {
-        TextField("Default", text: $shell).textFieldStyle(.roundedBorder).frame(width: 200).accessibilityLabel("Shell")
-      }
-    }
-  }
-}

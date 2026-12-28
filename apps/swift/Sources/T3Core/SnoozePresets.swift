@@ -37,7 +37,7 @@ public struct SnoozePreset: Equatable, Sendable, Identifiable {
   }
 
   /// Nil for a "today" time already past, and for a kind this app does not know.
-  static func resolve(_ setting: JSON, now: Date, calendar: Calendar, time: ((Date) -> String)?) -> SnoozePreset? {
+  public static func resolve(_ setting: JSON, now: Date, calendar: Calendar, time: ((Date) -> String)?) -> SnoozePreset? {
     let wake: Date
     let id: String
     let label: String

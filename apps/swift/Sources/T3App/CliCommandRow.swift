@@ -12,21 +12,16 @@ struct CliCommandRow: View {
 
   var body: some View {
     SettingsRow("t3 command", description: description) {
-      HStack(spacing: 8) {
-        if let state, command != nil {
-          if let setup = state.setup, !setup.added {
-            Button("Add to PATH") { run { try $0.addToPath() } }
-              .help("Adds one line to \(setup.file)")
-          }
-          if state.installedPath == nil {
-            Button("Install") { run { try $0.install() } }
-          } else {
-            Button("Remove") { run { try $0.uninstall() } }
-          }
+      if let state, command != nil {
+        if let setup = state.setup, !setup.added {
+          WebButton("Add to PATH", variant: .outline, size: .sm) { run { try $0.addToPath() } }.webTooltip("Adds one line to \(setup.file)")
+        }
+        WebButton(state.installedPath == nil ? "Install" : "Remove", variant: .outline, size: .sm) {
+          run { try state.installedPath == nil ? $0.install() : $0.uninstall() }
         }
       }
-      .controlSize(.small).disabled(busy)
     }
+    .disabled(busy)
     .task(id: backend.phase) { await load() }
   }
 

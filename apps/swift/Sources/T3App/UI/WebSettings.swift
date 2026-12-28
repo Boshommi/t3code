@@ -73,6 +73,7 @@ struct SettingsRow<Status: View, Control: View>: View {
   let control: Control
   private var key: String?
   private var field: String?
+  private var accessory: AnyView?
   @Environment(\.settingsScope) private var scope
   @State private var hovering = false
 
@@ -94,12 +95,20 @@ struct SettingsRow<Status: View, Control: View>: View {
     return row
   }
 
+  /// Something small right after the title.
+  func titleAccessory(_ view: some View) -> Self {
+    var row = self
+    row.accessory = AnyView(view)
+    return row
+  }
+
   var body: some View {
     let lock = key.flatMap { key in scope?.lock(key) }
     SettingsRowLayout(stacked: stacked) {
       VStack(alignment: .leading, spacing: Zoom.px(4)) {
         HStack(spacing: Zoom.px(6)) {
           Text(title).textStyle(.sm, .medium).foregroundStyle(Theme.foreground)
+          accessory
           if let key, let scope {
             if lock == nil, scope.project != nil ? scope.isOverridden(key, field) : !scope.isDefault(key, field) {
               SettingsResetButton(title, tooltip: scope.project != nil ? "Reset to inherited value" : "Reset to default") {
@@ -342,6 +351,8 @@ struct SettingsTextField: View {
   var mono = false
   var secure = false
   var multiline = false
+  var rows = 2
+  var size = WebInputSize.default
   let commit: (String) async -> Void
   @State private var draft: String?
   /// Return, then the blur that follows, would otherwise commit the same text twice.
@@ -352,14 +363,15 @@ struct SettingsTextField: View {
     let text = Binding(get: { draft ?? value }, set: { draft = $0 })
     Group {
       if multiline {
-        WebTextArea(placeholder, text: text, rows: 2, mono: mono, onSubmit: save)
+        WebTextArea(placeholder, text: text, rows: rows, mono: mono, onSubmit: save)
       } else {
-        WebInput(placeholder, text: text, mono: mono, secure: secure)
+        WebInput(placeholder, text: text, size: size, mono: mono, secure: secure)
       }
     }
     .focused($focused)
     .onSubmit(save)
     .onChange(of: focused) { _, now in if !now { save() } }
+    .webFieldDraft($draft, focused: focused)
     // Leaving the page or closing the window keeps the edit, as blurring does.
     .onDisappear(perform: save)
     .frame(width: width.map(Zoom.px))

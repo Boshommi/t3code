@@ -1835,21 +1835,10 @@ final class ThreadModel {
 
 /// Per-Mac preferences, like the web client's client settings.
 enum ClientSettings {
-  static var workingShelf: Bool {
-    get { UserDefaults.standard.object(forKey: "workingShelf") as? Bool ?? true }
-    set { UserDefaults.standard.set(newValue, forKey: "workingShelf") }
-  }
+  static var workingShelf: Bool { ClientPrefs.bool("sidebarWorkingShelfEnabled") }
 
   /// SidebarProjectGroupingMode: `repository`, `repository_path` or `separate`.
-  static var projectGrouping: String {
-    get { UserDefaults.standard.string(forKey: "projectGrouping") ?? "repository" }
-    set { UserDefaults.standard.set(newValue, forKey: "projectGrouping") }
-  }
-
-  static var notifications: Bool {
-    get { UserDefaults.standard.object(forKey: "notifications") as? Bool ?? true }
-    set { UserDefaults.standard.set(newValue, forKey: "notifications") }
-  }
+  static var projectGrouping: String { ClientPrefs.string("sidebarProjectGroupingMode") }
 
   /// `followUpBehavior`: what sending does while a turn runs. The alternate
   /// shortcut (⌘↩) or a ⌘-click does the other.

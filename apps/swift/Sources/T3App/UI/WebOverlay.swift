@@ -178,7 +178,7 @@ extension EnvironmentValues {
     if let input = window.firstResponder as? NSTextInputClient, input.hasMarkedText() { return false }
     switch event.keyCode {
     case 53:
-      if event.isARepeat || top.model.onEscape?() == true { return true }
+      if event.isARepeat || WebFieldDraft.revert?() == true || top.model.onEscape?() == true { return true }
       if top.closable { top.onClose() }
       return true
     case 48:

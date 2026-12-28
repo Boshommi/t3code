@@ -202,7 +202,7 @@ private struct AccessSections: View {
         if model.server.isLoopback {
           Text("This address only works on this Mac. On another device, use the machine's network or Tailscale address with the code.")
             .font(Theme.Text.xs).foregroundStyle(Theme.mutedForeground).fixedSize(horizontal: false, vertical: true)
-        } else if let qr = Self.qr(url) {
+        } else if let qr = QRCode.image(url) {
           Image(nsImage: qr).interpolation(.none).resizable().frame(width: 144, height: 144).padding(8).background(.white, in: RoundedRectangle(cornerRadius: 8))
             .accessibilityLabel("Pairing link. Scan to open on another device")
         }
@@ -291,16 +291,6 @@ private struct AccessSections: View {
       }
       busy = nil
     }
-  }
-
-  static func qr(_ text: String) -> NSImage? {
-    let filter = CIFilter.qrCodeGenerator()
-    filter.message = Data(text.utf8)
-    guard let output = filter.outputImage?.transformed(by: CGAffineTransform(scaleX: 6, y: 6)) else { return nil }
-    let rep = NSCIImageRep(ciImage: output)
-    let image = NSImage(size: rep.size)
-    image.addRepresentation(rep)
-    return image
   }
 }
 

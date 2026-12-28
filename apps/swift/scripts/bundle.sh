@@ -11,6 +11,7 @@ rm -r "$APP" 2>/dev/null || true
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp .build/release/T3App "$APP/Contents/MacOS/T3App"
 cp -R .build/release/SwiftTerm_SwiftTerm.bundle "$APP/Contents/Resources/"
+cp ../web/src/assets/snap-shot-*.mp3 "$APP/Contents/Resources/"
 # The Dock icon, built from Resources/AppIcon-1024.png at every size macOS asks for.
 ICONSET=.build/AppIcon.iconset
 rm -r "$ICONSET" 2>/dev/null || true

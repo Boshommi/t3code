@@ -477,6 +477,7 @@ private struct SettingsPageView: View {
       ArchivedThreadsView(model: scope.model) { SettingsModel.shared.close() }
     } else {
       WebPage(width: page == .providers ? .wide : .readable, spacing: 32) {
+        if page == .labs { LabsNotice() }
         if !page.deviceOnly { SettingsScopeSentence(scope: scope) }
         sections
       }
@@ -486,13 +487,17 @@ private struct SettingsPageView: View {
   @ViewBuilder private var sections: some View {
     let (state, model) = (scope.state, scope.model)
     switch page {
-    case .general: GeneralSettingsView(model: model)
+    case .general: GeneralSettingsView(state: state)
     case .appearance: AppearanceSettingsView()
-    case .chat, .diffs, .snapShot, .labs, .licenses: EmptyView()
+    case .chat: ChatSettingsView()
+    case .diffs: DiffsSettingsView()
+    case .snapShot: SnapShotSettingsView()
+    case .labs: LabsSettingsView(scope: scope)
+    case .licenses: LicensesView(server: model.server.httpBase)
     case .keybindings: KeybindingsSettingsView(model: model)
     case .providers: ProvidersSettingsView(model: model, projectIds: scope.projectIds)
     case .tools: ToolsSettingsView(model: model, projectIds: scope.projectIds)
-    case .threads: GeneralServerSettingsSections(model: model)
+    case .threads: ThreadsSettingsView(scope: scope)
     case .browser: IntegrationsSettingsView(model: model)
     case .scheduledTasks:
       ScheduledTasksView(model: model)
@@ -501,12 +506,15 @@ private struct SettingsPageView: View {
     case .sourceControl:
       SourceControlSettingsView(model: model)
       IssueTrackerSettingsSection(model: model)
-    case .worktrees, .maintenance: StorageSettingsView(model: model)
-    case .connections, .access: ConnectionsSettingsView(state: state, model: model)
-    case .secrets: EmptyView()
-    case .about:
+    case .worktrees: WorktreesSettingsView(scope: scope)
+    case .maintenance: MaintenanceSettingsView(scope: scope)
+    case .connections:
+      ConnectionsSettingsView(state: state, model: model)
       LocalServerSettingsView(backend: state.localBackend)
       ServerSettingsView(model: model, state: state)
+    case .access: ConnectionsSettingsView(state: state, model: model)
+    case .secrets: EmptyView()
+    case .about: AboutSettingsView(state: state)
     case .diagnostics: DiagnosticsSettingsView(model: model)
     case .archived, .usage: EmptyView()
     }
@@ -516,8 +524,4 @@ private struct SettingsPageView: View {
 /// Rows the search leaves out because this Mac or its servers don't have them.
 @MainActor enum SettingsSearchLimits {
   static func hidden(_ state: AppState) -> Set<String> { [] }
-}
-
-private struct RestoreDeviceDefaultsButton: View {
-  var body: some View { EmptyView() }
 }

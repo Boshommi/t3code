@@ -41,7 +41,6 @@ struct LocalServerSettingsView: View {
         }
         .controlSize(.small)
       }
-      CliCommandRow(backend: backend)
     }
   }
 }

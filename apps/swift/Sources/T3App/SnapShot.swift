@@ -8,10 +8,9 @@ import T3Core
 enum SnapShotSettings {
   static let modifiers = ["shift", "control", "alt", "meta"]
 
-  static var enabled: Bool {
-    get { UserDefaults.standard.bool(forKey: "snapShot.enabled") }
-    set { UserDefaults.standard.set(newValue, forKey: "snapShot.enabled") }
-  }
+  static var enabled: Bool { ClientPrefs.bool("snapShotEnabled") }
+  static var includeAccessibility: Bool { ClientPrefs.bool("snapShotIncludeAccessibility") }
+  static var playSound: Bool { ClientPrefs.bool("snapShotPlaySound") }
 
   /// Which modifier to press on both sides of the keyboard at once.
   static var modifier: String {
@@ -19,14 +18,15 @@ enum SnapShotSettings {
     set { UserDefaults.standard.set(newValue, forKey: "snapShot.modifier") }
   }
 
-  static var includeAccessibility: Bool {
-    get { UserDefaults.standard.object(forKey: "snapShot.accessibility") as? Bool ?? true }
-    set { UserDefaults.standard.set(newValue, forKey: "snapShot.accessibility") }
-  }
+  /// The web's sounds (`snapShotSound`).
+  static let sounds: [(id: String, label: String, detail: String?)] = [("soft-pop", "Whoosh", "(Default)"), ("camera-shutter", "Click", nil)]
 
-  static var playSound: Bool {
-    get { UserDefaults.standard.object(forKey: "snapShot.sound") as? Bool ?? true }
-    set { UserDefaults.standard.set(newValue, forKey: "snapShot.sound") }
+  @MainActor private static var playing: NSSound?
+
+  @MainActor static func play(_ sound: String = ClientPrefs.string("snapShotSound")) {
+    let file = sound == "camera-shutter" ? "snap-shot-click" : "snap-shot-whoosh"
+    playing = Bundle.main.url(forResource: file, withExtension: "mp3").flatMap { NSSound(contentsOf: $0, byReference: true) } ?? NSSound(named: "Pop")
+    playing?.play()
   }
 
   static func label(_ modifier: String) -> String {
@@ -102,7 +102,7 @@ final class SnapShotService {
         return fail(Self.screenRecordingGranted ? "macOS could not capture the window." : "Allow Screen Recording for T3 Code to capture windows.")
       }
       guard let image = await Task.detached(operation: { Self.fit(png) }).value else { return fail("The captured window is too large to attach.") }
-      if SnapShotSettings.playSound { NSSound(named: "Pop")?.play() }
+      if SnapShotSettings.playSound { SnapShotSettings.play() }
       let pid = window.pid
       let text = includeText ? await Task.detached(operation: { Self.accessibleText(pid: pid) }).value : nil
       var source: [String: JSON] = [

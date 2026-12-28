@@ -1,6 +1,23 @@
 import AppKit
 import SwiftUI
 
+/// Escape drops what was typed in the focused field before it closes the dialog around it.
+@MainActor enum WebFieldDraft {
+  /// False when there was nothing to drop.
+  static var revert: (() -> Bool)?
+}
+
+extension View {
+  func webFieldDraft<Draft: Equatable>(_ draft: Binding<Draft?>, focused: Bool) -> some View {
+    onChange(of: focused, initial: true) { _, focused in
+      WebFieldDraft.revert = !focused ? nil : {
+        defer { draft.wrappedValue = nil }
+        return draft.wrappedValue != nil
+      }
+    }
+  }
+}
+
 /// Input sizes (`input.tsx`).
 enum WebInputSize {
   case sm, compact, `default`, lg
@@ -162,6 +179,7 @@ struct WebDraftInput: View {
         draft = nil
         return .handled
       }
+      .webFieldDraft($draft, focused: focused)
       .onDisappear { finish() }
   }
 
@@ -191,6 +209,11 @@ struct WebNumberField: View {
   var step = 1.0
   var size = Size.default
   var label = ""
+  /// The unit, inside the field.
+  var suffix = ""
+  var startsFocused = false
+  /// Return, or the focus leaving, after the value is set.
+  var ended: () -> Void = {}
   @State private var draft: String?
   @FocusState private var focused: Bool
   @Environment(\.isEnabled) private var enabled
@@ -208,19 +231,29 @@ struct WebNumberField: View {
         .tint(Theme.foreground)
         .textStyle(.sm).monospacedDigit()
         .padding(.horizontal, Zoom.px(size == .sm ? 9 : 11))
-        .onSubmit { commit() }
+        .onSubmit {
+          commit()
+          ended()
+        }
         .onKeyPress(keys: [.upArrow, .downArrow], phases: [.down, .repeat]) { press in
           move(by: (press.key == .upArrow ? step : -step) * (press.modifiers.contains(.shift) ? 10 : 1))
           return .handled
         }
+      if !suffix.isEmpty { Text(suffix).textStyle(.xs).foregroundStyle(Theme.mutedForeground).padding(.trailing, Zoom.px(8)) }
       stepper(.plus, "Increase", by: step, join: .leading).disabled(value >= range.upperBound)
     }
     .padding(1)
     .frame(height: Zoom.px(size == .sm ? 28 : size == .lg ? 36 : 32))
     .background { WebFieldSurface(shape: shape, focused: focused) }
     .webDisabled(!enabled)
-    .onChange(of: focused) { if !focused { commit() } }
+    .onChange(of: focused) {
+      guard !focused else { return }
+      commit()
+      ended()
+    }
     .onDisappear { commit() }
+    .webFieldDraft($draft, focused: focused)
+    .onAppear { if startsFocused { focused = true } }
   }
 
   private func stepper(_ icon: Lucide, _ label: String, by amount: Double, join: WebJoin) -> some View {
@@ -276,11 +309,13 @@ struct WebNumberField: View {
 
 extension WebNumberField {
   init(
-    _ label: String = "", value: Binding<Int>, in range: ClosedRange<Int>, step: Int = 1, size: Size = .default
+    _ label: String = "", value: Binding<Int>, in range: ClosedRange<Int>, step: Int = 1, size: Size = .default,
+    suffix: String = "", startsFocused: Bool = false, ended: @escaping () -> Void = {}
   ) {
     self.init(
       value: Binding { Double(value.wrappedValue) } set: { value.wrappedValue = Int($0.rounded()) },
-      range: Double(range.lowerBound)...Double(range.upperBound), step: Double(step), size: size, label: label)
+      range: Double(range.lowerBound)...Double(range.upperBound), step: Double(step), size: size, label: label,
+      suffix: suffix, startsFocused: startsFocused, ended: ended)
   }
 }
 

@@ -122,26 +122,3 @@ enum ThreadDetailsBlock: String, CaseIterable, Identifiable {
     WebMenuItem("Reset to default", disabled: !customized) { self.reset() }
   }
 }
-
-struct ThreadDetailsSettingsSection: View {
-  @AppStorage("sideThreadOpenTarget") private var openTarget = "panel"
-
-  var body: some View {
-    let items = ThreadDetailsItems.shared
-    SettingsSection("Thread details") {
-      SettingsRow("Details card", description: "Choose what the thread details card shows.") {
-        WebMenu(align: .end) { items.menu } label: {
-          WebButtonLabel(title: "\(items.count) of \(ThreadDetailsItem.allCases.count) on", trailingIcon: .chevronDown, size: .sm)
-        }
-        .buttonStyle(.web(.outline, size: .sm))
-      }
-      SettingsRow(
-        "Open subagents and side chats", description: "Also applies to linked threads. ⌘-click does the other."
-      ) {
-        WebSelect(
-          "Open subagents and side chats", selection: $openTarget,
-          options: [.init("panel", "In the side panel"), .init("main", "In the main view")])
-      }
-    }
-  }
-}

@@ -65,41 +65,9 @@ extension AppModel {
 /// Server values are Effect `Option`s on the wire: `{_tag: "Some", value}`.
 private func someValue(_ value: JSON?) -> JSON? { value?["_tag"]?.string == "Some" ? value?["value"] : nil }
 
-/// `{instanceId, model}` from the enabled providers; `noneLabel` offers `nil`.
-struct ModelSelectionPicker: View {
-  let title: String
-  let model: AppModel
-  let selection: JSON?
-  var noneLabel: String?
-  let onChange: (JSON?) -> Void
-
-  private static func tag(_ instanceId: String, _ model: String) -> String { "\(instanceId)\n\(model)" }
-
-  var body: some View {
-    let current = selection.flatMap { value in
-      value["instanceId"]?.string.map { Self.tag($0, value["model"]?.string ?? "") }
-    } ?? ""
-    let known = Set(model.providers.flatMap { provider in provider.models.map { Self.tag(provider.id, $0.id) } })
-    Picker(
-      title,
-      selection: Binding(
-        get: { current },
-        set: { tag in
-          let parts = tag.split(separator: "\n", maxSplits: 1).map(String.init)
-          onChange(parts.count == 2 ? SettingsPatch.selection(instanceId: parts[0], model: parts[1]) : nil)
-        })
-    ) {
-      if let noneLabel { Text(noneLabel).tag("") }
-      if !current.isEmpty, !known.contains(current) {
-        Text(current.replacingOccurrences(of: "\n", with: " · ")).tag(current)
-      }
-      ForEach(model.providers) { provider in
-        Section(provider.name) {
-          ForEach(provider.models) { item in Text(item.name).tag(Self.tag(provider.id, item.id)) }
-        }
-      }
-    }
-  }
+extension AppModel {
+  /// Older servers report no value for a setting they don't have.
+  func hasSetting(_ key: String) -> Bool { serverSettings[key] != nil }
 }
 
 /// Settings → Source control: tools on the server host, GitHub accounts and
@@ -305,7 +273,6 @@ struct IntegrationsSettingsView: View {
         "Agent browser access", description: "Allow agents to use the shared browser. Applies when an agent session next starts.",
         isOn: model.settingToggle("enableAgentBrowserAccess"))
     }
-    SettingsSection("Pull requests") { PullRequestLinksSettingRow() }
     SettingsErrorRow(model: model)
   }
 }
@@ -390,21 +357,21 @@ struct DiagnosticsSettingsView: View {
       if let error = someValue(processes["error"])?["message"]?.string { SettingsRow("Unavailable", description: error) }
       SettingsRow("Server process") { value(processes["serverPid"]?.int.map(String.init) ?? "—") }
       SettingsRow("Child processes") {
-        value("\(processes["processCount"]?.int ?? 0) · \(StorageSettingsView.bytes(processes["totalRssBytes"]?.number)) · \(Self.percent(processes["totalCpuPercent"]?.number))")
+        value("\(processes["processCount"]?.int ?? 0) · \(SettingsFormat.bytes(processes["totalRssBytes"]?.number)) · \(Self.percent(processes["totalCpuPercent"]?.number))")
       }
       ForEach(processes["processes"]?.array ?? [], id: \.["pid"]?.int) { process in
         HStack {
           Text(process["command"]?.string ?? "").font(Theme.Text.mono).lineLimit(1).truncationMode(.middle)
             .padding(.leading, CGFloat(process["depth"]?.int ?? 0) * 12)
           Spacer()
-          value("\(process["pid"]?.int ?? 0) · \(Self.percent(process["cpuPercent"]?.number)) · \(StorageSettingsView.bytes(process["rssBytes"]?.number))")
+          value("\(process["pid"]?.int ?? 0) · \(Self.percent(process["cpuPercent"]?.number)) · \(SettingsFormat.bytes(process["rssBytes"]?.number))")
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 8)
       }
       let buckets = history["buckets"]?.array ?? []
       SettingsRow("Last hour peak") {
-        value("\(Self.percent(buckets.compactMap { $0["maxCpuPercent"]?.number }.max())) CPU · \(StorageSettingsView.bytes(buckets.compactMap { $0["maxRssBytes"]?.number }.max())) memory")
+        value("\(Self.percent(buckets.compactMap { $0["maxCpuPercent"]?.number }.max())) CPU · \(SettingsFormat.bytes(buckets.compactMap { $0["maxRssBytes"]?.number }.max())) memory")
       }
     }
     .task { await load() }

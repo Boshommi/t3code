@@ -125,8 +125,8 @@ private struct ScopeMenu: View {
     ) {
       HStack(spacing: Zoom.px(6)) {
         if let icon { icon }
-        Text(label).lineLimit(1)
-        Icon(.chevronDown, size: 14).foregroundStyle(Theme.mutedForeground).opacity(0.7).padding(.trailing, -Zoom.px(2))
+        Text(label).lineLimit(1).padding(.trailing, -Zoom.px(2))
+        Icon(.chevronDown, size: 14).foregroundStyle(Theme.mutedForeground).opacity(0.7)
       }
     }
     .buttonStyle(.web(.outline, size: .sm))
