@@ -11,6 +11,8 @@ public struct QueueState: Equatable, Sendable {
     public var stopBlocksPromotion = false
     /// A fresh session or a requested result needs its own turn: it may skip compaction, not steer.
     public var startsOwnTurn = false
+    /// Who queued it, when that was not the reader (`UserMessage.Author`).
+    public var author = UserMessage.Author.user
     public var id: String { runId }
   }
 
@@ -95,7 +97,8 @@ public struct QueueState: Equatable, Sendable {
         // The agent gets a guest's message with attribution around it; people see the guest's words.
         text: message?["context"]?["guest"]?["text"]?.string ?? message?["text"]?.string ?? "Queued message",
         stopBlocksPromotion: stopRequested && message.map(isSlashCommand) != true,
-        startsOwnTurn: run["freshContext"]?.bool == true || run["outputSchema"] != nil)
+        startsOwnTurn: run["freshContext"]?.bool == true || run["outputSchema"] != nil,
+        author: message.map { UserMessage($0).author } ?? .user)
     }
     return QueueState(
       activeRunId: active?.id,

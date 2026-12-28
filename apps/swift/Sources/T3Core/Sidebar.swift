@@ -263,7 +263,7 @@ public enum Sidebar {
   static let activeRunStatuses: Set<String> = ["preparing", "queued", "starting", "running", "waiting"]
 
   /// presentThreadShell `hasPendingApprovals`.
-  static func hasPendingApprovals(_ thread: JSON) -> Bool {
+  public static func hasPendingApprovals(_ thread: JSON) -> Bool {
     let request = thread["pendingRuntimeRequest"] ?? .null
     guard !request.isNull else { return false }
     let kind = request["kind"]?.string
@@ -271,7 +271,7 @@ public enum Sidebar {
   }
 
   /// presentThreadShell `hasPendingUserInput`: a question, or work only the user can finish.
-  static func hasPendingUserInput(_ thread: JSON) -> Bool {
+  public static func hasPendingUserInput(_ thread: JSON) -> Bool {
     thread["pendingRuntimeRequest"]?["kind"]?.string == "user_input"
       || tasks(thread).contains { $0["needsUserAction"]?.bool == true }
   }

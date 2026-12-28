@@ -464,6 +464,19 @@ if arguments.first == "details", arguments.count == 2 {
   exit(0)
 }
 
+// `t3-parity timeline-payloads` prints every RPC input the transcript's cards send, for schema checks.
+if arguments.first == "timeline-payloads" {
+  print(JSON.array(TimelinePayload.catalog.map { ["method": .string($0.method), "payload": $0.payload] }).serialized())
+  exit(0)
+}
+
+// `t3-parity timeline <cases.json>` answers each case, for harness/check-timeline.ts.
+if arguments.first == "timeline", arguments.count == 2 {
+  let cases = try JSON.parse(Data(contentsOf: URL(fileURLWithPath: arguments[1])))
+  print(JSON.array((cases.array ?? []).map(timelineAnswer)).serialized())
+  exit(0)
+}
+
 // `t3-parity settings-patches` prints every Settings `server.updateSettings` payload.
 if arguments.first == "settings-patches" {
   print(JSON.array(SettingsPatch.catalog).serialized())

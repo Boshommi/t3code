@@ -182,11 +182,12 @@ console.log(
   `${providerPayloads.length - providerFailures}/${providerPayloads.length} provider setup inputs decode`,
 );
 
-// Issue, issue tracker, scheduled task, workflow and thread details inputs, decoded with each RPC's payload schema.
+// Issue, issue tracker, scheduled task, workflow, thread details and timeline card inputs, decoded with each RPC's payload schema.
 for (const [name, subcommand] of [
   ["issue", "issue-payloads"],
   ["scheduled task and workflow", "task-payloads"],
   ["thread details", "details-payloads"],
+  ["timeline", "timeline-payloads"],
 ]) {
   const rpcPayloads = runParity(subcommand!);
   let rpcFailures = 0;
