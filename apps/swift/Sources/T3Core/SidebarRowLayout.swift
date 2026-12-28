@@ -13,6 +13,12 @@ public struct SidebarRowLayout: Equatable, Sendable {
     public let item: Item
     /// "wide", "compact", "truncate" or "wrap", for the items that have forms.
     public let form: String?
+
+    public init(id: String, item: Item, form: String?) {
+      self.id = id
+      self.item = item
+      self.form = form
+    }
   }
 
   public var top: [Token] = []

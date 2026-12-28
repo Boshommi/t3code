@@ -1,7 +1,7 @@
 import SwiftUI
 
 extension Debug {
-  /// `T3_OPEN_SETTINGS_SHEET=mcp-server|pairing-link|link-environment|add-provider` opens that
+  /// `T3_OPEN_SETTINGS_SHEET=mcp-server|pairing-link|link-environment|add-provider|sidebar-rows` opens that
   /// sheet once its page (`T3_OPEN_SETTINGS`) appears.
   static func settingsSheet(_ name: String) -> Bool { environment["T3_OPEN_SETTINGS_SHEET"] == name }
 }
@@ -12,7 +12,8 @@ enum SettingsRowIndex {
     (
       .general,
       [
-        "Project grouping", "Project order", "Working section", "Follow-up behavior", "Thread notifications", "Time format", "Unpin confirmation",
+        "Project grouping", "Project order", "Working section", "Follow-up behavior", "Open threads at your last message", "Thread groups", "Hidden tags", "Workflows",
+        "Thread notifications", "Time format", "Unpin confirmation",
         "Archive confirmation", "Delete confirmation", "Default model", "Fallback model", "Permissions", "Workspace", "Add project starts in",
         "Worktree location", "Start from remote", "Submodules", "Snooze options", "Resume after usage limits", "Snooze until limits reset",
         "Switch accounts at limits", "Use Codex resets automatically", "Spread delegated tasks across accounts", "Compact idle threads",
@@ -21,7 +22,7 @@ enum SettingsRowIndex {
         "Background activity", "Provider update checks", "Automatically update provider CLIs", "Telemetry", "Agent feedback",
       ]
     ),
-    (.appearance, ["Themes", "Color scheme", "Chat width", "Panel animations"]),
+    (.appearance, ["Themes", "Sidebar thread rows", "Color scheme", "Chat width", "Panel animations"]),
     (.providers, ["Secret providers", "Environment variables", "Add provider"]),
     (.tools, ["MCP servers", "Found in your agents", "Skills"]),
     (.integrations, ["Agent browser access", "Open pull requests in T3 Code"]),

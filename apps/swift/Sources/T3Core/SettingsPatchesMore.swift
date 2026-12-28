@@ -96,6 +96,7 @@ extension SettingsPatch {
       usageHistoryRetention(days: 365), usageHistoryRetention(days: nil), set("snoozePresets", .array(defaultSnoozePresets)),
       set("agentFeedback", ["mode": "auto"]), set("threadTitleInstructions", "Keep titles short."), set("worktreesDirectory", "~/worktrees"),
       set("keepAwakeWhileAgentsWork", false), set("promptSuggestionsEnabled", true), set("fallbackModelSelection", .null),
+      set("threadGroupsEnabled", true), set("hiddenThreadTags", ["later"]), set("hideTaggedThreads", true), set("workflowsEnabled", true),
       set("environmentName", "Studio"), set("requireConnectDeviceApproval", true), set("enablePreviewTunnel", false),
       storageCleanup("worktreeKeepWhen", "tracked-changes"), storageCleanup("worktreeAfterDays", 14), storageCleanup("worktreeSettledAfterDays", 0),
       storageCleanup("logsAfterDays", .null), storageCleanup("worktreeOnMerge", true),

@@ -22,6 +22,7 @@ struct GeneralServerSettingsSections: View {
     if model.hasSetting("snoozePresets") { SnoozePresetsSection(model: model) }
     limits(settings)
     autoSettle(settings)
+    ThreadOrganisationSettingsSection(model: model)
     textGeneration(settings)
     SettingsSection("Behavior") {
       SettingsRow(

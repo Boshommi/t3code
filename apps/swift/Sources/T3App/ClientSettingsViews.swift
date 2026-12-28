@@ -44,6 +44,7 @@ struct GeneralSettingsView: View {
   @State private var grouping = ClientSettings.projectGrouping
   @AppStorage("sidebarProjectSortOrder") private var projectSortOrder = "updated_at"
   @AppStorage("timestampFormat") private var timestampFormat = "locale"
+  @AppStorage("openThreadsAtLastUserMessage") private var openAtLastMessage = false
   @AppStorage("followUpBehavior") private var followUp = "steer"
   @AppStorage("confirmThreadUnpin") private var confirmUnpin = false
   @AppStorage("confirmThreadArchive") private var confirmArchive = false
@@ -95,6 +96,9 @@ struct GeneralSettingsView: View {
         .settingsPicker()
       }
       SettingsToggleRow(
+        "Open threads at your last message",
+        description: "Show your last message at the top with the reply below it, instead of jumping to the end.", isOn: $openAtLastMessage)
+      SettingsToggleRow(
         "Thread notifications", description: "Notify when a thread completes or needs you.", isOn: $notifications
       )
       .onChange(of: notifications) { _, value in ClientSettings.notifications = value }
@@ -132,6 +136,7 @@ struct ClientInterfaceSettingsSection: View {
 
   var body: some View {
     SettingsSection("Interface") {
+      SidebarRowsSettingRow()
       SettingsRow("Chat width", description: "Set how wide messages and the composer can grow on large screens.") {
         Picker("Chat width", selection: Binding(get: { themes.chatWidth }, set: { themes.chatWidth = $0 })) {
           Text("Comfortable (default)").tag("comfortable")
