@@ -156,6 +156,7 @@ extension TextStyle {
     case 10: .xs3
     case 11: .xs2
     case 12: .xs
+    case 13: TextStyle(size: 13, lineHeight: 19.5)
     case 16: .base
     default: .sm
     }
