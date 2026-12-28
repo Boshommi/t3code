@@ -620,6 +620,10 @@ struct ComposerView: View {
     guard let inbox = ComposerInbox.take() else { return }
     images += inbox.images
     if let text = inbox.text { draft = text }
+    if let more = inbox.insertion {
+      let gap = draft.isEmpty || draft.last?.isWhitespace == true ? "" : more.contains("\n") ? "\n\n" : " "
+      draft += gap + more
+    }
     focused = true
   }
 
@@ -1389,6 +1393,9 @@ struct AttachmentThumb: View {
     .clipShape(RoundedRectangle(cornerRadius: Zoom.px(6)))
     .background(.quaternary.opacity(attachment.isImage ? 0 : 0.6), in: RoundedRectangle(cornerRadius: Zoom.px(6)))
     .help(attachment.name)
+    .contentShape(.rect)
+    .onTapGesture { FileLinks.open(attachment) }
+    .accessibilityAddTraits(.isButton)
     .task {
       guard attachment.isImage, image == nil, let connection else { return }
       image = await AttachmentImages.image(id: attachment.id, name: attachment.name, mimeType: attachment.mimeType, connection: connection)

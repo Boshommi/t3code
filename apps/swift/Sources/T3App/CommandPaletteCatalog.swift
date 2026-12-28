@@ -5,7 +5,7 @@ import T3Core
 /// Builds the palette's items from the app state (CommandPalette.tsx `OpenCommandPaletteDialog`).
 /// Items for features the Swift app lacks are left out: "Copy prompt link",
 /// "Link pull request", "Show linked pull requests", "Restart agent session",
-/// "Forward ports", "Go to file", "Search project contents", "New project",
+/// "Forward ports", "New project",
 /// "Open WSL folder", "Toggle theme editor" and the Settings search results.
 @MainActor struct PaletteCatalog {
   let state: AppState
@@ -259,6 +259,20 @@ import T3Core
           id: "find-current-thread", title: "Find in current thread", icon: .symbol("text.magnifyingglass"),
           searchTerms: ["find", "search", "messages", "plans"], shortcut: "chat.find",
           action: .run { perform { Shortcuts.shared.run("chat.find") } }))
+      items += [
+        PaletteItem(
+          id: "action:go-to-file", title: "Go to file", icon: .symbol("doc.text.magnifyingglass"),
+          searchTerms: ["go to file", "open file", "file picker", "find file", "quick open"], shortcut: "filePicker.toggle",
+          action: .run { perform { Shortcuts.shared.run("filePicker.toggle") } }),
+        PaletteItem(
+          id: "action:search-project", title: "Search project contents", icon: .symbol("text.magnifyingglass"),
+          searchTerms: ["search project", "find in files", "grep", "content search", "text search"], shortcut: "projectSearch.toggle",
+          action: .run { perform { Shortcuts.shared.run("projectSearch.toggle") } }),
+        PaletteItem(
+          id: "action:toggle-files", title: "Toggle files panel", icon: .symbol("folder"),
+          searchTerms: ["files", "file tree", "explorer", "right panel"],
+          action: .run { perform { Shortcuts.shared.run("files.toggle") } }),
+      ]
         // threadReference.ts: the pull request's URL, else the thread ID.
       let pullRequest = thread.pullRequestLinks.first?.url
       let reference = pullRequest ?? thread.threadId

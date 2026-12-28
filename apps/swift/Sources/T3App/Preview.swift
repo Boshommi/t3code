@@ -811,11 +811,23 @@ private struct LocalTabView: View {
 /// subscription alive while the thread is open, so agent-opened tabs show it.
 struct PreviewHost: ViewModifier {
   let threadId: String
+  let cwd: String?
+  let editors: [String]
   @Binding var shown: Bool
-  @Environment(\.rpcConnection) private var connection
-  @Environment(\.serverCapabilities) private var capabilities
-  @State private var model: PreviewModel?
-  @State private var anchor = WindowAnchor()
+  @Binding var surface: PanelSurface
+  @Environment(\.rpcConnection) var connection
+  @Environment(\.serverCapabilities) var capabilities
+  @State var model: PreviewModel?
+  @State var anchor = WindowAnchor()
+  @State var files: FilesModel?
+  @State var finder: FileFinder.Mode?
+  /// 0 until the user drags the edge.
+  @AppStorage("rightPanelWidth") var storedWidth: Double = 0
+  @State var liveWidth: Double?
+  @State var dragStart: Double?
+
+  /// Reading a file needs more room than the tree or a phone-sized page.
+  var width: Double { liveWidth ?? (storedWidth > 0 ? storedWidth : surface == .files && files?.current != nil ? 520 : 360) }
 
   func body(content: Content) -> some View {
     // Not `.inspector`: even hidden, it widens the window's minimum and clips the sidebar.
@@ -824,34 +836,42 @@ struct PreviewHost: ViewModifier {
       content.background(anchor)
       if shown {
         Divider()
-        Group {
-          if let model { PreviewPanel(model: model) } else { Text("Not connected").foregroundStyle(.secondary) }
-        }
-        .frame(width: 360)
-        .clipped()
-        .shortcutAnchor("preview")
+        panel
+          .frame(width: width)
+          .clipped()
+          .shortcutAnchor("rightPanel")
+          .overlay(alignment: .leading) { resizeEdge }
+      }
+    }
+    .overlay {
+      if let finder, let files {
+        FileFinder(files: files, mode: finder, open: open, close: closeFinder)
       }
     }
     .shortcutHandlers(handlers)
+    .onChange(of: cwd) { files = nil }
+    .onReceive(NotificationCenter.default.publisher(for: .openFile)) { note in receive(note) }
     .task(id: connection.map(ObjectIdentifier.init)) {
       guard let connection else { return }
       let model = PreviewModel(connection: connection, threadId: threadId, capabilities: capabilities)
       self.model = model
+      if files?.connection !== connection { files = nil }
+      openForDebug()
       // `T3_PREVIEW_OPEN=<url>` or `server:<url>` opens a tab at launch, for scripted checks.
       if let url = Debug.environment["T3_PREVIEW_OPEN"] {
-        shown = true
+        show(.browser)
         let server = url.hasPrefix("server:")
         Task { await model.open(server ? String(url.dropFirst(7)) : url, runtime: server ? "server" : nil) }
       }
       await model.run()
     }
     .onChange(of: model?.revealCount) { _, count in
-      if (count ?? 0) > 0 { shown = true }
+      if (count ?? 0) > 0 { show(.browser) }
     }
     // Terminal links (⌘-click) open here.
     .onReceive(NotificationCenter.default.publisher(for: .openInPreview)) { note in
       guard note.userInfo?["threadId"] as? String == threadId, let url = note.userInfo?["url"] as? String, let model else { return }
-      shown = true
+      show(.browser)
       Task { await model.open(url) }
     }
     // The chat keeps its minimum width, so a narrow window grows to fit the panel instead of clipping the sidebar.
@@ -869,22 +889,32 @@ struct PreviewHost: ViewModifier {
 extension PreviewHost {
   /// The browser panel is this client's right panel: its tabs are the surfaces.
   private var handlers: [String: () -> Bool] {
-    let toggle = {
-      shown.toggle()
+    let toggle = { (target: PanelSurface) in
+      if shown, surface == target { shown = false } else { show(target) }
       return true
     }
     return [
-      "preview.toggle": toggle,
-      "rightPanel.toggle": toggle,
+      "preview.toggle": { toggle(.browser) },
+      "files.toggle": { toggle(.files) },
+      "filePicker.toggle": { find(.files) },
+      "projectSearch.toggle": { find(.contents) },
+      "rightPanel.toggle": {
+        if shown { shown = false } else { show(surface) }
+        return true
+      },
       "rightPanel.new": {
-        guard shown, let model else { return false }
+        guard shown else { return false }
+        if surface == .files { return find(.files) }
+        guard let model else { return false }
         Task { await model.open("", profileId: BrowserProfiles.defaultId == "default" ? nil : BrowserProfiles.defaultId) }
         return true
       },
       // Closes the active tab; with none left, the panel.
       "rightPanel.close": {
         guard shown else { return false }
-        if let model, let tabId = model.selected, model.current != nil {
+        if surface == .files {
+          if let files, let source = files.selected { files.close(source) } else { shown = false }
+        } else if let model, let tabId = model.selected, model.current != nil {
           Task { await model.close(tabId) }
         } else {
           shown = false
@@ -892,8 +922,12 @@ extension PreviewHost {
         return true
       },
       "view.reopenClosed": {
+        if surface == .files, files?.reopenClosed() == true {
+          shown = true
+          return true
+        }
         guard let model, model.reopenClosed() else { return false }
-        shown = true
+        show(.browser)
         return true
       },
     ]

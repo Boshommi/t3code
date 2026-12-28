@@ -113,7 +113,8 @@ import T3Core
     case "terminalFocus": return responder is T3TerminalView
     case "terminalOpen": return Shortcuts.shared.anchor("terminal", in: window) != nil
     case "previewFocus": return inside("preview")
-    case "previewOpen", "rightPanelOpen": return Shortcuts.shared.anchor("preview", in: window) != nil
+    case "previewOpen": return Shortcuts.shared.anchor("preview", in: window) != nil
+    case "rightPanelOpen": return Shortcuts.shared.anchor("rightPanel", in: window) != nil
     case "editableFocus": return editable
     case "composerFocus": return editable && inside("composer")
     case "usagePageOpen": return Shortcuts.shared.anchor("usage", in: window) != nil

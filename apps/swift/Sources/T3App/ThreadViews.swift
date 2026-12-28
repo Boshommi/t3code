@@ -26,6 +26,7 @@ struct ThreadView: View {
   @State private var positioned = false
   @Environment(\.rpcConnection) private var connection
   @State private var diffTarget: DiffTarget?
+  @State private var panelSurface = PanelSurface.browser
   /// Folded turns the reader opened. Closed folds never build their rows.
   @State private var expanded: Set<String> = []
   /// At the latest message; reading back rests the composer, as on the web.
@@ -268,7 +269,8 @@ struct ThreadView: View {
     }
     .background(Theme.background)
     .navigationTitle(model.deleted ? "Deleted thread" : model.title)
-    .modifier(PreviewHost(threadId: model.threadId, shown: $showingPreview))
+    .modifier(PreviewHost(
+      threadId: model.threadId, cwd: context.cwd, editors: context.editors, shown: $showingPreview, surface: $panelSurface))
     .shortcutHandlers(handlers)
     .workspaceHeader {
       HStack(spacing: Zoom.px(10)) {
@@ -299,7 +301,10 @@ struct ThreadView: View {
         }
         .help("Toggle terminal drawer (\(Shortcuts.shared.label("terminal.toggle") ?? ""))")
         .accessibilityLabel("Terminal")
-        PanelToggle(icon: "rectangle.righthalf.inset.filled", on: showingPreview) { showingPreview.toggle() }
+        PanelToggle(icon: "folder", on: showingPreview && panelSurface == .files) { togglePanel(.files) }
+          .help("Toggle files panel")
+          .accessibilityLabel("Files")
+        PanelToggle(icon: "rectangle.righthalf.inset.filled", on: showingPreview && panelSurface == .browser) { togglePanel(.browser) }
           .help("Toggle browser panel (\(Shortcuts.shared.label("preview.toggle") ?? ""))")
           .accessibilityLabel("Browser")
       }
@@ -367,6 +372,15 @@ struct ThreadView: View {
     return FindMark(query: findQuery.trimmingCharacters(in: .whitespacesAndNewlines), active: found.entryId == id)
   }
 
+  private func togglePanel(_ surface: PanelSurface) {
+    if showingPreview, panelSurface == surface {
+      showingPreview = false
+    } else {
+      panelSurface = surface
+      showingPreview = true
+    }
+  }
+
   /// ChatView.tsx `useChatShortcuts` commands.
   private var handlers: [String: () -> Bool] {
     // terminal.split / new open the drawer first, as on the web.
@@ -378,6 +392,8 @@ struct ThreadView: View {
     }
     return [
       "chat.find": {
+        // A focused file has its own find bar.
+        if SourceTextView.findInFocused() { return true }
         finding = true
         findFocused = true
         return true

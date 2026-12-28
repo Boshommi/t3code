@@ -88,7 +88,7 @@ enum SyntaxColors {
     return result
   }
 
-  private static func color(_ kind: SyntaxHighlighter.Kind) -> Color? {
+  static func color(_ kind: SyntaxHighlighter.Kind) -> Color? {
     switch kind {
     case .plain, .meta: nil
     case .keyword: keyword

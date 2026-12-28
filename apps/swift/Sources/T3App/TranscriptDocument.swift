@@ -400,7 +400,8 @@ struct TranscriptDocument: NSViewRepresentable {
           .frame(width: style.laneWidth, alignment: .leading)
           .fixedSize(horizontal: false, vertical: true)
           .font(Theme.Text.sm)
-          .environment(\.rpcConnection, connection))
+          .environment(\.rpcConnection, connection)
+          .environment(\.openURL, OpenURLAction { FileLinks.open($0) ? .handled : .systemAction }))
       widget.measure(width: style.laneWidth)
       return widget
     }
@@ -684,9 +685,8 @@ struct TranscriptDocument: NSViewRepresentable {
     // MARK: Links
 
     func textView(_ textView: NSTextView, clickedOnLink link: Any, at charIndex: Int) -> Bool {
-      guard let url = link as? URL ?? (link as? String).flatMap(URL.init(string:)),
-        url.scheme == TranscriptTextBuilder.scheme
-      else { return false }
+      guard let url = link as? URL ?? (link as? String).flatMap(URL.init(string:)) else { return false }
+      guard url.scheme == TranscriptTextBuilder.scheme else { return FileLinks.open(url) }
       let path = url.pathComponents
       if path.count == 3, let action = links[path[1]]?[path[2]] { action() }
       return true
