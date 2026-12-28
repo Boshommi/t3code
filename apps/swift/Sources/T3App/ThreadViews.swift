@@ -12,7 +12,6 @@ struct ThreadView: View {
   var sourceControl: () -> SourceControlModel? = { nil }
   var terminal: () -> TerminalModel? = { nil }
   @State private var shell: TerminalModel?
-  @State private var showingPreview = false
   var assist = ComposerAssist()
   @State private var git: SourceControlModel?
   @State private var finding = false
@@ -28,8 +27,6 @@ struct ThreadView: View {
   @Environment(\.inSidePane) private var inSidePane
   /// The window keeps the main thread's title while this one shows beside it.
   var windowTitle: String? = nil
-  @State private var diffTarget: DiffTarget?
-  @State private var panelSurface = PanelSurface.browser
   /// Folded turns the reader opened. Closed folds never build their rows.
   @State private var expanded: Set<String> = []
   /// At the latest message; reading back rests the composer, as on the web.
@@ -215,7 +212,7 @@ struct ThreadView: View {
     if let app = model.app {
       ThreadDetailsPanel(
         app: app, thread: model, projectId: model.projectId, context: context, git: git,
-        openChanges: { diffTarget = DiffTarget() }, jump: jump(toMessage:), runScript: run(script:), maxHeight: maxHeight)
+        openChanges: { showDiff(DiffTarget()) }, jump: jump(toMessage:), runScript: run(script:), maxHeight: maxHeight)
     }
   }
 
@@ -294,7 +291,7 @@ struct ThreadView: View {
           openLink: { links.open($0) },
           linkMenu: { href in
             guard let path = DiffLink.path(href, cwd: context.cwd), let turn = model.latestTurn(changing: path) else { return links.menu(href) }
-            let diff = TranscriptMenuItem(title: "Open Diff") { diffTarget = DiffTarget(scope: .turn(checkpointId: turn.checkpointId), path: turn.path) }
+            let diff = TranscriptMenuItem(title: "Open Diff") { showDiff(DiffTarget(scope: .turn(checkpointId: turn.checkpointId), path: turn.path)) }
             return [diff] + links.menu(href)
           }
         ) {
@@ -338,27 +335,20 @@ struct ThreadView: View {
       .onGeometryChange(for: CGSize.self) { $0.size } action: { canvasSize = $0 }
       // The web docks the terminal drawer under the composer, full width.
       if let shell {
-        Divider()
         TerminalPanel(model: shell) { self.shell = nil }
       }
     }
     .background(Theme.background)
     .navigationTitle(windowTitle ?? (model.deleted ? "Deleted thread" : model.title))
-    .modifier(PreviewHost(
-      threadId: model.threadId, cwd: context.cwd, editors: context.editors, shown: $showingPreview, surface: $panelSurface))
-    .modifier(SideThreadHost(thread: model, context: context, previewShown: $showingPreview))
-    .shortcutHandlers(inSidePane ? handlers.filter { ["chat.find", "diff.toggle", "thread.copyReference"].contains($0.key) } : handlers)
+    .shortcutHandlers(inSidePane ? handlers.filter { ["chat.find", "thread.copyReference"].contains($0.key) } : handlers)
     .workspaceHeader {
       ThreadHeader(thread: model, projectTitle: context.projectTitle, openParent: openThread)
     } trailing: {
       HStack(spacing: Zoom.px(4)) {
         DetailsToggle(key: detailsKey, inline: detailsInline)
-        HeaderToggle(
-          icon: .panelBottom, label: "Toggle terminal drawer", on: shell != nil, command: "terminal.toggle",
-          unavailable: context.cwd == nil ? "Terminal drawer is unavailable" : nil
-        ) { shell = shell == nil ? terminal() : nil }
-        HeaderToggle(icon: .panelRight, label: "Toggle right panel", on: showingPreview, command: "rightPanel.toggle") {
-          showingPreview.toggle()
+        // Over the panel's tabs while it is open beside the chat (RightPanelHost).
+        if !(model.panel.shown && model.panel.isBeside) {
+          PanelLayoutToggles(panel: model.panel, drawerShown: shell != nil, hasFolder: context.cwd != nil, toggleDrawer: toggleDrawer)
         }
       }
       .padding(.trailing, Theme.borderWidth)
@@ -372,18 +362,22 @@ struct ThreadView: View {
       }
       return next
     })
+    .modifier(
+      RightPanelHost(
+        thread: model, context: context, terminal: terminal, drawerShown: shell != nil,
+        toggleDrawer: toggleDrawer))
     .onChange(of: model.checkpoints.count) {
       // `T3_OPEN_DIFF=latest` opens the newest checkpoint's diff, for screenshots.
-      if Debug.environment["T3_OPEN_DIFF"] == "latest", diffTarget == nil,
+      if Debug.environment["T3_OPEN_DIFF"] == "latest", model.panel.active != .diff,
         let latest = model.checkpoints.max(by: { $0.value.turnCount < $1.value.turnCount })
       {
-        diffTarget = DiffTarget(scope: .turn(checkpointId: latest.key))
+        showDiff(DiffTarget(scope: .turn(checkpointId: latest.key)))
       }
     }
     .task(id: context.cwd) {
       // `T3_OPEN_DIFF=branch|unstaged` opens those scopes once the thread's folder is known.
       let scopes: [String: DiffScope] = ["branch": .branch, "unstaged": .unstaged]
-      if let scope = Debug.environment["T3_OPEN_DIFF"].flatMap({ scopes[$0] }), context.cwd != nil { diffTarget = DiffTarget(scope: scope) }
+      if let scope = Debug.environment["T3_OPEN_DIFF"].flatMap({ scopes[$0] }), context.cwd != nil { showDiff(DiffTarget(scope: scope)) }
     }
     .task(id: ObjectIdentifier(model.connection)) { await SessionScopes.shared.load(model.connection) }
     .sheet(item: $signingIn) { target in
@@ -391,9 +385,6 @@ struct ThreadView: View {
         if done { signedIn.insert(target.server) }
         signingIn = nil
       }
-    }
-    .sheet(item: $diffTarget) { target in
-      ThreadDiffView(thread: model, cwd: context.cwd, target: target) { diffTarget = nil }
     }
     // ChatOverlayHosts.tsx `RevertConfirmHost`. File restore needs an isolated
     // worktree, so the web's "Revert files too" is offered only there.
@@ -440,13 +431,11 @@ struct ThreadView: View {
     return FindMark(query: findQuery.trimmingCharacters(in: .whitespacesAndNewlines), active: found.entryId == id)
   }
 
-  private func togglePanel(_ surface: PanelSurface) {
-    if showingPreview, panelSurface == surface {
-      showingPreview = false
-    } else {
-      panelSurface = surface
-      showingPreview = true
-    }
+  private func toggleDrawer() { shell = shell == nil ? terminal() : nil }
+
+  private func showDiff(_ target: DiffTarget) {
+    model.panel.diffTarget = target
+    model.panel.open(.diff)
   }
 
   /// ChatView.tsx `useChatShortcuts` commands.
@@ -483,15 +472,6 @@ struct ThreadView: View {
       "terminal.next": { shell?.cycle(1) ?? false },
       "threadPanel.toggle": {
         ThreadPanelVisibility.shared.toggle(detailsKey, inline: detailsInline)
-        return true
-      },
-      "diff.toggle": {
-        if diffTarget != nil {
-          diffTarget = nil
-        } else {
-          guard context.cwd != nil || !model.checkpoints.isEmpty else { return false }
-          diffTarget = DiffTarget()
-        }
         return true
       },
       // threadReference.ts: the pull request's URL, else the thread ID.
@@ -591,7 +571,7 @@ struct ThreadView: View {
       })
     }
     if let checkpointId = row.checkpointId {
-      let open = { diffTarget = DiffTarget(scope: .turn(checkpointId: checkpointId)) }
+      let open = { showDiff(DiffTarget(scope: .turn(checkpointId: checkpointId))) }
       return [.init(
         id: row.id, version: version, body: .text { $0.notice(title: row.title, body: row.body, open: open) },
         menu: [TranscriptMenuItem(title: "Show Changes", run: open)])]

@@ -427,7 +427,7 @@ private struct WebMenuHost: View {
   func activate(_ index: Int) {
     guard entries.indices.contains(index), entries[index].selectable else { return }
     let entry = entries[index]
-    if entry.submenu != nil {
+    if entry.submenu != nil, entry.shortcut == nil {
       highlighted = index
       openSub(index)
     } else if entry.staysOpen {
@@ -532,6 +532,12 @@ private struct WebMenuHost: View {
     guard let text = event.charactersIgnoringModifiers?.lowercased(), !text.isEmpty,
       event.modifierFlags.isDisjoint(with: [.command, .control])
     else { return }
+    // A row whose shortcut is one letter opens with it.
+    if options.search == nil, let index = entries.firstIndex(where: { $0.selectable && $0.shortcut?.lowercased() == text }) {
+      closeAll()
+      let action = entries[index].action
+      return DispatchQueue.main.async { action() }
+    }
     typed = Date().timeIntervalSince(typedAt) > 0.75 ? text : typed + text
     typedAt = Date()
     let start = (highlighted ?? -1) + (typed.count == 1 ? 1 : 0)

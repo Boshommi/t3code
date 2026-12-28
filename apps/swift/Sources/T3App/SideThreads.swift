@@ -3,15 +3,6 @@ import SwiftUI
 import T3Core
 import T3Net
 
-/// What a thread has open beside it (rightPanelStore.ts `subagents` and `thread` surfaces).
-enum SideSurface: Equatable {
-  case agents
-  case thread(String, fromAgents: Bool)
-
-  /// The surface each thread was left with, until the app quits.
-  @MainActor static var remembered: [String: SideSurface] = [:]
-}
-
 extension EnvironmentValues {
   /// Set inside the side pane: its thread leaves the window's header, panels and keys to the main one.
   @Entry var inSidePane = false
@@ -104,12 +95,15 @@ extension ThreadModel {
   }
 
   /// A side chat closed before its first message is deleted; the server keeps a used one.
-  func closeSide() {
-    if case .thread(let id, _)? = side, let shell = app?.threadShell(id), shell["lineage"]?["sideChat"]?.bool == true,
+  func discardUnusedSideChat(_ id: String) {
+    guard let shell = app?.threadShell(id), shell["lineage"]?["sideChat"]?.bool == true,
       (shell["latestUserMessageAt"] ?? .null).isNull
-    {
-      Task { await dispatch(ThreadCommands.deleteThread(id, onlyIfUnused: true)) }
-    }
+    else { return }
+    Task { await dispatch(ThreadCommands.deleteThread(id, onlyIfUnused: true)) }
+  }
+
+  func closeSide() {
+    if case .thread(let id, _)? = side { discardUnusedSideChat(id) }
     side = nil
   }
 
@@ -161,94 +155,6 @@ extension ThreadModel {
   }
 }
 
-/// Shows a thread's open side surface beside it. The surface and the browser panel share the
-/// room, so opening one closes the other.
-struct SideThreadHost: ViewModifier {
-  let thread: ThreadModel
-  let context: ThreadContext
-  @Binding var previewShown: Bool
-  @Environment(\.inSidePane) private var inSidePane
-  @State private var anchor = WindowAnchor()
-  @State private var movingThread = false
-
-  static let width: CGFloat = 420
-
-  func body(content: Content) -> some View {
-    HStack(spacing: 0) {
-      content.background(anchor)
-      if !inSidePane, let side = thread.side, let app = thread.app {
-        Divider()
-        SidePane(thread: thread, app: app, context: context, side: side)
-          .frame(width: Self.width)
-          .clipped()
-          .shortcutAnchor("sideThread")
-      }
-    }
-    .shortcutHandlers(inSidePane ? [:] : handlers)
-    .onChange(of: ThreadOrganiser.shared.handingOff == thread.threadId && thread.canHandOff, initial: true) { _, asked in
-      guard asked, !inSidePane else { return }
-      ThreadOrganiser.shared.handingOff = nil
-      movingThread = true
-    }
-    .webDialog(isPresented: $movingThread) { HandoffDialog(thread: thread) }
-    // Restored after the first layout, so the pane's keys mount over the browser panel's.
-    .onAppear {
-      guard !inSidePane, thread.side == nil else { return }
-      thread.side = remembered ?? Self.scripted(thread)
-    }
-    .onChange(of: thread.side) { _, side in
-      guard !inSidePane else { return }
-      SideSurface.remembered[key] = side
-      guard side != nil else { return }
-      previewShown = false
-      widen()
-    }
-    .onChange(of: previewShown) { _, shown in if shown, !inSidePane { thread.closeSide() } }
-  }
-
-  private var key: String { "\(thread.app?.key ?? "")|\(thread.threadId)" }
-
-  /// A side thread deleted since leaves nothing to restore.
-  private var remembered: SideSurface? {
-    guard let side = SideSurface.remembered[key] else { return nil }
-    if case .thread(let id, _) = side, let app = thread.app, app.phase == .live, app.threadShell(id) == nil { return nil }
-    return side
-  }
-
-  /// `T3_OPEN_SIDE=subagents|<thread id>` opens the pane at launch, for scripted checks.
-  private static func scripted(_ thread: ThreadModel) -> SideSurface? {
-    Debug.environment["T3_OPEN_SIDE"].map { $0 == "subagents" ? .agents : .thread($0, fromAgents: false) }
-  }
-
-  private var handlers: [String: () -> Bool] {
-    [
-      SideCommand.subagents: {
-        if thread.side == .agents { thread.closeSide() } else { thread.side = .agents }
-        return true
-      },
-      SideCommand.sideChat: {
-        guard thread.canSideChat else { return false }
-        Task { await thread.openSideChat() }
-        return true
-      },
-      SideCommand.handoff: {
-        guard thread.canHandOff else { return false }
-        movingThread = true
-        return true
-      },
-    ]
-  }
-
-  /// As the browser panel does: a narrow window grows instead of clipping the sidebar.
-  private func widen() {
-    guard let window = anchor.window, let screen = window.screen?.visibleFrame, window.frame.width < 1300 else { return }
-    var frame = window.frame
-    frame.size.width = min(1300, screen.width)
-    frame.origin.x = max(screen.minX, min(frame.minX, screen.maxX - frame.width))
-    window.setFrame(frame, display: true)
-  }
-}
-
 /// Menu and palette commands the web has no keybinding for.
 enum SideCommand {
   static let subagents = "side.subagents"
@@ -256,45 +162,16 @@ enum SideCommand {
   static let handoff = "side.handoff"
 }
 
-private struct SidePane: View {
-  let thread: ThreadModel
-  let app: AppModel
-  let context: ThreadContext
-  let side: SideSurface
-
-  var body: some View {
-    Group {
-      switch side {
-      case .agents: SubagentsPanel(thread: thread, app: app)
-      case .thread(let id, let fromAgents):
-        SideThreadPane(parent: thread, app: app, threadId: id, fromAgents: fromAgents, context: context).id(id)
-      }
-    }
-    .frame(maxWidth: .infinity, maxHeight: .infinity)
-    .background(Theme.background)
-    .shortcutHandlers([
-      "rightPanel.close": {
-        thread.closeSide()
-        return true
-      },
-      "rightPanel.toggle": {
-        thread.closeSide()
-        return true
-      },
-    ])
-  }
-}
-
 /// SideThreadPane.tsx: a whole thread beside another, with its own subscription while shown.
-private struct SideThreadPane: View {
+struct SideThreadPane: View {
   let parent: ThreadModel
   let app: AppModel
   let threadId: String
   let fromAgents: Bool
   let context: ThreadContext
+  let close: () -> Void
   @Environment(\.rpcConnection) private var connection
   @State private var model: ThreadModel?
-  @State private var confirmingDelete = false
 
   private var shell: JSON? { app.threadShell(threadId) }
   private var isSideChat: Bool { model?.details.isSideChat ?? (shell?["lineage"]?["sideChat"]?.bool == true) }
@@ -302,15 +179,14 @@ private struct SideThreadPane: View {
   var body: some View {
     VStack(spacing: 0) {
       header
-      Divider()
       if let model, model.deleted {
-        ContentUnavailableView(
-          isSideChat ? "This side chat was deleted." : "This thread is no longer available.", icon: .messagesSquare)
-          .frame(maxHeight: .infinity)
+        Text(isSideChat ? "This side chat was deleted." : "This thread is no longer available.")
+          .textStyle(.sm).foregroundStyle(Theme.mutedForeground).padding(.horizontal, Zoom.px(20))
+          .frame(maxWidth: .infinity, maxHeight: .infinity)
       } else if let model {
         ThreadView(
           model: model, providers: app.providers, context: context(for: model),
-          openThread: { id in if id == parent.threadId { parent.closeSide() } else { parent.follow(id, fromAgents: fromAgents) } },
+          openThread: { id in if id == parent.threadId { close() } else { parent.follow(id, fromAgents: fromAgents) } },
           assist: app.composerAssist(projectId: model.projectId, cwd: model.worktreePath), windowTitle: parent.title
         )
         .shortcutHandlers([
@@ -322,7 +198,7 @@ private struct SideThreadPane: View {
         ])
         .environment(\.inSidePane, true)
       } else {
-        ProgressView().controlSize(.small).frame(maxHeight: .infinity)
+        WebSpinner(size: 18, color: Theme.mutedForeground).frame(maxWidth: .infinity, maxHeight: .infinity)
       }
     }
     .task(id: connection.map(ObjectIdentifier.init)) {
@@ -343,14 +219,13 @@ private struct SideThreadPane: View {
       model = nil
       SideComposerFocus.shared.focused = false
     }
-    .confirmationDialog("Delete side chat “\(title)”?", isPresented: $confirmingDelete) {
-      Button("Delete", role: .destructive) {
-        Task {
-          if await parent.dispatch(ThreadCommands.deleteThread(threadId)) { parent.side = nil }
-        }
-      }
-    } message: {
-      Text("This permanently clears its conversation history.")
+  }
+
+  private func delete() {
+    Task {
+      let question = "Delete side chat “\(title)”?\nThis permanently clears its conversation history."
+      guard await WebConfirm.ask(question, variant: .destructive, confirm: "Delete") else { return }
+      if await parent.dispatch(ThreadCommands.deleteThread(threadId)) { close() }
     }
   }
 
@@ -367,78 +242,72 @@ private struct SideThreadPane: View {
 
   private var header: some View {
     let row = parent.overview.rows.first { $0.childThreadId == threadId }
-    return HStack(spacing: Zoom.px(4)) {
+    return HStack(spacing: Zoom.px(isSideChat ? 4 : 6)) {
       if fromAgents {
-        PanelToggle(icon: .chevronLeft, on: false) { parent.side = .agents }
-          .help("Back to subagents").accessibilityLabel("Back to subagents")
-      }
-      VStack(alignment: .leading, spacing: 1) {
-        Text(title).font(.scaled(13, weight: .medium)).lineLimit(1)
-        if let row {
-          HStack(spacing: Zoom.px(4)) {
-            Text(SubagentRowLabel.status(row)).foregroundStyle(row.status == "failed" ? Theme.error : Theme.mutedForeground)
-            SubagentElapsed(status: row.status, startedAt: row.startedAt, completedAt: row.completedAt)
-          }
-          .font(.scaled(11)).foregroundStyle(Theme.mutedForeground)
+        action(.arrowLeft, "Back to subagents") {
+          close()
+          parent.panel.open(.subagents)
         }
       }
-      .padding(.leading, fromAgents ? 0 : Zoom.px(8))
-      Spacer(minLength: Zoom.px(4))
+      if !isSideChat {
+        Icon(row.map { SubagentRowLabel.icon($0.status) } ?? .bot, size: 14)
+          .foregroundStyle(row.map { SubagentRowLabel.color($0.status) } ?? Theme.mutedForeground).accessibilityHidden(true)
+      }
+      Text(title).textStyle(.xs, .medium).foregroundStyle(Theme.foreground).lineLimit(1)
+        .webTooltip(title, describes: false)
+      Spacer(minLength: 0)
+      if let row {
+        HStack(spacing: Zoom.px(4)) {
+          Text(SubagentRowLabel.status(row)).foregroundStyle(row.status == "failed" ? Theme.destructive : Theme.mutedForeground)
+          SubagentElapsed(status: row.status, startedAt: row.startedAt, completedAt: row.completedAt)
+        }
+        .textStyle(.xs2).foregroundStyle(Theme.mutedForeground).fixedSize()
+      }
       if let stop = row?.stop {
-        PanelToggle(icon: .circleStop, on: false) { Task { await parent.stop(stop) } }
-          .help("Stop subagent").accessibilityLabel("Stop subagent")
+        Button { Task { await parent.stop(stop) } } label: {
+          Icon(.square, size: 12).background(Theme.destructive).foregroundStyle(Theme.destructive)
+        }
+        .buttonStyle(.web(.ghost, size: .iconXs)).accessibilityLabel("Stop subagent").webTooltip("Stop subagent", describes: false)
       }
       if isSideChat {
         let used = shell.map { !($0["latestUserMessageAt"] ?? .null).isNull } ?? false
-        Button("Add to chat") { if let shell { parent.attach(shell) } }
-          .controlSize(.small).disabled(!used)
-          .help(used ? "Adds this side chat to the main thread's next message." : "Available after the first message.")
+        WebButton("Add to chat", variant: .ghost, size: .xs) { if let shell { parent.attach(shell) } }
+          .disabled(!used)
+          .webTooltip(used ? "Adds this side chat to the main thread's next message." : "Available after the first message.")
+        action(.trash2, "Delete side chat", run: delete)
+      } else {
+        action(.arrowUpRight, "Open in main view") { app.open(threadId: threadId) }
       }
-      PanelToggle(icon: .maximize2, on: false) { app.open(threadId: threadId) }
-        .help("Open in main view").accessibilityLabel("Open in main view")
-      if let model { menu(model) }
-      PanelToggle(icon: .x, on: false) { parent.closeSide() }.help("Close").accessibilityLabel("Close side panel")
+      action(.x, isSideChat ? "Close side chat" : "Close", run: close)
     }
-    .padding(.horizontal, Zoom.px(8))
-    .frame(height: Zoom.px(44))
+    .padding(.leading, Zoom.px(isSideChat ? 12 : 8)).padding(.trailing, Zoom.px(isSideChat ? 4 : 6))
+    .frame(height: Zoom.px(36) - Theme.borderWidth)
+    .padding(.bottom, Theme.borderWidth)
+    .divider(.bottom, isSideChat ? Theme.border : Theme.border.opacity(0.6))
+    .background { Color.clear.contentShape(Rectangle()).webContextMenu { menu } }
   }
 
-  private func menu(_ model: ThreadModel) -> some View {
-    Menu {
-      if let target = model.details.mergeTarget {
-        Button("Merge Back to \(app.threadShell(target)?["title"]?.string ?? "Parent Thread")") { Task { await model.mergeBack() } }
-          .disabled(model.details.mergeRunId == nil)
-      }
-      if !model.details.sessionIds.isEmpty {
-        Button("Disconnect Agent Session") { Task { await model.disconnectSessions() } }
-      }
-      Button("Copy Thread ID") {
-        NSPasteboard.general.clearContents()
-        NSPasteboard.general.setString(threadId, forType: .string)
-      }
-      if isSideChat {
-        Divider()
-        Button("Delete Side Chat…", role: .destructive) { confirmingDelete = true }
-      }
-    } label: {
-      Image(lucide: .ellipsis, size: 16).foregroundStyle(Theme.mutedForeground)
-        .frame(width: Zoom.px(28), height: Zoom.px(28)).contentShape(Rectangle())
-    }
-    .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
-    .accessibilityLabel("More actions")
+  private func action(_ icon: Lucide, _ label: String, run: @escaping () -> Void) -> some View {
+    WebButton(icon: icon, label: label, size: .iconXs, action: run).webTooltip(label, describes: false)
   }
-}
 
-/// The thread header's way into the subagents panel, once there is a subagent.
-struct SideSurfaceToggles: View {
-  let thread: ThreadModel
-
-  var body: some View {
-    if thread.details.hasSubagents || thread.side == .agents {
-      PanelToggle(icon: .users, on: thread.side == .agents) {
-        if thread.side == .agents { thread.closeSide() } else { thread.side = .agents }
-      }
-      .help("Toggle subagents panel").accessibilityLabel("Subagents")
+  @WebMenuBuilder private var menu: [WebMenuEntry] {
+    WebMenuItem("Open in main view") { app.open(threadId: threadId) }
+    if let model, let target = model.details.mergeTarget {
+      WebMenuItem(
+        "Merge back to \(app.threadShell(target)?["title"]?.string ?? "parent thread")", disabled: model.details.mergeRunId == nil
+      ) { Task { await model.mergeBack() } }
+    }
+    if let model, !model.details.sessionIds.isEmpty {
+      WebMenuItem("Disconnect agent session") { Task { await model.disconnectSessions() } }
+    }
+    WebMenuItem("Copy thread ID") {
+      NSPasteboard.general.clearContents()
+      NSPasteboard.general.setString(threadId, forType: .string)
+    }
+    if isSideChat {
+      WebMenuDivider()
+      WebMenuItem("Delete side chat", role: .destructive, action: delete)
     }
   }
 }

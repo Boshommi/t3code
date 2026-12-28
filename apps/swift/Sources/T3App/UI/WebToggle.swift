@@ -35,6 +35,7 @@ struct WebToggle: View {
   private let title: String?
   private let label: String
   private let icon: Lucide?
+  private var iconSize: CGFloat = 16
   @Binding private var isOn: Bool
   private let variant: WebToggleVariant
   private let size: WebToggleSize
@@ -50,8 +51,9 @@ struct WebToggle: View {
 
   init(
     icon: Lucide, label: String, isOn: Binding<Bool>, variant: WebToggleVariant = .default,
-    size: WebToggleSize = .default
+    size: WebToggleSize = .default, iconSize: CGFloat = 16
   ) {
+    self.iconSize = iconSize
     (title, self.label, self.icon) = (nil, label, icon)
     _isOn = isOn
     (self.variant, self.size) = (variant, size)
@@ -60,7 +62,7 @@ struct WebToggle: View {
   var body: some View {
     Button { isOn.toggle() } label: {
       HStack(spacing: Zoom.px(8)) {
-        if let icon { Icon(icon, size: 16).opacity(0.8).webIconInset() }
+        if let icon { Icon(icon, size: iconSize).opacity(0.8).webIconInset() }
         if let title { Text(title).textStyle(.sm, variant == .pill ? .regular : .medium) }
       }
     }

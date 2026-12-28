@@ -1205,8 +1205,6 @@ final class ThreadModel {
   var extras = ThreadExtras()
   /// What the details card reads beyond the transcript.
   var details = ThreadDetailsState()
-  /// What is open beside this thread (SideThreads.swift).
-  var side: SideSurface?
   /// Threads the next message carries ("Add to chat").
   var attachedThreads: [ThreadReference] = []
   /// Shown in another thread's side pane; scripted hooks drive only the main one.
