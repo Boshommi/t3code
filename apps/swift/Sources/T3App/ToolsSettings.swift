@@ -50,6 +50,7 @@ struct ToolsSettingsView: View {
       SettingsErrorRow(model: model)
     }
     Color.clear.frame(height: 0)
+      .onAppear { if Debug.settingsSheet("mcp-server") { editing = .add } }
       .sheet(item: $editing) { mode in
         McpServerSheet(model: model, mode: mode) {
           editing = nil

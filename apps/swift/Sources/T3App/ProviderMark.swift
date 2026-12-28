@@ -26,7 +26,9 @@ import T3Core
   }
 
   private static func svg(_ source: String, template: Bool) -> NSImage? {
-    let image = NSImage(data: Data(source.utf8))
+    let png = "data:image/png;base64,"
+    let data = source.hasPrefix(png) ? Data(base64Encoded: String(source.dropFirst(png.count))) : Data(source.utf8)
+    let image = data.flatMap(NSImage.init(data:))
     image?.isTemplate = template
     return image
   }

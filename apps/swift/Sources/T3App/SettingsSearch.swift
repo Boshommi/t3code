@@ -1,5 +1,11 @@
 import SwiftUI
 
+extension Debug {
+  /// `T3_OPEN_SETTINGS_SHEET=mcp-server|pairing-link|link-environment|add-provider` opens that
+  /// sheet once its page (`T3_OPEN_SETTINGS`) appears.
+  static func settingsSheet(_ name: String) -> Bool { environment["T3_OPEN_SETTINGS_SHEET"] == name }
+}
+
 /// Rows the Settings search finds by name; choosing one opens its page (settingsSearch.ts).
 enum SettingsRowIndex {
   private static let rows: [(page: SettingsPage, titles: [String])] = [

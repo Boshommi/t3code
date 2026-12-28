@@ -302,6 +302,7 @@ struct ProvidersSettingsView: View {
       }
       .padding(.top, 22)
     }
+    .onAppear { if Debug.settingsSheet("add-provider") { adding = true } }
     .sheet(isPresented: $adding) {
       AddProviderSheet(model: model) { created in
         adding = false

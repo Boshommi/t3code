@@ -116,6 +116,7 @@ private struct AccessSections: View {
         if let error { Text(error).foregroundStyle(Theme.error).font(Theme.Text.xs).padding(.horizontal, 16).padding(.vertical, 8) }
       }
     }
+    .onAppear { if Debug.settingsSheet("pairing-link") { creating = true } }
     .sheet(isPresented: $creating) {
       CreatePairingLinkSheet(model: model) { result in
         creating = false
@@ -421,6 +422,7 @@ private struct LinkedEnvironmentsSection: View {
       if let error { Text(error).font(Theme.Text.xs).foregroundStyle(Theme.error).padding(.horizontal, 16).padding(.vertical, 8) }
     }
     .task { await load() }
+    .onAppear { if Debug.settingsSheet("link-environment") { linking = true } }
     .sheet(isPresented: $linking) {
       LinkEnvironmentSheet(state: state, model: model, linked: Set((links ?? []).compactMap { $0["environmentId"]?.string })) {
         linking = false

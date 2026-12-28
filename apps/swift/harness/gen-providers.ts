@@ -33,6 +33,18 @@ function svg(icon: Icon, scheme: "light" | "dark"): string {
   return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${icon.viewBox}">${defs ? `<defs>${defs}</defs>` : ""}${paths.join("")}</svg>`;
 }
 
+// Antigravity's mark is a PNG that only the web's Icons.tsx has.
+const png = /ANTIGRAVITY_ICON_DATA_URL =\s*"([^"]+)"/.exec(
+  NodeFS.readFileSync(new URL("../../web/src/components/Icons.tsx", import.meta.url), "utf8"),
+)?.[1];
+if (!png) throw new Error("Icons.tsx no longer has the Antigravity mark");
+const mark = (definition: (typeof providerClients.definitions)[number], scheme: "light" | "dark") =>
+  definition.icon
+    ? raw(svg(definition.icon, scheme))
+    : definition.driverKind === "antigravity"
+      ? quote(png)
+      : "nil";
+
 const field = (model: ReturnType<typeof deriveProviderSettingsFields>[number], visible?: string) =>
   [
     `Field(key: ${quote(model.key)}, title: ${quote(model.label)}`,
@@ -81,8 +93,8 @@ const entries = providerClients.definitions.map((definition) => {
       },
       fields: ${list(fields)},
       localFields: ${list(local)},
-      lightMark: ${definition.icon ? raw(svg(definition.icon, "light")) : "nil"},
-      darkMark: ${definition.icon ? raw(svg(definition.icon, "dark")) : "nil"}),`;
+      lightMark: ${mark(definition, "light")},
+      darkMark: ${mark(definition, "dark")}),`;
 });
 
 /** The field's own annotation: `deriveProviderSettingsFields` applies it but does not report it. */

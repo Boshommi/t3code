@@ -27,6 +27,8 @@ extension AppModel {
   /// merge, `null` removes, and an instance mutation replaces that instance.
   private static func applying(_ payload: JSON, to settings: JSON) -> JSON {
     var result = merge(settings, payload["patch"] ?? [:])
+    // A nullable setting stays present as null, or its row would vanish until the reply.
+    for (key, value) in payload["patch"]?.object ?? [:] where value.isNull { result = result.setting(key, .null) }
     if let mutation = payload["providerInstanceMutation"], let id = mutation["instanceId"]?.string {
       var instances = result["providerInstances"]?.object ?? [:]
       instances[id] = mutation["operation"]?.string == "remove" ? nil : mutation["instance"] ?? instances[id]
