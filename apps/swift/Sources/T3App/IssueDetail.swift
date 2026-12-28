@@ -464,6 +464,8 @@ struct IssueDetailView: View {
 /// `flex flex-wrap items-center`.
 struct IssueFlow: Layout {
   let spacing: CGFloat
+  /// Between lines, where it differs.
+  var lineSpacing: CGFloat?
 
   func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
     place(in: proposal.width ?? .infinity, subviews: subviews).size
@@ -481,7 +483,7 @@ struct IssueFlow: Layout {
     func finish() {
       let line = frames[first...].map(\.height).max() ?? 0
       for index in first..<frames.count { frames[index].origin.y = y + (line - frames[index].height) / 2 }
-      (y, first, x, height) = (y + line + spacing, frames.count, 0, y + line)
+      (y, first, x, height) = (y + line + (lineSpacing ?? spacing), frames.count, 0, y + line)
     }
     for view in subviews {
       let ideal = view.sizeThatFits(.unspecified)

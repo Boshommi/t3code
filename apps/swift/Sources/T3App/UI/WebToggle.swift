@@ -158,11 +158,14 @@ struct WebOption<Value: Hashable>: Identifiable {
   /// A second, muted line.
   var description: String?
   var disabled = false
+  /// The browser's `title`, on the options of a `WebToggleGroup`.
+  var help = ""
 
   init(
     _ value: Value, _ title: String, icon: Lucide? = nil, detail: String? = nil, description: String? = nil,
-    disabled: Bool = false
+    disabled: Bool = false, help: String = ""
   ) {
+    self.help = help
     (self.value, self.title, self.icon) = (value, title, icon)
     (self.detail, self.description, self.disabled) = (detail, description, disabled)
   }
@@ -188,6 +191,7 @@ struct WebToggleGroup<Value: Hashable>: View {
         if variant == .outline, index > 0 { Rectangle().fill(Theme.input).frame(width: 1) }
         toggle(option, size: size)
           .disabled(option.disabled)
+          .help(option.help)
           .environment(\.webJoin, variant == .outline ? WebJoin(index, of: options.count) : .none)
       }
     }

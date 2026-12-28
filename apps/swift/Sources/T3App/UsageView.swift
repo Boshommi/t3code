@@ -1,5 +1,4 @@
 import AppKit
-import Charts
 import SwiftUI
 import T3Core
 import T3Net
@@ -10,268 +9,220 @@ enum UsageMetric: String, CaseIterable {
   var label: String { rawValue.capitalized }
 }
 
-/// Settings → Usage (UsagePage.tsx): spend and tokens from `server.getUsageSummary`
-/// across environments, and subscription limits from each server's provider snapshots.
+/// The Usage window (UsagePage.tsx): spend and tokens from `server.getUsageSummary` across
+/// environments, and subscription limits from each server's provider snapshots.
 struct UsageView: View {
   let state: AppState
-  @AppStorage("usage.metric") private var metric = UsageMetric.cost
-  @AppStorage("usage.days") private var days = 7
+  @AppStorage("usage.metric") private var metric = UsageMetric.limits
+  @AppStorage("usage.days") private var days = 30
   /// Comma-separated `UsageProvider` kinds the provider filter hides.
   @AppStorage("usage.hiddenProviders") private var hiddenProviders = ""
-  /// `provider\nmodel` keys left out of the totals.
-  @State private var hiddenModels: Set<String> = []
   /// `nil` is every environment.
-  @State private var environmentKey: String?
-  @State private var summaries: [String: JSON] = [:]
-  @State private var errors: [String: String] = [:]
-  @State private var shown: (window: UsageWindow, usage: MergedUsage)?
-  @State private var loading = false
+  @State private var selection: Set<String>?
+  @State private var store = UsageStore()
   @State private var refreshing = false
   /// Limits advance `now` on refresh rather than ticking: a live clock would repaint for nothing.
   @State private var limitsNow = Date()
+  @State private var openModel: String?
+  @State private var prices: PriceTarget?
+
+  struct PriceTarget: Identifiable {
+    var model: String?
+    var id: String { model ?? "" }
+  }
+
+  static let periods = [
+    (days: 1, label: "Past 24h", command: "usage.period.day"), (days: 7, label: "7 days", command: "usage.period.week"),
+    (days: 30, label: "30 days", command: "usage.period.month"), (days: 90, label: "90 days", command: "usage.period.quarter"),
+  ]
 
   private var hidden: Set<String> { Set(hiddenProviders.split(separator: ",").map(String.init)) }
-
-  private var selected: [AppModel] {
-    state.environments.filter { environmentKey == nil || $0.key == environmentKey }
-  }
+  private var limits: Bool { metric == .limits }
 
   var body: some View {
-    VStack(alignment: .leading, spacing: Zoom.px(28)) {
-      toolbar
-      if selected.isEmpty {
-        Text("Connect an environment to see \(metric == .limits ? "limits" : "usage").")
-          .font(Theme.Text.sm).foregroundStyle(Theme.mutedForeground)
-      } else if !prompts.isEmpty {
-        UsageAccessQuestion(prompts: prompts) {
-          Task {
-            await load()
-            await refreshLimits(automatic: false)
-          }
-        }
-      } else if metric == .limits {
-        ResetCreditsSection(models: selected.map { ($0, state.label($0)) }, hiddenDrivers: Set(hidden.map(UsageProvider.driver)))
-        UsageLimitsSection(
-          presentations: selected.map { LimitPresentation(id: $0.key, label: state.label($0), config: $0.config) },
-          hiddenDrivers: Set(hidden.map(UsageProvider.driver)), now: limitsNow)
-      } else if let shown {
-        UsageOverview(
-          usage: shown.usage, window: shown.window, metric: metric, filtersModels: !hiddenModels.isEmpty,
-          messages: sourceMessages + selected.compactMap { model in errors[model.key].map { "\(state.label(model)): \($0)" } })
-        .opacity(loading ? 0.5 : 1)
-      } else if !errors.isEmpty {
-        ForEach(selected, id: \.key) { model in
-          if let error = errors[model.key] {
-            Text("\(state.label(model)): \(error)").font(Theme.Text.sm).foregroundStyle(Theme.mutedForeground)
-          }
-        }
-      } else {
-        ProgressView().controlSize(.small).frame(maxWidth: .infinity, minHeight: Zoom.px(240))
+    let environments = store.statuses(state)
+    let selected = environments.filter { selection?.contains($0.id) ?? true }
+    let shown = store.shown(selected, window: days, hiding: hidden)
+    let readable = selected.contains(where: \.readable)
+    VStack(spacing: 0) {
+      GeometryReader { box in
+        header(environments, selected, shown: shown, readable: readable, width: box.size.width - Zoom.px(28))
       }
+      .frame(height: Zoom.px(48))
+      .divider(.bottom)
+      WebPage(width: .wide) { page(environments, selected, shown: shown, readable: readable) }
     }
-    .task(id: "\(days)|\(environmentKey ?? "")|\(state.environments.count)") { await load() }
-    .task(id: "\(metric == .limits)|\(environmentKey ?? "")") {
-      guard metric == .limits else { return }
+    .task(id: "\(days)|\(environments.map { "\($0.id)\($0.connected)\($0.readable)" })") { await store.load(environments, days: days) }
+    .task(id: "\(limits)|\(selected.filter(\.connected).map(\.id))") {
+      guard limits else { return }
       limitsNow = Date()
-      await refreshLimits(automatic: true)
+      await refreshLimits(selected, automatic: true)
     }
-    .task(id: state.environments.count) { for model in state.environments { await SessionAccess.shared.load(model) } }
-    .onChange(of: hiddenProviders) { remerge() }
-    .onChange(of: hiddenModels) { remerge() }
-    .shortcutHandlers(
-      Dictionary(uniqueKeysWithValues: UsageMetric.allCases.map { option in
-        ("usage.\(option.rawValue)", { () -> Bool in
-          metric = option
-          return true
-        })
-      })
-        .merging(
-          [("usage.period.day", 1), ("usage.period.week", 7), ("usage.period.month", 30), ("usage.period.quarter", 90)]
-            .map { command, value in
-              (command, { () -> Bool in
-                guard metric != .limits else { return false }
-                days = value
-                return true
-              })
-            }
-        ) { first, _ in first })
-  }
-
-  private var toolbar: some View {
-    HStack(spacing: Zoom.px(10)) {
-      HStack(spacing: Zoom.px(8)) {
-        Text("Usage").fontWeight(.medium).foregroundStyle(Theme.foreground)
-        separator
-        Menu {
-          Picker("Environment", selection: $environmentKey) {
-            Text("All environments").tag(String?.none)
-            Divider()
-            ForEach(state.environments, id: \.key) { Text(state.label($0)).tag(Optional($0.key)) }
-          }
-          .pickerStyle(.inline)
-        } label: {
-          filterLabel(environmentKey.flatMap(state.environment).map(state.label) ?? "All environments")
-        }
-        .usageMenuStyle()
-        separator
-        Menu {
-          Button("All providers") { hiddenProviders = "" }
-          Divider()
-          ForEach(UsageProvider.order, id: \.self) { provider in
-            Toggle(UsageProvider.label(provider), isOn: Binding(
-              get: { !hidden.contains(provider) },
-              set: { visible in
-                var next = hidden
-                if visible { next.remove(provider) } else { next.insert(provider) }
-                hiddenProviders = UsageProvider.order.filter(next.contains).joined(separator: ",")
-              }))
-          }
-        } label: {
-          filterLabel(providerFilterLabel)
-        }
-        .usageMenuStyle()
-        if metric != .limits, let known = shown?.usage.knownModels, !known.isEmpty {
-          separator
-          Menu {
-            Button("All models") { hiddenModels = [] }
-            ForEach(UsageProvider.order.filter { provider in known.contains { $0.hasPrefix("\(provider)\n") } }, id: \.self) { provider in
-              Section(UsageProvider.label(provider)) {
-                ForEach(known.filter { $0.hasPrefix("\(provider)\n") }.sorted(), id: \.self) { key in
-                  Toggle(String(key.dropFirst(provider.count + 1)), isOn: Binding(
-                    get: { !hiddenModels.contains(key) },
-                    set: { on in if on { hiddenModels.remove(key) } else { hiddenModels.insert(key) } }))
-                }
-              }
-            }
-          } label: {
-            let visible = known.subtracting(hiddenModels).count
-            filterLabel(visible == known.count ? "All models" : visible == 1 ? "1 model" : "\(visible) models")
-          }
-          .usageMenuStyle()
+    .task(id: state.environments.map { "\($0.key)\($0.viewConnection != nil)" }) {
+      for model in state.environments { await SessionAccess.shared.load(model) }
+    }
+    .webDialog(isPresented: $openModel.present(), width: 768) {
+      if let shown, let model = shown.usage.models.first(where: { $0.id == openModel }) {
+        UsageModelDialog(model: model, usage: shown.only(model), window: shown.window, tokens: metric == .tokens) {
+          openModel = nil
+          prices = PriceTarget(model: model.model)
         }
       }
-      .font(.scaled(14))
-      .lineLimit(1)
-      Spacer(minLength: Zoom.px(12))
-      Picker("Metric", selection: $metric) {
-        ForEach(UsageMetric.allCases, id: \.self) { Text($0.label).tag($0) }
-      }
-      .labelsHidden().pickerStyle(.segmented).fixedSize()
-      Picker("Period", selection: $days) {
-        Text("Past 24h").tag(1)
-        Text("7 days").tag(7)
-        Text("30 days").tag(30)
-        Text("90 days").tag(90)
-      }
-      .labelsHidden().pickerStyle(.segmented).fixedSize()
-      .disabled(metric == .limits)
-      Button {
-        Task { await refresh() }
-      } label: {
-        Icon(.refreshCw, size: 16)
-      }
-      .buttonStyle(.borderless)
-      .disabled(refreshing)
-      .help(metric == .limits ? "Refresh limits" : "Refresh usage")
     }
-  }
-
-  private var prompts: [UsageAccess.Prompt] {
-    selected.flatMap { UsageAccess.prompts($0, label: state.label($0), summary: summaries[$0.key]) }
-  }
-
-  private var separator: some View { Text("/").foregroundStyle(Theme.mutedForeground.opacity(0.6)) }
-
-  private func filterLabel(_ text: String) -> some View {
-    HStack(spacing: Zoom.px(4)) {
-      Text(text).fontWeight(.medium).foregroundStyle(Theme.foreground)
-      Icon(.chevronDown, size: 12).foregroundStyle(Theme.mutedForeground)
+    .webDialog(item: $prices, width: 896) { target in
+      UsagePriceDialog(state: state, usage: environments, selection: selection, model: target.model)
     }
-    .contentShape(Rectangle())
+    .shortcutHandlers(shortcuts)
   }
 
-  private var providerFilterLabel: String {
-    let visible = UsageProvider.order.filter { !hidden.contains($0) }
-    switch visible.count {
-    case UsageProvider.order.count: return "All providers"
-    case 0: return "No providers"
-    case 1: return UsageProvider.label(visible[0])
-    default: return "\(visible.count) providers"
-    }
-  }
-
-  /// Scan warnings worth surfacing; ones with an action belong to the Cursor prompt in Providers settings.
-  private var sourceMessages: [String] {
-    var seen = Set<String>()
-    return selected.flatMap { model in summaries[model.key]?["sources"]?.array ?? [] }.compactMap { source in
-      let provider = source["fingerprint"]?["provider"]?.string ?? ""
-      let status = source["status"]?.string
-      guard let message = source["message"]?.string, source["action"] == nil, !hidden.contains(provider),
-        status == "partial" || status == "failed" || provider == "cursor", seen.insert(message).inserted
-      else { return nil }
-      return message
-    }
-  }
-
-  private func load(refreshRates: Bool = false) async {
-    let window = UsageWindow(days: days)
-    let targets = selected.compactMap { model in model.viewConnection.map { (key: model.key, connection: $0) } }
-    loading = true
-    defer { loading = false }
-    let results = await withTaskGroup(of: (String, Result<JSON, Error>).self) { group in
-      for target in targets {
-        group.addTask {
-          do {
-            if refreshRates { _ = try? await target.connection.call("server.refreshUsageRates", payload: [:]) }
-            return (target.key, .success(try await target.connection.call("server.getUsageSummary", payload: window.payload)))
-          } catch {
-            return (target.key, .failure(error))
-          }
+  @ViewBuilder private func page(
+    _ environments: [UsageEnvironmentStatus], _ selected: [UsageEnvironmentStatus], shown: UsageShown?, readable: Bool
+  ) -> some View {
+    let prompts = selected.flatMap { UsageAccess.prompts($0.model, label: $0.label, summary: $0.summary) }
+    if !prompts.isEmpty {
+      UsageAccessQuestion(prompts: prompts) {
+        Task {
+          await store.load(environments, days: days, fresh: true)
+          await refreshLimits(selected, automatic: false)
         }
       }
-      var results: [String: Result<JSON, Error>] = [:]
-      for await (key, result) in group { results[key] = result }
-      return results
-    }
-    guard !Task.isCancelled else { return }
-    for (key, result) in results {
-      switch result {
-      case .success(let summary):
-        summaries[key] = summary
-        errors[key] = nil
-      case .failure:
-        summaries[key] = nil
-        errors[key] = "This environment could not report usage."
+    } else if selected.isEmpty {
+      note("\(environments.isEmpty ? "Connect" : "Select") an environment to see \(limits ? "limits" : "usage").")
+    } else if limits {
+      UsageLimitsSection(environments: selected, hiddenDrivers: Set(hidden.map(UsageProvider.driver)), now: limitsNow)
+    } else if !readable {
+      VStack(spacing: Zoom.px(8)) {
+        ForEach(selected) { Text(selected.count > 1 ? "\($0.label): \($0.error ?? "")" : $0.error ?? "") }
       }
-    }
-    remerge(window)
-  }
-
-  private func remerge(_ window: UsageWindow? = nil) {
-    guard let window = window ?? shown?.window else { return }
-    let environments = selected.compactMap { model in
-      summaries[model.key].map { UsageEnvironment(id: model.key, label: state.label(model), summary: $0) }
-    }
-    guard !environments.isEmpty || errors.isEmpty else { return }
-    shown = (window, MergedUsage(environments, hiding: hidden, models: hiddenModels))
-  }
-
-  private func refresh() async {
-    refreshing = true
-    defer { refreshing = false }
-    if metric == .limits {
-      await refreshLimits(automatic: false)
+      .textStyle(.sm).foregroundStyle(Theme.mutedForeground)
+      .multilineTextAlignment(.center)
+      .frame(maxWidth: .infinity).padding(.vertical, Zoom.px(48))
+    } else if let shown {
+      UsageOverview(
+        usage: shown.usage, window: shown.window, tokens: metric == .tokens, messages: store.messages(selected, hiding: hidden),
+        loading: store.loading(selected, shown: shown, refreshing: refreshing, hiding: hidden),
+        sharesChatGpt: !hidden.contains("codex") && selected.contains(where: \.sharesChatGpt)
+      ) { openModel = $0 }
     } else {
-      await load(refreshRates: true)
+      UsageSkeleton()
     }
   }
 
-  private func refreshLimits(automatic: Bool) async {
-    for model in selected where model.viewConnection != nil {
-      if automatic, let after = UsageLimitsRefresh.after[model.key], Date() < after { continue }
-      await model.providerCall("server.refreshProviders", [:])
-      UsageLimitsRefresh.after[model.key] = Date().addingTimeInterval(300)
+  private func note(_ text: String) -> some View { Text(text).textStyle(.sm).foregroundStyle(Theme.mutedForeground) }
+
+  // MARK: Header
+
+  private func header(
+    _ environments: [UsageEnvironmentStatus], _ selected: [UsageEnvironmentStatus], shown: UsageShown?, readable: Bool, width: CGFloat
+  ) -> some View {
+    HStack(spacing: Zoom.px(4)) {
+      HStack(spacing: Zoom.px(12)) {
+        HStack(spacing: Zoom.px(12)) {
+          Text("Usage").textStyle(.sm, .medium).foregroundStyle(Theme.mutedForeground).fixedSize().accessibilityAddTraits(.isHeader)
+          slash
+          UsageEnvironmentMenu(
+            environments: environments, selected: selected, selection: $selection, usage: limits ? nil : shown?.usage,
+            showsStatus: !limits, refreshing: refreshing && !limits
+          ) { prices = PriceTarget() }
+          slash
+          UsageProviderMenu(hidden: hidden) { hiddenProviders = $0.joined(separator: ",") }
+        }
+        if !limits, width >= Zoom.px(1280) {
+          Text((shown?.window ?? UsageWindow(days: days)).label).textStyle(.xs).foregroundStyle(Theme.mutedForeground).lineLimit(1)
+        }
+        Spacer(minLength: 0)
+        if width >= Zoom.px(896) {
+          HStack(spacing: Zoom.px(8)) {
+            if !limits {
+              WebToggleGroup(
+                selection: $days, options: Self.periods.map { .init($0.days, $0.label, help: help($0.label, $0.command)) }
+              )
+              .accessibilityElement(children: .contain).accessibilityLabel("Usage period")
+            }
+            WebToggleGroup(
+              selection: $metric, options: UsageMetric.allCases.map { .init($0, $0.label, help: help($0.label, "usage.\($0.rawValue)")) }
+            )
+            .accessibilityElement(children: .contain).accessibilityLabel("Usage metric")
+            refreshButton(environments, selected, readable: readable)
+          }
+        } else {
+          HStack(spacing: Zoom.px(4)) {
+            if !limits {
+              WebSelect(
+                "Usage period", selection: $days, options: Self.periods.map { .init($0.days, $0.label) }, size: .compact, variant: .ghost,
+                align: .end)
+            }
+            WebSelect(
+              "Usage metric", selection: $metric, options: UsageMetric.allCases.map { .init($0, $0.label) }, size: .compact,
+              variant: .ghost, align: .end)
+            refreshButton(environments, selected, readable: readable)
+          }
+          .fixedSize()
+        }
+      }
+      WebAppModalClose()
     }
+    .padding(.leading, Zoom.px(20)).padding(.trailing, Zoom.px(8))
+    .frame(maxHeight: .infinity)
+  }
+
+  private var slash: some View {
+    Text("/").textStyle(.sm).foregroundStyle(Theme.iconMuted).fixedSize().accessibilityHidden(true)
+  }
+
+  private func help(_ label: String, _ command: String) -> String {
+    Shortcuts.shared.label(command).map { "\(label) (\($0))" } ?? label
+  }
+
+  private func refreshButton(
+    _ environments: [UsageEnvironmentStatus], _ selected: [UsageEnvironmentStatus], readable: Bool
+  ) -> some View {
+    Button {
+      Task {
+        refreshing = true
+        if limits {
+          await refreshLimits(selected, automatic: false)
+        } else {
+          await store.load(environments, days: days, fresh: true, only: Set(selected.map(\.id)))
+        }
+        refreshing = false
+      }
+    } label: {
+      WebRefreshIcon(refreshing: refreshing, color: Theme.mutedForeground)
+    }
+    .buttonStyle(.web(.ghost, size: .iconSm))
+    .disabled(refreshing || (!limits && !readable))
+    .accessibilityLabel(limits ? "Refresh limits" : "Refresh usage")
+  }
+
+  private var shortcuts: [String: () -> Bool] {
+    var handlers: [String: () -> Bool] = [:]
+    for option in UsageMetric.allCases {
+      handlers["usage.\(option.rawValue)"] = {
+        metric = option
+        return true
+      }
+    }
+    for period in Self.periods {
+      handlers[period.command] = {
+        guard !limits else { return false }
+        days = period.days
+        return true
+      }
+    }
+    return handlers
+  }
+
+  private func refreshLimits(_ selected: [UsageEnvironmentStatus], automatic: Bool) async {
+    let reads = selected.compactMap { environment -> Task<Void, Never>? in
+      if !environment.connected { return nil }
+      if automatic, let after = UsageLimitsRefresh.after[environment.id], Date() < after { return nil }
+      return Task {
+        await environment.model.providerCall("server.refreshProviders", ["limitsOnly": true, "fresh": .bool(!automatic)])
+        UsageLimitsRefresh.after[environment.id] = Date().addingTimeInterval(300)
+      }
+    }
+    for read in reads { await read.value }
     limitsNow = Date()
   }
 }
@@ -281,558 +232,350 @@ struct UsageView: View {
   static var after: [String: Date] = [:]
 }
 
-extension View {
-  fileprivate func usageMenuStyle() -> some View {
-    menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
-  }
+// MARK: - Data
 
-  /// `rounded-lg border border-border/60`, the web's usage cards.
-  fileprivate func usageCard(padding: CGFloat = 16) -> some View {
-    self.padding(Zoom.px(padding))
-      .background(Theme.card.opacity(0.4), in: RoundedRectangle(cornerRadius: Theme.Radius.lg, style: .continuous))
-      .overlay { RoundedRectangle(cornerRadius: Theme.Radius.lg, style: .continuous).strokeBorder(Theme.border.opacity(0.6)) }
-  }
-}
-
-// MARK: - Cost and tokens
-
-private struct UsageOverview: View {
-  let usage: MergedUsage
-  let window: UsageWindow
-  let metric: UsageMetric
-  /// Session counts cover whole agents, so a model filter leaves them out.
-  let filtersModels: Bool
-  let messages: [String]
-  @State private var byModel = true
-
-  private var tokens: Bool { metric == .tokens }
-  private func amount(_ cost: Double, _ tokenCount: Double) -> String {
-    tokens ? UsageFormat.tokens(tokenCount) : UsageFormat.usd(cost)
-  }
-
-  var body: some View {
-    VStack(alignment: .leading, spacing: Zoom.px(32)) {
-      ForEach(messages, id: \.self) { Text($0).font(Theme.Text.sm).foregroundStyle(Theme.mutedForeground) }
-      HStack(alignment: .top, spacing: Zoom.px(32)) {
-        summary.frame(width: Zoom.px(280), alignment: .leading)
-        VStack(alignment: .leading, spacing: Zoom.px(12)) {
-          heading("\(window.hourly ? "Hourly" : "Daily") \(tokens ? "processed tokens" : "cost")")
-          UsageChart(
-            series: UsageChart.series(usage, window: window, tokens: tokens), hourly: window.hourly, tokens: tokens
-          )
-          .equatable()
-          .frame(height: Zoom.px(260))
-        }
-      }
-      totals
-      if usage.totalTokens > 0 {
-        HStack(alignment: .top, spacing: Zoom.px(48)) {
-          if tokens {
-            UsageShareBar(
-              label: "Tokens by type",
-              segments: [
-                ("Input", usage.uncachedInputTokens, 0.6), ("Cache read", usage.cachedInputTokens, 0.3),
-                ("Cache write", usage.cacheCreationTokens, 0.72), ("Output", usage.outputTokens, 1),
-              ],
-              format: UsageFormat.tokens)
-            Spacer().frame(maxWidth: .infinity)
-          } else {
-            let category = usage.categoryCost
-            UsageShareBar(
-              label: "Cost by type",
-              segments: [
-                ("Input", category.input, 0.6), ("Cache read", category.cacheRead, 0.3), ("Cache write", category.cacheWrite, 0.72),
-                ("Output", category.output, 1), ("Other", category.unsplit >= 0.005 ? category.unsplit : 0, 0.44),
-              ],
-              format: UsageFormat.usd)
-            if usage.speedCost.fast + usage.speedCost.ultrafast > 0 {
-              UsageShareBar(
-                label: "Cost by speed",
-                segments: [
-                  ("Standard", usage.speedCost.standard, 0.34), ("Fast", usage.speedCost.fast, 0.66),
-                  ("Ultrafast", usage.speedCost.ultrafast, 1),
-                ],
-                format: UsageFormat.usd,
-                aside: usage.speedCost.premium > 0 ? "\(UsageFormat.usd(usage.speedCost.premium)) speed premium" : nil)
-            } else {
-              Spacer().frame(maxWidth: .infinity)
-            }
-          }
-        }
-      }
-      breakdown
-    }
-  }
-
-  private func heading(_ text: String) -> some View {
-    Text(text).font(.scaled(13, weight: .medium)).foregroundStyle(Theme.foreground)
-  }
-
-  private var summary: some View {
-    VStack(alignment: .leading, spacing: Zoom.px(20)) {
-      VStack(alignment: .leading, spacing: Zoom.px(4)) {
-        Text(amount(usage.cost, usage.totalTokens))
-          .font(.scaled(36, weight: .semibold)).monospacedDigit().foregroundStyle(Theme.foreground)
-          .lineLimit(1).minimumScaleFactor(0.6)
-        HStack(spacing: Zoom.px(4)) {
-          Text([filtersModels ? nil : "\(UsageFormat.count(usage.sessions)) sessions", tokens ? nil : "API estimate"]
-            .compactMap { $0 }.joined(separator: " · "))
-          if !tokens && usage.unpricedShare > 0 {
-            Icon(.info, size: 14)
-              .help("API estimate excludes \(UsageFormat.percent(usage.unpricedShare)) unpriced records.")
-          }
-        }
-        .font(Theme.Text.xs).foregroundStyle(Theme.mutedForeground)
-      }
-      ForEach(usage.activeProviders, id: \.self) { provider in
-        let totals = usage.providers.first { $0.id == provider } ?? UsageProviderTotals(id: provider)
-        VStack(alignment: .leading, spacing: Zoom.px(3)) {
-          HStack(alignment: .firstTextBaseline, spacing: Zoom.px(8)) {
-            Circle().fill(UsageProvider.color(provider)).frame(width: Zoom.px(8), height: Zoom.px(8))
-              .alignmentGuide(.firstTextBaseline) { $0[VerticalAlignment.center] + Zoom.px(4) }
-            ProviderMarkView(driver: UsageProvider.driver(provider)).frame(width: Zoom.px(15), height: Zoom.px(15))
-              .alignmentGuide(.firstTextBaseline) { $0[VerticalAlignment.center] + Zoom.px(4) }
-            Text(UsageProvider.label(provider)).font(Theme.Text.sm).foregroundStyle(Theme.foreground)
-            Text(filtersModels ? "" : "\(UsageFormat.count(totals.sessions)) \(totals.sessions == 1 ? "session" : "sessions")")
-              .font(Theme.Text.xs2).foregroundStyle(Theme.mutedForeground).monospacedDigit()
-            Spacer(minLength: Zoom.px(8))
-            Text(amount(totals.cost, totals.tokens))
-              .font(.scaled(13, weight: .medium)).monospacedDigit().foregroundStyle(Theme.foreground)
-          }
-          .lineLimit(1)
-          Text(
-            tokens
-              ? "\(UsageFormat.percent(totals.tokenShare)) of tokens · \(UsageFormat.usd(totals.cost))"
-              : "\(UsageFormat.percent(totals.costShare)) of cost · \(UsageFormat.tokens(totals.tokens)) tokens"
-          )
-          .font(Theme.Text.xs).foregroundStyle(Theme.mutedForeground).monospacedDigit()
-        }
-      }
-    }
-  }
-
-  private var totals: some View {
-    VStack(alignment: .leading, spacing: Zoom.px(10)) {
-      heading("Totals")
-      HStack(spacing: Zoom.px(10)) {
-        tile("Processed tokens", UsageFormat.tokens(usage.totalTokens), icon: Lucide("sigma"))
-        tile("Cached input", UsageFormat.tokens(usage.cachedInputTokens), icon: .database)
-        tile("Uncached input", UsageFormat.tokens(usage.uncachedInputTokens), icon: .download)
-        tile("Output", UsageFormat.tokens(usage.outputTokens), icon: .circleArrowUp)
-        tile("Cache savings", UsageFormat.usd(usage.cacheSavings), icon: Lucide("leaf"))
-      }
-    }
-  }
-
-  private func tile(_ label: String, _ value: String, icon: Lucide) -> some View {
-    VStack(alignment: .leading, spacing: Zoom.px(4)) {
-      Label(label, icon: icon).font(Theme.Text.xs).foregroundStyle(Theme.mutedForeground).lineLimit(1)
-      Text(value).font(.scaled(16, weight: .medium)).monospacedDigit().foregroundStyle(Theme.foreground).lineLimit(1)
-    }
-    .frame(maxWidth: .infinity, alignment: .leading)
-    .usageCard(padding: 12)
-  }
-
-  private var breakdown: some View {
-    VStack(alignment: .leading, spacing: Zoom.px(10)) {
-      HStack {
-        heading("Breakdown")
-        Spacer()
-        Picker("Breakdown", selection: $byModel) {
-          Text("Model").tag(true)
-          Text(window.hourly ? "Hour" : "Day").tag(false)
-        }
-        .labelsHidden().pickerStyle(.segmented).fixedSize()
-      }
-      if byModel { modelTable } else { periodTable }
-    }
-  }
-
-  private var modelTable: some View {
-    let models = tokens
-      ? usage.models.sorted { $0.tokens != $1.tokens ? $0.tokens > $1.tokens : $0.cost > $1.cost } : usage.models
-    let value = { (model: UsageModelTotals) in tokens ? model.tokens : model.cost }
-    let peak = models.map(value).max() ?? 0
-    return Grid(alignment: .trailing, horizontalSpacing: Zoom.px(24), verticalSpacing: 0) {
-      GridRow {
-        Text("#").gridColumnAlignment(.leading)
-        Text("Model").gridColumnAlignment(.leading).frame(maxWidth: .infinity, alignment: .leading)
-        Text("Cost")
-        Text("Share")
-        Text("Tokens")
-      }
-      .font(Theme.Text.xs).foregroundStyle(Theme.mutedForeground)
-      .padding(.vertical, Zoom.px(8))
-      Divider().gridCellUnsizedAxes(.horizontal)
-      if models.isEmpty {
-        Text("No activity in this window.").font(Theme.Text.sm).foregroundStyle(Theme.mutedForeground)
-          .gridCellColumns(5).frame(maxWidth: .infinity).padding(.vertical, Zoom.px(20))
-      }
-      ForEach(Array(models.enumerated()), id: \.element.id) { index, model in
-        let share = tokens ? model.tokenShare : model.costUnknown ? nil : model.costShare
-        GridRow {
-          Text("\(index + 1)").font(Theme.Text.xs).foregroundStyle(Theme.mutedForeground)
-          VStack(alignment: .leading, spacing: Zoom.px(6)) {
-            HStack(spacing: Zoom.px(8)) {
-              ProviderMarkView(driver: UsageProvider.driver(model.provider)).frame(width: Zoom.px(13), height: Zoom.px(13))
-              Text(model.model).foregroundStyle(Theme.foreground).lineLimit(1)
-            }
-            if peak > 0 && value(model) > 0 {
-              Capsule().fill(UsageProvider.color(model.provider))
-                .frame(width: max(Zoom.px(8), Zoom.px(192) * value(model) / peak), height: Zoom.px(2))
-            }
-          }
-          .frame(maxWidth: .infinity, alignment: .leading)
-          Group {
-            if model.costUnknown {
-              Text("Unpriced").foregroundStyle(Theme.mutedForeground)
-            } else {
-              Text(UsageFormat.usd(model.cost)).foregroundStyle(Theme.foreground)
-            }
-          }
-          Text(share.map { UsageFormat.percent($0) } ?? "").foregroundStyle(Theme.mutedForeground)
-          Text(UsageFormat.tokens(model.tokens)).foregroundStyle(Theme.mutedForeground)
-        }
-        .font(Theme.Text.sm).monospacedDigit()
-        .padding(.vertical, Zoom.px(9))
-        Divider().opacity(0.5).gridCellUnsizedAxes(.horizontal)
-      }
-    }
-  }
-
-  private var periodTable: some View {
-    let providers = usage.activeProviders
-    let periods = Array(usage.periods.reversed())
-    return Grid(alignment: .trailing, horizontalSpacing: Zoom.px(20), verticalSpacing: 0) {
-      GridRow {
-        Text(window.hourly ? "Hour" : "Day").gridColumnAlignment(.leading).frame(maxWidth: .infinity, alignment: .leading)
-        ForEach(providers, id: \.self) { Text(UsageProvider.label($0)) }
-        Text("Total")
-        Text("Tokens")
-      }
-      .font(Theme.Text.xs).foregroundStyle(Theme.mutedForeground)
-      .padding(.vertical, Zoom.px(8))
-      Divider().gridCellUnsizedAxes(.horizontal)
-      if periods.isEmpty {
-        Text("No activity in this window.").font(Theme.Text.sm).foregroundStyle(Theme.mutedForeground)
-          .gridCellColumns(providers.count + 3).frame(maxWidth: .infinity).padding(.vertical, Zoom.px(20))
-      }
-      ForEach(periods) { period in
-        GridRow {
-          Text(window.hourly ? period.date.formatted(.dateTime.hour()) : UsageFormat.dayShort(period.id))
-            .foregroundStyle(Theme.foreground)
-          ForEach(providers, id: \.self) { provider in
-            Text(UsageFormat.usd(period.byProvider[provider]?.cost ?? 0)).foregroundStyle(Theme.mutedForeground)
-          }
-          Text(UsageFormat.usd(period.cost)).foregroundStyle(Theme.foreground)
-          Text(UsageFormat.tokens(period.tokens)).foregroundStyle(Theme.mutedForeground)
-        }
-        .font(Theme.Text.sm).monospacedDigit()
-        .padding(.vertical, Zoom.px(7))
-        Divider().opacity(0.5).gridCellUnsizedAxes(.horizontal)
-      }
-    }
-  }
-}
-
-/// Each provider is its own series measured from zero, as on the web: stacking
-/// would hide a small provider under a large one.
-private struct UsageChart: View, Equatable {
-  struct Point: Equatable, Identifiable {
-    let provider: String
-    let date: Date
-    let value: Double
-    var id: String { "\(provider)|\(date.timeIntervalSince1970)" }
-  }
-
-  let series: [Point]
-  let hourly: Bool
-  let tokens: Bool
-
-  static func series(_ usage: MergedUsage, window: UsageWindow, tokens: Bool) -> [Point] {
-    let byDate = Dictionary(usage.periods.map { ($0.date, $0) }, uniquingKeysWith: { first, _ in first })
-    return usage.activeProviders.flatMap { provider in
-      window.periods.map { date in
-        let split = byDate[date]?.byProvider[provider]
-        return Point(provider: provider, date: date, value: (tokens ? split?.tokens : split?.cost) ?? 0)
-      }
-    }
-  }
-
-  var body: some View {
-    Chart(series) { point in
-      let color = UsageProvider.color(point.provider)
-      AreaMark(
-        x: .value("Time", point.date), y: .value("Value", point.value), series: .value("Provider", point.provider),
-        stacking: .unstacked
-      )
-      .interpolationMethod(.monotone)
-      .foregroundStyle(LinearGradient(colors: [color.opacity(0.22), color.opacity(0.02)], startPoint: .top, endPoint: .bottom))
-      LineMark(x: .value("Time", point.date), y: .value("Value", point.value), series: .value("Provider", point.provider))
-        .interpolationMethod(.monotone)
-        .foregroundStyle(color)
-        .lineStyle(StrokeStyle(lineWidth: 1.5, lineCap: .round, lineJoin: .round))
-    }
-    .chartYAxis {
-      AxisMarks(position: .leading, values: .automatic(desiredCount: 4)) { value in
-        AxisGridLine().foregroundStyle(Theme.border.opacity(0.6))
-        AxisValueLabel {
-          if let number = value.as(Double.self) {
-            Text(number == 0 ? "0" : tokens ? UsageFormat.tokens(number) : UsageFormat.usd(number))
-          }
-        }
-        .font(Theme.Text.xs2)
-      }
-    }
-    .chartXAxis {
-      AxisMarks(values: .automatic(desiredCount: hourly ? 6 : 5)) { _ in
-        AxisValueLabel(format: hourly ? .dateTime.hour() : .dateTime.month(.abbreviated).day()).font(Theme.Text.xs2)
-      }
-    }
-  }
-}
-
-private struct UsageShareBar: View {
+@MainActor struct UsageEnvironmentStatus: Identifiable {
+  let model: AppModel
   let label: String
-  /// Label, value, and the foreground's opacity over the background.
-  let segments: [(String, Double, Double)]
-  let format: (Double) -> String
-  var aside: String?
+  let connected: Bool
+  let readable: Bool
+  let error: String?
+  /// Waiting for a scan, or for the rest of one.
+  let pending: Bool
+  let summary: JSON?
 
-  var body: some View {
-    let visible = segments.filter { $0.1 > 0 }
-    let total = visible.map(\.1).reduce(0, +)
-    if total > 0 {
-      VStack(alignment: .leading, spacing: Zoom.px(10)) {
-        HStack(alignment: .firstTextBaseline) {
-          Text(label).font(.scaled(13, weight: .medium)).foregroundStyle(Theme.foreground)
-          Spacer()
-          if let aside { Text(aside).font(Theme.Text.xs).foregroundStyle(Theme.mutedForeground) }
-        }
-        GeometryReader { geometry in
-          let gap = Zoom.px(2)
-          let width = geometry.size.width - gap * CGFloat(visible.count - 1)
-          HStack(spacing: gap) {
-            ForEach(visible, id: \.0) { segment in
-              Capsule()
-                .fill(Theme.foreground.opacity(segment.2))
-                .frame(width: max(Zoom.px(4), width * segment.1 / total))
-                .help("\(segment.0) · \(format(segment.1)) · \(UsageFormat.percent(segment.1 / total))")
-            }
-          }
-        }
-        .frame(height: Zoom.px(8))
-        LazyVGrid(columns: [GridItem(.adaptive(minimum: Zoom.px(130)), alignment: .leading)], alignment: .leading, spacing: Zoom.px(4)) {
-          ForEach(visible, id: \.0) { segment in
-            HStack(spacing: Zoom.px(6)) {
-              RoundedRectangle(cornerRadius: 2).fill(Theme.foreground.opacity(segment.2)).frame(width: Zoom.px(8), height: Zoom.px(8))
-              Text(segment.0).foregroundStyle(Theme.mutedForeground)
-              Text(format(segment.1)).foregroundStyle(Theme.foreground).monospacedDigit()
-            }
-            .font(Theme.Text.xs)
-          }
-        }
-      }
-      .frame(maxWidth: .infinity, alignment: .leading)
+  nonisolated var id: String { key }
+  let key: String
+
+  enum Progress: Equatable { case inactive, loading, stale, partway([String]), ready }
+
+  func progress(refreshing: Bool) -> Progress {
+    guard connected, error == nil else { return .inactive }
+    guard let summary else { return .loading }
+    if refreshing { return .stale }
+    guard pending else { return .ready }
+    let updating = (summary["sources"]?.array ?? []).filter { $0["refreshing"]?.bool == true }
+      .compactMap { $0["fingerprint"]?["provider"]?.string }
+    let providers = UsageProvider.order.filter(updating.contains)
+    return providers.isEmpty ? .stale : .partway(providers)
+  }
+
+  func status(refreshing: Bool) -> String {
+    if error != nil { return "Unavailable" }
+    if let summary, !MergedUsage.reads(summary) { return "Update required" }
+    guard connected else { return "Connecting…" }
+    return switch progress(refreshing: refreshing) {
+    case .loading: "Scanning…"
+    case .stale: "Refreshing…"
+    case .partway(let providers):
+      providers.count == 1 ? "Updating \(UsageProvider.label(providers[0]))…" : "Updating \(providers.count) providers…"
+    case .ready, .inactive: "Ready"
+    }
+  }
+
+  var sharesChatGpt: Bool {
+    (model.config["providers"]?.array ?? []).contains {
+      $0["auth"]?["status"]?.string == "authenticated" && $0["auth"]?["subscriptionSharing"]?.bool == true
     }
   }
 }
 
-// MARK: - Limits (UsageLimitsPooled.tsx)
+struct UsageShown {
+  let window: UsageWindow
+  let usage: MergedUsage
+  let environments: [UsageEnvironment]
+  /// Figures of the last period, on screen while the new one is read.
+  let kept: Bool
 
-private struct UsageLimitsSection: View {
-  let presentations: [LimitPresentation]
-  let hiddenDrivers: Set<String>
-  let now: Date
+  func only(_ model: UsageModelTotals) -> MergedUsage { MergedUsage(environments, hiding: [], only: model) }
+}
 
-  var body: some View {
-    let accounts = UsageLimits.accounts(presentations).filter { !hiddenDrivers.contains($0.driver) }
-    let pools = UsageLimits.pools(accounts, now: now)
-    let notices = UsageLimits.notices(presentations)
-    let links = UsageLimits.externalLinks(presentations)
-    VStack(alignment: .leading, spacing: Zoom.px(32)) {
-      if pools.isEmpty && notices.isEmpty && links.isEmpty {
-        Text("No provider on the selected environments reports subscription limits.")
-          .font(Theme.Text.sm).foregroundStyle(Theme.mutedForeground)
+struct UsageLoading: Equatable {
+  var everyProvider = false
+  var providers: Set<String> = []
+
+  var partial: Bool { everyProvider || !providers.isEmpty }
+  func covers(_ provider: String) -> Bool { everyProvider || providers.contains(provider) }
+}
+
+@MainActor @Observable final class UsageStore {
+  private var window: UsageWindow?
+  private var windowDays = 0
+  private var answers: [String: JSON] = [:]
+  private var errors: [String: String] = [:]
+  private var pending: Set<String> = []
+  /// Merging reads every bucket, so it happens once per change of what it depends on.
+  @ObservationIgnored private var cache: (key: String, shown: UsageShown)?
+  private var revision = 0
+
+  func statuses(_ state: AppState) -> [UsageEnvironmentStatus] {
+    state.environments.map { model in
+      let connected = model.viewConnection != nil && model.phase == .live
+      let readable = connected && SessionAccess.shared.allows("diagnostics:read", on: model)
+      let access: String? = connected
+        ? readable ? nil : "This connection does not have access to diagnostics and usage."
+        : model.phase == .connecting ? nil : "This environment is not connected."
+      return UsageEnvironmentStatus(
+        model: model, label: state.label(model), connected: connected, readable: readable, error: access ?? errors[model.key],
+        pending: pending.contains(model.key), summary: readable ? answers[model.key] : nil, key: model.key)
+    }
+  }
+
+  /// Nil until an environment answered; then what fits, or the last period's figures while the new ones load.
+  func shown(_ selected: [UsageEnvironmentStatus], window days: Int, hiding hidden: Set<String>) -> UsageShown? {
+    let scope = "\(selected.map(\.id)) \(hidden.sorted())"
+    let answered = selected.filter { $0.summary != nil }
+    let waiting = selected.contains { $0.summary == nil && $0.error == nil }
+    guard let window, windowDays == days, !answered.isEmpty || !waiting else {
+      return cache.flatMap { cached in
+        cached.key.hasPrefix(scope + "|")
+          ? UsageShown(window: cached.shown.window, usage: cached.shown.usage, environments: cached.shown.environments, kept: true) : nil
       }
-      ForEach(pools, id: \.driver) { pool in
-        VStack(alignment: .leading, spacing: Zoom.px(12)) {
-          HStack(spacing: Zoom.px(8)) {
-            ProviderMarkView(driver: pool.driver).frame(width: Zoom.px(16), height: Zoom.px(16))
-            Text(ProviderDriver.label(pool.driver) ?? pool.driver).font(.scaled(14, weight: .medium))
-          }
-          ForEach(UsageLimits.displayWindows(pool), id: \.id) { window in
-            let details = pool.driver == "cursor" ? UsageLimits.cursorWindows.first { $0.id == window.id } : nil
-            LimitWindowCard(
-              window: window, color: UsageProvider.color(driver: pool.driver), now: now, label: details?.label,
-              description: details?.description)
-          }
-        }
+    }
+    let key = "\(scope)|\(revision)"
+    if let cache, cache.key == key { return cache.shown }
+    let environments = answered.map { UsageEnvironment(id: $0.id, label: $0.label, summary: $0.summary ?? .null) }
+    let shown = UsageShown(window: window, usage: MergedUsage(environments, hiding: hidden), environments: environments, kept: false)
+    if !answered.isEmpty { cache = (key, shown) }
+    return shown
+  }
+
+  func loading(_ selected: [UsageEnvironmentStatus], shown: UsageShown, refreshing: Bool, hiding hidden: Set<String>) -> UsageLoading {
+    if shown.kept { return UsageLoading(everyProvider: true) }
+    var loading = UsageLoading()
+    for environment in selected {
+      switch environment.progress(refreshing: refreshing) {
+      case .loading, .stale: loading.everyProvider = true
+      case .partway(let providers): loading.providers.formUnion(providers)
+      case .inactive, .ready: break
       }
-      ForEach(links, id: \.url) { link in
-        HStack(spacing: Zoom.px(12)) {
-          VStack(alignment: .leading, spacing: Zoom.px(4)) {
-            Text(link.label).font(.scaled(13, weight: .medium))
-            if let message = link.message { Text(message).font(Theme.Text.xs).foregroundStyle(Theme.mutedForeground) }
-          }
-          Spacer()
-          Button {
-            if let url = URL(string: link.url) { NSWorkspace.shared.open(url) }
-          } label: {
-            Label("Manage usage", icon: .externalLink)
-          }
-          .controlSize(.small)
-        }
-        .usageCard()
+    }
+    loading.providers.subtract(hidden)
+    return loading
+  }
+
+  /// `usageSourceMessages`: scan warnings, with the skipped records counted once.
+  func messages(_ selected: [UsageEnvironmentStatus], hiding hidden: Set<String>) -> [String] {
+    var messages: [String] = []
+    var malformed: [String: Int] = [:]
+    for source in selected.flatMap({ $0.summary?["sources"]?.array ?? [] }) {
+      let fingerprint = source["fingerprint"]
+      let provider = fingerprint?["provider"]?.string ?? ""
+      let status = source["status"]?.string
+      let skipped = source["malformedRecords"]?.int ?? 0
+      guard !hidden.contains(provider),
+        status == "partial" || status == "failed" || provider == "cursor" || (status == "missing" && skipped > 0)
+      else { continue }
+      var message = source["message"]?.string ?? ""
+      if skipped > 0 {
+        let key = "\(fingerprint ?? .null)"
+        malformed[key] = max(malformed[key] ?? 0, skipped)
+        let warning = "\(skipped) malformed or inconsistent usage record(s) were skipped; usage may be incomplete."
+        if message.hasSuffix(warning) { message = message.dropLast(warning.count).trimmingCharacters(in: .whitespaces) }
       }
-      if !notices.isEmpty {
-        Label {
-          VStack(alignment: .leading, spacing: Zoom.px(4)) { ForEach(notices, id: \.self) { Text($0) } }
-        } icon: {
-          Icon(.triangleAlert, size: 14).foregroundStyle(Theme.warning)
-        }
-        .font(Theme.Text.sm)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .usageCard(padding: 12)
+      if !message.isEmpty, !messages.contains(message) { messages.append(message) }
+    }
+    let skipped = malformed.values.reduce(0, +)
+    if skipped > 0 {
+      messages.append(
+        "\(skipped) malformed or inconsistent usage \(skipped == 1 ? "record was" : "records were") skipped; usage may be incomplete.")
+    }
+    return messages
+  }
+
+  /// `fresh` asks for new rates first and rescans; otherwise a scan of the last minute will do.
+  func load(_ environments: [UsageEnvironmentStatus], days: Int, fresh: Bool = false, only: Set<String>? = nil) async {
+    let window = UsageWindow(days: days)
+    if windowDays != days {
+      (answers, errors) = ([:], [:])
+      revision += 1
+    }
+    (self.window, windowDays) = (window, days)
+    let targets = environments.filter { $0.readable && only?.contains($0.id) ?? true && (fresh || answers[$0.id] == nil) }
+    pending.formUnion(targets.map(\.id))
+    await withTaskGroup(of: Void.self) { group in
+      for target in targets { group.addTask { await self.read(target, window, fresh: fresh) } }
+    }
+  }
+
+  private func read(_ target: UsageEnvironmentStatus, _ window: UsageWindow, fresh: Bool) async {
+    guard let connection = target.model.viewConnection else { return }
+    var payload = window.payload
+    if let filter = target.model.serverSettings["usageModelFilter"], !filter.isNull { payload = payload.setting("modelFilter", filter) }
+    let call = { (extra: [String: JSON]) in
+      var input = payload
+      for (key, value) in extra { input = input.setting(key, value) }
+      return try await connection.call("server.getUsageSummary", payload: input)
+    }
+    let settled = { (summary: JSON) in summary["sources"]?.array?.contains { $0["refreshing"]?.bool == true } != true }
+    // Read at the end: another period may have been chosen meanwhile.
+    func keep(_ summary: JSON) -> Bool {
+      guard self.window == window, !Task.isCancelled else { return false }
+      answers[target.id] = summary
+      errors[target.id] = nil
+      revision += 1
+      return true
+    }
+    defer { if self.window == window { pending.remove(target.id) } }
+    do {
+      if fresh {
+        _ = try? await connection.call("server.refreshUsageRates", payload: [:])
+      } else if let last = try? await call(["provisional": true]) {
+        guard keep(last), !settled(last) else { return }
       }
+      let stale: [String: JSON] = fresh ? [:] : ["maxStaleMs": 60_000]
+      let summary = try await call(stale)
+      guard keep(summary), !settled(summary) else { return }
+      if let complete = try? await call(stale.merging(["awaitRefresh": true]) { $1 }) { _ = keep(complete) }
+    } catch {
+      guard self.window == window, !Task.isCancelled else { return }
+      answers[target.id] = nil
+      errors[target.id] = "This environment could not report usage."
+      revision += 1
     }
   }
 }
 
-private struct LimitWindowCard: View {
-  let window: LimitPoolWindow
-  let color: Color
-  let now: Date
-  var label: String?
-  var description: String?
+// MARK: - Filters
+
+private struct UsageFilterLabel<Mark: View>: View {
+  let text: String
+  @ViewBuilder let mark: (Bool) -> Mark
+  @State private var hovering = false
+  @Environment(\.webPopupOpen) private var open
 
   var body: some View {
-    VStack(alignment: .leading, spacing: Zoom.px(12)) {
-      HStack(spacing: Zoom.px(24)) {
-        VStack(alignment: .leading, spacing: Zoom.px(4)) {
-          Text(label ?? window.label).font(.scaled(13, weight: .medium)).foregroundStyle(Theme.foreground)
-          HStack(alignment: .firstTextBaseline, spacing: Zoom.px(8)) {
-            Text("\(window.remainingPercent)%").font(.scaled(30, weight: .semibold)).monospacedDigit()
-            Text("left").font(Theme.Text.sm).foregroundStyle(Theme.mutedForeground)
-            if let pace = window.pace {
-              Icon(pace.icon, size: 14).foregroundStyle(Theme.mutedForeground).help(pace.label)
-            }
-          }
-          if window.columns.count > 1, let next = window.resets.first(where: { $0.restoresPercent > 0 }) {
-            Text("↻ +\(next.restoresPercent)%").font(.scaled(12, weight: .medium)).monospacedDigit()
-          }
-        }
-        .frame(width: Zoom.px(176), alignment: .leading)
-        HStack(spacing: Zoom.px(4)) {
-          ForEach(window.columns, id: \.account.key) { column in
-            if let member = column.member {
-              LimitSegment(
-                member: member, restores: window.resets.contains { $0.member.account.key == member.account.key },
-                color: color, now: now, showName: window.columns.count > 1)
-            } else {
-              Color.clear.frame(maxWidth: .infinity)
-            }
-          }
-        }
-      }
-      if let description { Text(description).font(Theme.Text.xs).foregroundStyle(Theme.mutedForeground) }
+    HStack(spacing: Zoom.px(2)) {
+      Text(text).textStyle(.sm, .medium).lineLimit(1)
+      mark(hovering || open == true)
     }
-    .usageCard()
+    .onHover { hovering = $0 }
   }
 }
 
-/// One account's bar: the remaining share, a tick where even spending would be,
-/// and hatching for the quota the next reset restores.
-private struct LimitSegment: View {
-  let member: LimitPoolMember
-  let restores: Bool
-  let color: Color
-  let now: Date
-  let showName: Bool
+@MainActor private func chevron(_ bright: Bool) -> some View {
+  Icon(.chevronDown, size: 14).foregroundStyle(Theme.mutedForeground).opacity(bright ? 1 : 0.6)
+}
+
+private struct UsageEnvironmentMenu: View {
+  let environments: [UsageEnvironmentStatus]
+  let selected: [UsageEnvironmentStatus]
+  @Binding var selection: Set<String>?
+  let usage: MergedUsage?
+  let showsStatus: Bool
+  let refreshing: Bool
+  let openPrices: @MainActor () -> Void
 
   var body: some View {
-    let window = member.window
-    let remaining = window.remaining
-    let pace = window.paceRemaining(now)
-    let resetsIn = window.resetsIn(now)
-    let credits = member.account.resetCredits ?? 0
-    ZStack {
-      GeometryReader { geometry in
-        let width = geometry.size.width
-        ZStack(alignment: .leading) {
-          Theme.muted
-          color.opacity(0.35).frame(width: width * CGFloat(remaining) / 100)
-            .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.md, style: .continuous))
-          if remaining < 100 && restores && member.refillPercent > 0 {
-            let hatched = width * min(CGFloat(100 - remaining), member.refillPercent) / 100
-            Hatching().stroke(color.opacity(0.35), lineWidth: 1).frame(width: hatched).offset(x: width - hatched).clipped()
-          }
-          if let pace, width >= 6 {
-            let x = min(max(width * CGFloat(pace) / 100, 3), width - 3)
-            Theme.background.frame(width: 6).offset(x: x - 3)
-            Capsule().fill(Theme.foreground).frame(width: 2).padding(.vertical, 2).offset(x: x - 1)
+    let hasIssue = selected.contains { $0.error != nil } || usage?.excluded.isEmpty == false
+    WebMenu(align: .start) {
+      WebMenuToggle("All environments", isOn: Binding { selection == nil } set: { selection = $0 ? nil : [] })
+      WebMenuDivider()
+      for environment in environments { row(environment) }
+      if environments.isEmpty { note("No environments connected.") }
+      if showsStatus {
+        if selected.contains(where: { $0.summary != nil }), selected.contains(where: { $0.summary == nil && $0.error == nil }) {
+          note("Totals are partial while selected environments scan.")
+        }
+        if !notices.isEmpty {
+          WebMenuCustom {
+            VStack(alignment: .leading, spacing: Zoom.px(4)) { ForEach(notices, id: \.self) { Text($0) } }
+              .textStyle(.xs).foregroundStyle(Theme.mutedForeground).frame(maxWidth: Zoom.px(320), alignment: .leading)
+              .padding(Zoom.px(8)).padding(.top, Theme.borderWidth)
+              .frame(maxWidth: .infinity, alignment: .leading)
+              .divider(.top)
           }
         }
       }
-      HStack(spacing: Zoom.px(6)) {
-        if showName { Text(member.account.name).font(.scaled(12, weight: .medium)).lineLimit(1) }
-        Text("\(remaining)%").font(.scaled(12, weight: .semibold)).monospacedDigit()
-        Spacer(minLength: 0)
-        if resetsIn != nil || credits > 0 {
-          HStack(spacing: Zoom.px(4)) {
-            if let resetsIn {
-              if resetsIn.hasPrefix("resets in ") {
-                Icon(.refreshCw, size: 14)
-                Text(resetsIn.dropFirst("resets in ".count))
-              } else {
-                Text(resetsIn)
-              }
-            }
-            if resetsIn != nil && credits > 0 { Text("·").foregroundStyle(Theme.mutedForeground) }
-            if credits > 0 {
-              Icon(.ticket, size: 14)
-              Text("\(credits)").fontWeight(.semibold)
-            }
-          }
-          .font(.scaled(11)).monospacedDigit()
-          .padding(.horizontal, Zoom.px(6)).padding(.vertical, Zoom.px(2))
-          .background(Theme.background.opacity(0.85), in: RoundedRectangle(cornerRadius: Zoom.px(4)))
+      WebMenuDivider()
+      WebMenuItem("Model prices", icon: .slidersHorizontal, action: openPrices)
+    } label: {
+      UsageFilterLabel(text: title) { bright in
+        if showsStatus && hasIssue {
+          Icon(.circleAlert, size: 14).foregroundStyle(Theme.warningForeground)
+            .accessibilityLabel("Some environments could not report usage")
+        } else {
+          chevron(bright)
         }
       }
-      .foregroundStyle(Theme.foreground)
-      .padding(.horizontal, Zoom.px(8))
     }
-    .frame(maxWidth: .infinity)
-    .frame(height: Zoom.px(32))
-    .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.md, style: .continuous))
-    .help(tooltip(remaining: remaining, pace: pace, resetsIn: resetsIn, credits: credits))
+    .buttonStyle(.webInline())
   }
 
-  private func tooltip(remaining: Int, pace: Int?, resetsIn: String?, credits: Int) -> String {
-    let account = member.account
-    var lines = [account.displayName ?? account.email ?? ProviderDriver.label(account.driver) ?? account.driver]
-    if let plan = account.plan { lines.append("Plan: \(plan)") }
-    let place = account.environments.isEmpty ? account.sourceLabel : account.environments.joined(separator: ", ")
-    if let place { lines.append("\(account.environments.isEmpty ? "Via" : "Signed in"): \(place)") }
-    lines.append("\(remaining)% left" + (pace.map { " · \($0)% of the window left" } ?? ""))
-    if pace != nil { lines.append("The line is where even spending would be.") }
-    if let resetsAt = member.window.resetsAt {
-      lines.append("Resets \(resetsAt.formatted(date: .abbreviated, time: .shortened))" + (resetsIn.map { " · \($0)" } ?? ""))
+  private var title: String {
+    selection == nil ? "All environments" : selected.count == 1 ? selected[0].label : "\(selected.count) environments"
+  }
+
+  private func row(_ environment: UsageEnvironmentStatus) -> [WebMenuEntry] {
+    let on = selection?.contains(environment.id) ?? true
+    var entry = WebMenuEntry(title: environment.label, mark: .check(on), staysOpen: true) {
+      var next = Set(selected.map(\.id))
+      if on { next.remove(environment.id) } else { next.insert(environment.id) }
+      selection = next.count == environments.count ? nil : next
     }
-    if credits > 0 { lines.append("\(credits) reset \(credits == 1 ? "credit" : "credits") banked") }
-    return lines.joined(separator: "\n")
+    if showsStatus {
+      entry.detail = environment.status(refreshing: refreshing && selected.contains { $0.id == environment.id })
+      entry.smallDetail = true
+      entry.detailColor = environment.error == nil ? nil : Theme.destructive
+    }
+    return [entry]
+  }
+
+  private func note(_ text: String) -> WebMenuCustom {
+    WebMenuCustom { Text(text).textStyle(.xs).foregroundStyle(Theme.mutedForeground).padding(Zoom.px(8)) }
+  }
+
+  private var notices: [String] {
+    var notices = selected.compactMap { environment in environment.error.map { "\(environment.label): \($0)" } }
+    for environment in usage?.excluded ?? [] {
+      notices.append(
+        environment.behind
+          ? "\(environment.label) runs an older server version and is excluded from totals."
+          : "This client is older than the server on \(environment.label); its usage is excluded from totals.")
+    }
+    if let duplicates = usage?.duplicateSources, !duplicates.isEmpty {
+      notices.append("Counted once across environments sharing a transcript directory: \(duplicates.joined(separator: ", "))")
+    }
+    return notices
   }
 }
 
-private struct Hatching: Shape {
-  func path(in rect: CGRect) -> Path {
-    var path = Path()
-    var x = rect.minX - rect.height
-    while x < rect.maxX {
-      path.move(to: CGPoint(x: x, y: rect.maxY))
-      path.addLine(to: CGPoint(x: x + rect.height, y: rect.minY))
-      x += 5
+private struct UsageProviderMenu: View {
+  let hidden: Set<String>
+  let change: ([String]) -> Void
+
+  var body: some View {
+    let visible = UsageProvider.order.filter { !hidden.contains($0) }
+    WebMenu(align: .start) {
+      WebMenuToggle("All providers", isOn: Binding { hidden.isEmpty } set: { change($0 ? [] : UsageProvider.order) })
+      WebMenuDivider()
+      for provider in UsageProvider.order { row(provider) }
+    } label: {
+      UsageFilterLabel(
+        text: hidden.isEmpty
+          ? "All providers"
+          : visible.isEmpty ? "No providers" : visible.count == 1 ? UsageProvider.label(visible[0]) : "\(visible.count) providers",
+        mark: chevron)
     }
-    return path
+    .buttonStyle(.webInline())
+  }
+
+  private func row(_ provider: String) -> [WebMenuEntry] {
+    let on = !hidden.contains(provider)
+    return [
+      WebMenuEntry(
+        title: UsageProvider.label(provider), image: AnyView(UsageProviderMark(provider: provider, size: 14)), mark: .check(on),
+        staysOpen: true
+      ) { change(UsageProvider.order.filter { $0 == provider ? on : hidden.contains($0) }) }
+    ]
+  }
+}
+
+struct UsageProviderMark: View {
+  let provider: String
+  let size: CGFloat
+
+  var body: some View {
+    ProviderMarkView(driver: UsageProvider.driver(provider)).frame(width: Zoom.px(size), height: Zoom.px(size)).accessibilityHidden(true)
   }
 }

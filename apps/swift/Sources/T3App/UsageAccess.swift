@@ -52,174 +52,74 @@ enum UsageAccess {
   }
 }
 
-/// "Show agent usage?" (UsageAccessDialog.tsx `UsageAccessQuestion`).
+/// "Show agent usage?" (UsageAccessDialog.tsx `UsageAccessQuestion`): the page's content until each agent has an answer.
 struct UsageAccessQuestion: View {
   let prompts: [UsageAccess.Prompt]
   let answered: () -> Void
   @State private var declined: Set<String> = []
   @State private var saving = false
-  @State private var error: String?
 
   var body: some View {
-    let environments = Set(prompts.map(\.environment))
-    VStack(alignment: .leading, spacing: 16) {
-      VStack(alignment: .leading, spacing: 4) {
-        Text("Show agent usage?").font(.title3.weight(.semibold))
+    let environments = prompts.reduce(into: [String]()) { if !$0.contains($1.model.key) { $0.append($1.model.key) } }
+    VStack(alignment: .leading, spacing: Zoom.px(20)) {
+      VStack(alignment: .leading, spacing: Zoom.px(4)) {
+        Text("Show agent usage?").textStyle(.xl.leading(times: TextStyle.snug), .semibold).foregroundStyle(Theme.foreground)
+          .accessibilityAddTraits(.isHeader)
         Text("T3 Code reads these from each agent, system-wide. Pick which agents to allow.")
-          .font(Theme.Text.sm).foregroundStyle(Theme.mutedForeground)
+          .textStyle(.sm).foregroundStyle(Theme.mutedForeground)
       }
-      SettingsCard {
-        ForEach(prompts) { prompt in
-          HStack(spacing: 12) {
-            ProviderMarkView(driver: prompt.driver).frame(width: 18, height: 18)
-            VStack(alignment: .leading, spacing: 2) {
-              Text(environments.count > 1 ? "\(prompt.name) · \(prompt.environment)" : prompt.name).font(Theme.Text.sm.weight(.medium))
-              Text(UsageAccess.reads(prompt.driver)).font(Theme.Text.xs).foregroundStyle(Theme.mutedForeground)
+      VStack(alignment: .leading, spacing: Zoom.px(16)) {
+        ForEach(environments, id: \.self) { key in
+          let group = prompts.filter { $0.model.key == key }
+          VStack(alignment: .leading, spacing: Zoom.px(8)) {
+            if environments.count > 1 {
+              Text(group[0].environment).textStyle(.xs, .medium).foregroundStyle(Theme.mutedForeground).padding(.horizontal, Zoom.px(4))
             }
-            Spacer()
-            SettingsSwitch(isOn: Binding(
-              get: { !declined.contains(prompt.id) },
-              set: { on in if on { declined.remove(prompt.id) } else { declined.insert(prompt.id) } }))
-            .accessibilityLabel(prompt.name)
+            SettingsCard { ForEach(group, content: row) }
           }
-          .padding(.horizontal, 14).padding(.vertical, 12)
         }
       }
-      if let error { Text(error).font(Theme.Text.xs).foregroundStyle(Theme.error) }
-      HStack {
-        Spacer()
-        Button("Don't allow") { Task { await answer(allowing: false) } }
-        Button("Allow") { Task { await answer(allowing: true) } }
-          .buttonStyle(.borderedProminent)
+      HStack(spacing: Zoom.px(8)) {
+        Spacer(minLength: 0)
+        WebButton("Don't allow", variant: .outline) { Task { await answer(allowing: false) } }
+        WebButton("Allow") { Task { await answer(allowing: true) } }
           .disabled(prompts.allSatisfy { declined.contains($0.id) })
       }
-      .disabled(saving)
     }
-    .frame(maxWidth: 420)
+    .disabled(saving)
+    .frame(maxWidth: Zoom.px(384))
+    .containerRelativeFrame(.vertical, alignment: .center) { height, _ in min(Zoom.px(544), height * 0.8) }
     .frame(maxWidth: .infinity)
-    .padding(.vertical, 32)
+  }
+
+  private func row(_ prompt: UsageAccess.Prompt) -> some View {
+    HStack(spacing: Zoom.px(12)) {
+      ProviderMarkView(driver: prompt.driver).frame(width: Zoom.px(20), height: Zoom.px(20))
+      VStack(alignment: .leading, spacing: Zoom.px(2)) {
+        Text(prompt.name).textStyle(.sm, .medium).foregroundStyle(Theme.foreground)
+        Text(UsageAccess.reads(prompt.driver)).textStyle(.xs).foregroundStyle(Theme.mutedForeground)
+      }
+      .frame(maxWidth: .infinity, alignment: .leading)
+      WebSwitch(
+        isOn: Binding { !declined.contains(prompt.id) } set: { if $0 { declined.remove(prompt.id) } else { declined.insert(prompt.id) } },
+        label: prompt.name)
+    }
+    .padding(.horizontal, Zoom.px(14)).padding(.vertical, Zoom.px(12))
   }
 
   private func answer(allowing: Bool) async {
     saving = true
     defer { saving = false }
-    error = nil
     // One at a time: each save rewrites one instance from the settings the last one returned.
     for prompt in prompts {
       let allowed = allowing && !declined.contains(prompt.id)
       let payload = SettingsPatch.usageAccess(
         settings: prompt.model.serverSettings, instanceId: prompt.instanceId, driver: prompt.driver, allowed: allowed)
       guard await prompt.model.updateSettings(payload) else {
-        error = "Could not save usage access. \(prompt.model.actionError ?? "")"
+        WebToasts.show(.error, "Could not save usage access", description: prompt.model.actionError)
         return
       }
     }
     answered()
-  }
-}
-
-/// Banked resets by account, each used on request (UsageLimits.tsx `useResetCredit`).
-struct ResetCreditsSection: View {
-  let models: [(model: AppModel, label: String)]
-  let hiddenDrivers: Set<String>
-  @State private var confirming: Choice?
-  @State private var busy: String?
-  @State private var status: (id: String, text: String)?
-
-  struct Choice: Identifiable {
-    let model: AppModel
-    let driver: String
-    let account: String
-    let title: String
-    let detail: String
-    let input: JSON
-    let id: String
-  }
-
-  var body: some View {
-    let choices = models.flatMap { Self.choices($0.model, label: models.count > 1 ? $0.label : nil) }
-      .filter { !hiddenDrivers.contains($0.driver) }
-    if !choices.isEmpty {
-      SettingsSection("Banked resets") {
-        ForEach(choices) { choice in
-          SettingsRow("\(choice.account): \(choice.title)", description: choice.detail, status: {
-            if let status, status.id == choice.id { Text(status.text) }
-          }) {
-            Button(busy == choice.id ? "Using…" : "Use reset") { confirming = choice }
-              .controlSize(.small)
-              .disabled(busy != nil || !SessionAccess.shared.allows("providers:manage", on: choice.model))
-          }
-        }
-      }
-      .alert(
-        "Use a reset credit?", isPresented: Binding(get: { confirming != nil }, set: { if !$0 { confirming = nil } }),
-        presenting: confirming
-      ) { choice in
-        Button("Cancel", role: .cancel) {}
-        Button("Use credit") { Task { await use(choice) } }
-      } message: { choice in
-        Text("\(choice.account): \(choice.title). \(choice.detail) This can't be undone.")
-      }
-    }
-  }
-
-  private func use(_ choice: Choice) async {
-    let id = choice.id
-    busy = id
-    defer { busy = nil }
-    do {
-      let result = try await choice.model.setupCall("provider.consumeResetCredit", choice.input)
-      let outcomes = [
-        "reset": "Limits reset.", "nothingToReset": "Nothing to reset right now.", "noCredit": "No reset credit is left.",
-        "alreadyRedeemed": "This credit was already used.",
-      ]
-      status = (id, result["warning"]?.string ?? outcomes[result["outcome"]?.string ?? ""] ?? "Done.")
-    } catch {
-      status = (id, setupErrorMessage(error, fallback: "Could not use the reset credit."))
-    }
-  }
-
-  private static func choices(_ model: AppModel, label: String?) -> [Choice] {
-    var out: [Choice] = []
-    func add(_ driver: String, _ account: String, _ limits: JSON?, hub: (source: String, account: String)?, instance: String?) {
-      guard let credits = limits?["resetCredits"], (credits["availableCount"]?.int ?? 0) > 0 else { return }
-      let name = label.map { "\(account) · \($0)" } ?? account
-      func append(_ title: String, _ detail: String, _ creditId: String?) {
-        guard let input = ProviderSetupPayload.consumeResetCredit(
-          instanceId: instance, sourceId: hub?.source, accountId: hub?.account, creditId: creditId)
-        else { return }
-        out.append(Choice(model: model, driver: driver, account: name, title: title, detail: detail, input: input, id: "\(model.key)\n\(input)"))
-      }
-      let expiry = { (iso: String?) in
-        UsageFormat.date(iso).map { " Expires \($0.formatted(date: .abbreviated, time: .shortened))." } ?? ""
-      }
-      if let options = credits["options"]?.array, !options.isEmpty {
-        for option in options where (option["availableCount"]?.int ?? 0) > 0 {
-          append(
-            "\(option["label"]?.string ?? "Reset") (\(option["availableCount"]?.int ?? 0))",
-            (option["description"]?.string ?? "") + expiry(option["expiresAt"]?.string), option["creditId"]?.string)
-        }
-      } else {
-        let count = credits["availableCount"]?.int ?? 0
-        append(
-          "\(count) reset \(count == 1 ? "credit" : "credits")", "Refills this account's limits now." + expiry(credits["nextExpiresAt"]?.string),
-          credits["nextCreditId"]?.string)
-      }
-    }
-    for provider in model.config["providers"]?.array ?? [] where provider["enabled"]?.bool == true {
-      let driver = provider["driver"]?.string ?? ""
-      add(
-        driver, provider["displayName"]?.string ?? ProviderDriver.label(driver) ?? driver, provider["usageLimits"], hub: nil,
-        instance: provider["instanceId"]?.string)
-    }
-    for source in model.config["usageLimitSources"]?.array ?? [] {
-      for account in source["accounts"]?.array ?? [] {
-        let id = account["id"]?.string ?? ""
-        add(
-          account["driver"]?.string ?? "", account["email"]?.string.map(LimitAccount.initials) ?? id, account["usageLimits"],
-          hub: (source.id ?? "", id), instance: nil)
-      }
-    }
-    return out
   }
 }

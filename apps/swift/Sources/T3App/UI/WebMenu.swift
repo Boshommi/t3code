@@ -34,6 +34,7 @@ struct WebMenuEntry {
   var suffix = ""
   /// The detail in `text-xs`, cut at 128 px.
   var smallDetail = false
+  var detailColor: Color?
   var custom: AnyView?
   /// At the row's end, as the shortcuts of a command.
   var trailing: AnyView?
@@ -785,7 +786,7 @@ private struct WebMenuRow: View {
       if let detail = entry.detail {
         let small = context || entry.smallDetail
         Text(detail).textStyle(small ? .xs : .sm).monospacedDigit().lineLimit(1)
-          .foregroundStyle(small ? Theme.mutedForeground : Theme.secondaryLabel)
+          .foregroundStyle(entry.detailColor ?? (small ? Theme.mutedForeground : Theme.secondaryLabel))
           .modifier(WebMaxWidth(limit: entry.smallDetail ? 128 : nil))
           .padding(.leading, entry.smallDetail ? 0 : Zoom.px(16))
       }

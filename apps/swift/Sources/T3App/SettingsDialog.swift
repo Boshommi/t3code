@@ -85,10 +85,7 @@ private struct SettingsModalContent: View {
     let page = settings.page ?? last
     Group {
       if page == .usage {
-        VStack(spacing: 0) {
-          SettingsHeader { Text("Usage").foregroundStyle(Theme.mutedForeground) }
-          WebPage(width: .expanded) { UsageView(state: state) }
-        }
+        UsageView(state: state)
       } else {
         SettingsFrame(state: state, page: page)
       }
