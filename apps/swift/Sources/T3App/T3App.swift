@@ -60,7 +60,7 @@ struct T3App: App {
     .windowStyle(.hiddenTitleBar)
     .commands {
       CommandGroup(replacing: .appSettings) {
-        Button("Settings…") { NotificationCenter.default.post(name: .showSettings, object: nil) }
+        Button("Settings...") { NotificationCenter.default.post(name: .showSettings, object: nil) }
           .keyboardShortcut(",", modifiers: .command)
         T3ConnectMenuItem()
       }
@@ -69,7 +69,7 @@ struct T3App: App {
         item("New Thread", "chat.new")
         item("New Thread in Current Project", "chat.newLocal")
         item("New Thread Without a Project", "chat.newWithoutProject")
-        Button("Add Server…") { NotificationCenter.default.post(name: .addServer, object: nil) }
+        Button("Add Environment…") { NotificationCenter.default.post(name: .addServer, object: nil) }
       }
       CommandGroup(replacing: .sidebar) {
         item("Toggle Sidebar", "sidebar.toggle")
@@ -123,7 +123,6 @@ struct T3App: App {
         }
       }
     }
-    T3ConnectWindow(state: state)
   }
 
   private func item(_ title: String, _ command: String) -> some View {
@@ -133,8 +132,6 @@ struct T3App: App {
 
 struct RootView: View {
   let state: AppState
-  @State private var addingServer = false
-  private let addServerRequests = NotificationCenter.default.publisher(for: .addServer)
   /// `T3_OPEN_SETTINGS=<page>` opens Settings at launch, for scripted checks.
   @State private var settingsPage = Debug.environment["T3_OPEN_SETTINGS"].flatMap(SettingsPage.init(rawValue:))
   /// The environment Settings edits; the window's selection stays put.
@@ -240,10 +237,7 @@ struct RootView: View {
 
   var body: some View {
     if state.environments.isEmpty {
-      VStack(alignment: .leading, spacing: 0) {
-        PairingView(state: state)
-        T3ConnectView(state: state).padding(.horizontal, 32).frame(maxWidth: 520)
-      }
+      FirstScreen(state: state).modifier(AddEnvironmentDialogs(state: state))
     } else if let model = state.current {
       let settingsModel = settingsEnvironment.flatMap(state.environment) ?? model
       AppShell(state: state) {
@@ -281,30 +275,19 @@ struct RootView: View {
       .modifier(ThreadOrganiserDialogs(state: state))
       .modifier(AddProjectFlow(state: state))
       .modifier(ListSheets(state: state))
-      .overlay { RecentThreadOverlay(state: state) }
       .onReceive(NotificationCenter.default.publisher(for: .showSettings)) { note in
         settingsPage = note.object as? SettingsPage ?? settingsPage ?? .general
       }
-      .sheet(isPresented: $addingServer) {
-        PairingView(state: state) { addingServer = false }
-      }
-      .onReceive(addServerRequests) { _ in addingServer = true }
+      .modifier(AddEnvironmentDialogs(state: state))
       .background {
         // ⌘+ (⇧⌘=) also zooms in, as in the Electron menu's hidden accelerator.
         Button("") { Zoom.shared.zoomIn() }.keyboardShortcut("+", modifiers: .command).hidden()
       }
       // Text without an explicit font follows the zoom too.
       .font(Theme.Text.sm)
-      .overlay(alignment: .bottom) {
-        if let error = model.actionError {
-          Button { model.actionError = nil } label: {
-            Text(error).font(.caption).foregroundStyle(.red).padding(8)
-              .glassCard(cornerRadius: 8)
-          }
-          .buttonStyle(.plain)
-          .accessibilityHint("Dismisses the error")
-          .padding()
-        }
+      .onChange(of: model.actionError) { _, error in
+        guard let error else { return }
+        WebToasts.show(.error, error, stacked: true) { model.actionError = nil }
       }
     }
   }
@@ -339,6 +322,24 @@ struct RootView: View {
     } else {
       HomeView(state: state, model: model)
     }
+  }
+}
+
+/// `T3_OPEN_DIALOG=environment|ssh-password|connect` opens one at launch, for scripted checks.
+private struct AddEnvironmentDialogs: ViewModifier {
+  let state: AppState
+  @State private var adding = Debug.environment["T3_OPEN_DIALOG"] == "environment"
+  @State private var connecting = Debug.environment["T3_OPEN_DIALOG"] == "connect"
+
+  func body(content: Content) -> some View {
+    content
+      .webDialog(isPresented: $adding, width: 768) { AddEnvironmentDialog(state: state) }
+      .webDialog(isPresented: $connecting) { T3ConnectDialog(state: state) }
+      .onReceive(NotificationCenter.default.publisher(for: .addServer)) { _ in adding = true }
+      .onReceive(NotificationCenter.default.publisher(for: .showT3Connect)) { _ in connecting = true }
+      .task {
+        if Debug.environment["T3_OPEN_DIALOG"] == "ssh-password" { _ = await SshPasswordPrompt.ask("devbox", retrying: false) }
+      }
   }
 }
 
@@ -402,6 +403,7 @@ extension Notification.Name {
   static let showPullRequests = Notification.Name("T3ShowPullRequests")
   static let addProject = Notification.Name("T3AddProject")
   static let addServer = Notification.Name("T3AddServer")
+  static let showT3Connect = Notification.Name("T3ShowConnect")
 }
 
 extension Array {

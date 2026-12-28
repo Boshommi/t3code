@@ -364,145 +364,147 @@ private final class AuthAnchor: NSObject, ASWebAuthenticationPresentationContext
 
 /// App menu → T3 Connect…, for adding environments once some are paired.
 struct T3ConnectMenuItem: View {
-  @Environment(\.openWindow) private var openWindow
   var body: some View {
-    Button("T3 Connect…") { openWindow(id: T3ConnectWindow.id) }
+    Button("T3 Connect…") { NotificationCenter.default.post(name: .showT3Connect, object: nil) }
   }
 }
 
-struct T3ConnectWindow: Scene {
-  static let id = "t3-connect"
+/// The sign-in and the account's environments, in the web's dialog and rows.
+struct T3ConnectDialog: View {
   let state: AppState
-  var body: some Scene {
-    Window("T3 Connect", id: Self.id) {
-      ScrollView { T3ConnectView(state: state).padding(20) }.frame(width: 520, height: 420)
-    }
-    .windowResizability(.contentSize)
-  }
-}
-
-/// Sign-in, then the account's environments with Add (CloudEnvironmentConnectRows).
-struct T3ConnectView: View {
-  let state: AppState
-  @State private var connect = T3Connect.shared
+  private let connect = T3Connect.shared
   @State private var email = ""
   @State private var code = ""
 
+  init(state: AppState) { self.state = state }
+
   var body: some View {
-    VStack(alignment: .leading, spacing: 12) {
-      HStack {
-        Text("T3 Connect").font(.title3.bold())
-        Spacer()
-        if let user = connect.user {
-          Text(user.email.isEmpty ? user.name : user.email).font(Theme.Text.xs).foregroundStyle(Theme.mutedForeground)
-          Button("Sign out") { Task { await connect.signOut(state: state) } }.controlSize(.small)
+    WebDialog("T3 Connect", description: "Reach your environments from anywhere through T3 Connect tunnels.") {
+      VStack(alignment: .leading, spacing: Zoom.px(16)) {
+        switch connect.phase {
+        case .signedOut: signIn
+        case .restoring, .working:
+          HStack(spacing: Zoom.px(8)) {
+            WebSpinner(size: 16)
+            Text("Signing in…").textStyle(.sm).foregroundStyle(Theme.mutedForeground)
+            Spacer(minLength: 0)
+            WebButton("Cancel", variant: .outline, size: .sm) { connect.cancelSignIn() }
+          }
+        case .emailCode, .secondFactor: codeEntry
+        case .signedIn: environments
         }
-      }
-      switch connect.phase {
-      case .signedOut: signIn
-      case .restoring, .working:
-        HStack(spacing: 8) {
-          ProgressView().controlSize(.small)
-          Text("Signing in…").foregroundStyle(Theme.mutedForeground)
-          Button("Cancel") { connect.cancelSignIn() }.controlSize(.small)
-        }
-      case .emailCode, .secondFactor: codeEntry
-      case .signedIn: environments
-      }
-      if let error = connect.error {
-        Text(error).font(Theme.Text.xs).foregroundStyle(Theme.error).textSelection(.enabled).lineLimit(4)
+        if let error = connect.error { WebCallout(nil, description: error, variant: .error) }
       }
     }
     .task(id: connect.phase == .signedIn) {
       await connect.refresh()
-      // `T3_CONNECT_AUTO=1` adds the first environment, for scripted checks.
       if Debug.environment["T3_CONNECT_AUTO"] != nil, let row = connect.rows.first, !connect.isConnected(row.environment, state: state) {
         await connect.connect(row.environment, state: state)
       }
     }
   }
 
+  /// DesktopSignInStep.tsx's buttons.
   private var signIn: some View {
-    VStack(alignment: .leading, spacing: 8) {
-      Text("Reach your environments from anywhere through T3 Connect tunnels.")
-        .font(Theme.Text.sm).foregroundStyle(Theme.mutedForeground)
-      HStack {
-        ForEach(T3Connect.providers, id: \.strategy) { provider in
-          Button(provider.name) { Task { await connect.signIn(strategy: provider.strategy) } }
+    VStack(alignment: .leading, spacing: Zoom.px(8)) {
+      ForEach(T3Connect.providers, id: \.strategy) { provider in
+        Button { Task { await connect.signIn(strategy: provider.strategy) } } label: {
+          HStack(spacing: Zoom.px(12)) {
+            switch provider.strategy {
+            case "oauth_github": BrandIcon(.gitHub, size: 16)
+            case "oauth_google": BrandIcon(.google, size: 16)
+            default: Icon(.logIn, size: 16)
+            }
+            Text("Sign in with \(provider.name)").frame(maxWidth: .infinity, alignment: .leading)
+          }
         }
+        .buttonStyle(.web(.outline, size: .lg, fill: true))
       }
-      HStack {
-        TextField("Email address", text: $email).textFieldStyle(.roundedBorder)
-          .onSubmit { Task { await connect.signIn(email: email) } }
-        Button("Email me a code") { Task { await connect.signIn(email: email) } }.disabled(!email.contains("@"))
+      HStack(spacing: Zoom.px(8)) {
+        WebInput("Email address", text: $email, icon: .mail).onSubmit { Task { await connect.signIn(email: email) } }
+        WebButton("Email me a code", variant: .outline) { Task { await connect.signIn(email: email) } }.disabled(!email.contains("@"))
       }
+      .padding(.top, Zoom.px(8))
     }
   }
 
   private var codeEntry: some View {
-    VStack(alignment: .leading, spacing: 8) {
+    VStack(alignment: .leading, spacing: Zoom.px(8)) {
       Text(
         { if case .secondFactor = connect.phase { "Enter the code from your authenticator app, or a backup code." }
           else { "Enter the code we emailed to \(email)." } }()
       )
-      .font(Theme.Text.sm).foregroundStyle(Theme.mutedForeground)
-      HStack {
-        TextField("Code", text: $code).textFieldStyle(.roundedBorder).frame(maxWidth: 160)
-          .onSubmit { Task { await connect.submit(code: code); code = "" } }
-        Button("Continue") { Task { await connect.submit(code: code); code = "" } }.disabled(code.isEmpty)
-        Button("Cancel") { connect.cancelSignIn() }
+      .textStyle(.sm).foregroundStyle(Theme.mutedForeground)
+      HStack(spacing: Zoom.px(8)) {
+        WebInput("Code", text: $code).onSubmit(submit)
+        WebButton("Continue", action: submit).disabled(code.isEmpty)
+        WebButton("Cancel", variant: .outline) { connect.cancelSignIn() }
       }
     }
   }
 
-  private var environments: some View {
-    VStack(alignment: .leading, spacing: 6) {
-      HStack {
-        Text("Environments").font(Theme.Text.sm.weight(.medium))
-        Spacer()
-        if connect.loading { ProgressView().controlSize(.small) }
-        Button { Task { await connect.refresh() } } label: { Icon(.refreshCw, size: 14) }
-          .buttonStyle(.borderless).help("Refresh").accessibilityLabel("Refresh")
+  private func submit() {
+    let code = code
+    self.code = ""
+    Task { await connect.submit(code: code) }
+  }
+
+  @ViewBuilder private var environments: some View {
+    HStack(spacing: Zoom.px(8)) {
+      Icon(.check, size: 16)
+      Text(connect.user.map { $0.email.isEmpty ? $0.name : $0.email } ?? "Signed in").textStyle(.sm).lineLimit(1)
+      Spacer(minLength: Zoom.px(8))
+      Button { Task { await connect.refresh() } } label: { WebRefreshIcon(refreshing: connect.loading) }
+        .buttonStyle(.web(.ghost, size: .iconSm)).webTooltip("Refresh", describes: false).accessibilityLabel("Refresh")
+      WebButton("Sign out", variant: .outline, size: .sm) { Task { await connect.signOut(state: state) } }
+    }
+    .foregroundStyle(Theme.mutedForeground)
+    if let failure = connect.listError {
+      VStack(alignment: .leading, spacing: Zoom.px(4)) {
+        Text("Could not load T3 Connect environments").textStyle(.sm, .medium).foregroundStyle(Theme.destructive)
+        Text(failure).textStyle(.xs).foregroundStyle(Theme.mutedForeground).lineLimit(3)
+        WebButton("Try again", variant: .outline, size: .sm) { Task { await connect.refresh() } }.padding(.top, Zoom.px(8))
       }
-      if let listError = connect.listError {
-        HStack {
-          Text("Could not load T3 Connect environments").foregroundStyle(Theme.error)
-          Button("Retry") { Task { await connect.refresh() } }.controlSize(.small)
-        }
-        Text(listError).font(Theme.Text.xs2).foregroundStyle(Theme.mutedForeground).lineLimit(2)
-      } else if connect.rows.isEmpty, !connect.loading {
-        Text("No environments yet. Run `npx t3` on a machine and turn on T3 Connect in Settings → Connections.")
-          .font(Theme.Text.sm).foregroundStyle(Theme.mutedForeground)
+    } else if connect.rows.isEmpty {
+      if connect.loading {
+        WebSkeleton().frame(height: Zoom.px(56))
+      } else {
+        Text("No environments yet. Run `t3 connect` on another computer.").textStyle(.sm).foregroundStyle(Theme.mutedForeground)
       }
-      ForEach(connect.rows) { row in
-        HStack(spacing: 10) {
-          Circle().fill(color(row.availability)).frame(width: 7, height: 7)
-          VStack(alignment: .leading, spacing: 1) {
-            Text(row.environment.label).font(Theme.Text.sm.weight(.medium))
-            Text("T3 Connect · \(row.environment.server.httpBase.host ?? "") · \(statusLine(row.availability))")
-              .font(Theme.Text.xs2).foregroundStyle(Theme.mutedForeground).lineLimit(1)
-          }
-          Spacer()
-          if connect.isConnected(row.environment, state: state) {
-            Text("Added").font(Theme.Text.xs).foregroundStyle(Theme.mutedForeground)
-          } else if connect.connecting.contains(row.id) {
-            Text("Adding…").font(Theme.Text.xs).foregroundStyle(Theme.mutedForeground)
-          } else {
-            Button("Add") { Task { await connect.connect(row.environment, state: state) } }
-              .controlSize(.small).disabled(row.availability == .offline)
-          }
-        }
-        .padding(.vertical, 4)
+    } else {
+      VStack(spacing: Zoom.px(6)) { ForEach(connect.rows) { row($0) } }
+    }
+  }
+
+  /// CloudEnvironmentConnectList.tsx.
+  private func row(_ row: T3Connect.Row) -> some View {
+    let added = connect.isConnected(row.environment, state: state)
+    return HStack(spacing: Zoom.px(12)) {
+      Circle().fill(added ? Theme.success : color(row.availability)).frame(width: Zoom.px(8), height: Zoom.px(8)).accessibilityHidden(true)
+      VStack(alignment: .leading, spacing: 0) {
+        Text(row.environment.label).textStyle(.sm, .medium).lineLimit(1)
+        Text(added ? "T3 Connect" : "T3 Connect · Not added · \(statusLine(row.availability))").textStyle(.xs)
+          .foregroundStyle(Theme.mutedForeground).lineLimit(1)
+      }
+      Spacer(minLength: 0)
+      if added {
+        Text("Connected").textStyle(.xs).foregroundStyle(Theme.mutedForeground)
+      } else {
+        let busy = connect.connecting.contains(row.id)
+        WebButton(busy ? "Connecting…" : "Connect", variant: .outline, size: .sm) { Task { await connect.connect(row.environment, state: state) } }
+          .disabled(busy || row.availability == .offline)
       }
     }
+    .padding(.horizontal, Zoom.px(12)).padding(.vertical, Zoom.px(10))
+    .outline(Theme.border, radius: Theme.Radius.lg)
   }
 
   private func color(_ availability: T3Connect.Availability) -> Color {
     switch availability {
-    case .checking: Theme.mutedForeground.opacity(0.5)
+    case .checking: Theme.warning
     case .online: Theme.success
-    case .offline: Theme.mutedForeground
-    case .error: Theme.warning
+    case .offline: Theme.mutedForeground.opacity(0.35)
+    case .error: Theme.destructive
     }
   }
 

@@ -276,7 +276,7 @@ final class SshEnvironments {
       } catch let error as SshError where Self.isAuthFailure(error.description) && prompts < 2 {
         secrets[target.connectionKey] = nil
         prompts += 1
-        guard let password = Self.askPassword(target, attempt: prompts) else {
+        guard let password = await SshPasswordPrompt.ask(target.hostSpec, retrying: prompts > 1) else {
           throw SshError(description: "SSH authentication cancelled for \(target.hostSpec).")
         }
         secrets[target.connectionKey] = password
@@ -298,19 +298,6 @@ final class SshEnvironments {
     let text = message.lowercased()
     return text.range(of: #"permission denied \((publickey|password|keyboard-interactive|hostbased|gssapi-with-mic)"#, options: .regularExpression) != nil
       || text.contains("authentication failed") || text.contains("too many authentication failures")
-  }
-
-  private static func askPassword(_ target: SshTarget, attempt: Int) -> String? {
-    let alert = NSAlert()
-    alert.messageText = "SSH password for \(target.hostSpec)"
-    alert.informativeText = attempt > 1 ? "That password did not work. Try again." : "T3 Code is connecting to \(target.hostname)."
-    alert.addButton(withTitle: "Connect")
-    alert.addButton(withTitle: "Cancel")
-    let field = NSSecureTextField(frame: NSRect(x: 0, y: 0, width: 260, height: 24))
-    alert.accessoryView = field
-    alert.window.initialFirstResponder = field
-    NSApplication.shared.activate()
-    return alert.runModal() == .alertFirstButtonReturn ? field.stringValue : nil
   }
 
   private static func baseArgs(_ target: SshTarget, batchMode: Bool) -> [String] {
