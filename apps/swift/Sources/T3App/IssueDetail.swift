@@ -267,6 +267,9 @@ struct IssueDetailView: View {
         if detail["writable"]?.bool != true { Text("Read-only").textStyle(.xs) }
       }
       .frame(minHeight: Zoom.px(20)).padding(.top, Zoom.px(8))
+      if let url = detail["url"]?.string, state != nil {
+        WorkflowRunsAbout(subject: url, ref: ref, environments: state?.environments ?? [], state: state)
+      }
     }
     .padding(.horizontal, Zoom.px(16)).padding(.bottom, Zoom.px(4))
   }

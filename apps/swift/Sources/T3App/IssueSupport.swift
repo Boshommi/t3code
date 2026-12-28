@@ -17,6 +17,9 @@ final class SessionScopes {
   func allows(_ scope: String, on connection: RpcConnection) -> Bool {
     sessions[connection.server.httpBase].map { SessionGrant.allows($0, scope: scope) } ?? true
   }
+
+  /// This app's session there, which its answers to workflow questions are signed with.
+  func sessionId(_ connection: RpcConnection) -> String? { sessions[connection.server.httpBase]?["sessionId"]?.string }
 }
 
 /// The issue RPCs fail with tagged errors that carry `detail` or `reason` instead of a message.
@@ -65,6 +68,10 @@ final class IssuesPresenter {
 
   static let shared = IssuesPresenter()
   private(set) var isOpen = false
+  /// The Workflows page takes the same place, and Back leaves it the same way.
+  private(set) var showsWorkflows = false
+  /// The run Workflows opens on, until it has.
+  var workflowRun: (environment: String, id: String)?
   private(set) var tabs: [Tab] = []
   private(set) var selected: String?
   var showsPanel = false
@@ -76,14 +83,20 @@ final class IssuesPresenter {
 
   var tab: Tab? { tabs.first { $0.id == selected } }
 
-  func open(_ state: AppState, target: (environment: String, ref: IssueRef)? = nil) {
+  func open(_ state: AppState, target: (environment: String, ref: IssueRef)? = nil, workflows: Bool = false) {
     if let target { show(Tab(environment: target.environment, ref: target.ref)) }
+    showsWorkflows = workflows
     guard !isOpen else { return }
     before = (state.selectionTag, state.selectedKey, state.current?.draftProjectId)
     // Nothing stays selected behind the page, so picking the same thread again leaves it.
     state.current?.open(threadId: nil)
     state.current?.draftProjectId = nil
     isOpen = true
+  }
+
+  func open(_ state: AppState, run: (environment: String, id: String)) {
+    workflowRun = run
+    open(state, workflows: true)
   }
 
   func show(_ tab: Tab) {
@@ -137,6 +150,7 @@ final class IssuesPresenter {
 
 extension Notification.Name {
   static let showIssues = Notification.Name("T3ShowIssues")
+  static let showWorkflows = Notification.Name("T3ShowWorkflows")
   /// Opens the issues page with the new-issue dialog over it.
   static let newIssue = Notification.Name("T3NewIssue")
   /// A page in Settings opened a thread.
@@ -151,6 +165,7 @@ extension AppModel {
 
 /// `T3_OPEN_ISSUES=1` opens the issues page at launch and
 /// `T3_OPEN_ISSUE=<projectId>|<tracker>|<host>|<scope>|<key>` one issue in it, for scripted checks.
+/// `T3_OPEN_WORKFLOWS=1` opens Workflows, `=queue` what needs you.
 struct IssuesEntry: ViewModifier {
   let state: AppState
   let model: AppModel
@@ -159,6 +174,7 @@ struct IssuesEntry: ViewModifier {
   func body(content: Content) -> some View {
     content
       .onReceive(NotificationCenter.default.publisher(for: .showIssues)) { _ in IssuesPresenter.shared.open(state) }
+      .onReceive(NotificationCenter.default.publisher(for: .showWorkflows)) { _ in IssuesPresenter.shared.open(state, workflows: true) }
       .onReceive(NotificationCenter.default.publisher(for: .newIssue)) { _ in
         IssuesPresenter.shared.creating = true
         NotificationCenter.default.post(name: .showIssues, object: nil)
@@ -171,6 +187,8 @@ struct IssuesEntry: ViewModifier {
           guard parts.count == 5 else { return }
           let ref = IssueRef(projectId: parts[0], tracker: parts[1], host: parts[2], scope: parts[3], key: parts[4])
           IssuesPresenter.shared.open(state, target: (model.key, ref))
+        } else if Debug.environment["T3_OPEN_WORKFLOWS"] != nil {
+          IssuesPresenter.shared.open(state, workflows: true)
         } else if Debug.environment["T3_OPEN_ISSUES"] != nil {
           IssuesPresenter.shared.open(state)
         }

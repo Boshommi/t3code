@@ -29,6 +29,7 @@ struct SettingsDialog: ViewModifier {
       // What was just asked for replaces the thread behind.
       .onReceive(NotificationCenter.default.publisher(for: .showIssues)) { _ in leave() }
       .onReceive(NotificationCenter.default.publisher(for: .showPullRequests)) { _ in leave() }
+      .onReceive(NotificationCenter.default.publisher(for: .showWorkflows)) { _ in leave() }
       .onReceive(NotificationCenter.default.publisher(for: .closeSettings)) { _ in settings.close() }
       .onChange(of: isOpen) { _, open in
         if open { before = (state.selectedKey, state.selectionTag) } else { restore() }
@@ -492,9 +493,7 @@ private struct SettingsPageView: View {
     case .tools: ToolsSettingsView(model: model, projectIds: scope.projectIds)
     case .threads: ThreadsSettingsView(scope: scope)
     case .browser: BrowserSettingsView(scope: scope)
-    case .scheduledTasks:
-      ScheduledTasksView(scope: scope)
-      WorkflowRunsSection(model: model)
+    case .scheduledTasks: ScheduledTasksView(scope: scope)
     case .projects: ProjectsSettingsView(model: model)
     case .sourceControl:
       SourceControlSettingsView(model: model)

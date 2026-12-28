@@ -272,7 +272,9 @@ struct RootView: View {
   }
 
   @ViewBuilder private func detail(model: AppModel) -> some View {
-    if IssuesPresenter.shared.isOpen {
+    if IssuesPresenter.shared.isOpen, IssuesPresenter.shared.showsWorkflows {
+      WorkflowsPage(state: state)
+    } else if IssuesPresenter.shared.isOpen {
       IssuesPage(state: state)
     } else if PullRequestsPresenter.shared.isOpen {
       PullRequestsPage(state: state, model: model).id(model.key)

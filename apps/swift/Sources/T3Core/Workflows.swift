@@ -5,6 +5,8 @@ public struct Workflows: Sendable {
   public private(set) var workflows: [JSON] = []
   public private(set) var runs: [JSON] = []
   public private(set) var questions: [JSON] = []
+  /// The workflow files on disk are not what runs.
+  public private(set) var hasProblem = false
 
   public init() {}
 
@@ -21,6 +23,7 @@ public struct Workflows: Sendable {
     guard update["_tag"] != nil else {
       workflows = update["workflows"]?.array ?? []
       (runs, questions) = (nextRuns, nextQuestions)
+      hasProblem = update["definition"]?["problem"]?.string != nil
       return
     }
     let removed = Set((update["removed"]?.array ?? []).compactMap(\.string))
@@ -34,6 +37,11 @@ public struct Workflows: Sendable {
       }
       return false
     }
+  }
+
+  mutating func append(_ run: JSON, questions more: [JSON]) {
+    runs.append(run)
+    questions += more
   }
 
   public static func questionKey(_ question: JSON) -> String {

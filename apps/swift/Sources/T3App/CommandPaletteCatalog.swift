@@ -476,10 +476,14 @@ import T3Core
       items.append(
         action("toggle-plan", "Toggle plan mode", .listTodo, ["plan", "build", "interaction mode"], command("composer.togglePlan")))
     }
+    if state.environments.contains(where: \.runsWorkflows) {
+      items.append(
+        action("workflows", "Open workflows", .workflow, ["workflows", "workflow", "runs", "automation", "definitions", "schedule"], post(.showWorkflows)))
+    }
     items.append(
       action(
         "scheduled-tasks", "Open scheduled tasks", .calendarClock,
-        ["scheduled tasks", "schedule", "cron", "automation", "webhook", "once", "workflows", "runs"]
+        ["scheduled tasks", "schedule", "cron", "automation", "webhook", "once"]
       ) { settings(.scheduledTasks) })
     return items
   }
