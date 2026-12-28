@@ -228,7 +228,7 @@ private struct BrowserViewportRow: View {
       reset: prefs.isDefault(Self.key) ? nil : { prefs.reset(Self.key) }
     ) {
       WebMenu(placement: WebPopupPlacement(align: .end), options: WebMenuOptions(minWidth: 0, matchesAnchor: true), content: {
-        let pick = { (id: String) in
+        let pick = { @MainActor @Sendable (id: String) in
           let preset = presets.first { $0.id == id }
           prefs[Self.key] =
             id == "responsive" ? Self.freeform(width, height)

@@ -12,8 +12,12 @@ struct SettingsSection<Header: View, Content: View>: View {
   private var titleAction: AnyView?
 
   /// `header` sits at the right of the title.
-  init(_ title: String, description: String? = nil, @ViewBuilder header: () -> Header, @ViewBuilder content: () -> Content) {
+  init(
+    _ title: String, description: String? = nil, icon: Lucide? = nil, @ViewBuilder header: () -> Header,
+    @ViewBuilder content: () -> Content
+  ) {
     (self.title, self.description, self.header, self.content) = (title, description, header(), content())
+    self.icon = icon.map { AnyView(Icon($0, size: 16).foregroundStyle(Theme.mutedForeground)) }
   }
 
   /// Something before the title.
@@ -52,8 +56,8 @@ struct SettingsSection<Header: View, Content: View>: View {
 }
 
 extension SettingsSection where Header == EmptyView {
-  init(_ title: String, description: String? = nil, @ViewBuilder content: () -> Content) {
-    self.init(title, description: description, header: { EmptyView() }, content: content)
+  init(_ title: String, description: String? = nil, icon: Lucide? = nil, @ViewBuilder content: () -> Content) {
+    self.init(title, description: description, icon: icon, header: { EmptyView() }, content: content)
   }
 }
 

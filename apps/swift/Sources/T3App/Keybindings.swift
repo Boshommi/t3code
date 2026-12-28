@@ -8,7 +8,6 @@ struct KeybindingsSettingsView: View {
   @State private var editor = KeybindingsEditor()
   @State private var query = ""
   @State private var adding = false
-  @AppStorage("preferredEditor") private var preferredEditor = ""
 
   var body: some View {
     let locked = notice
@@ -73,22 +72,29 @@ struct KeybindingsSettingsView: View {
   }
 
   private func openFile() {
-    let editors = scope.model.config["availableEditors"]?.array?.compactMap(\.string) ?? []
-    let editor = editors.contains(preferredEditor) ? preferredEditor : editors.first { $0 != "file-manager" } ?? editors.first
-    guard let path, let connection = scope.model.connection else { return }
+    guard let path else { return }
     Task {
-      do {
-        guard let editor else { throw KeybindingsFileError() }
-        _ = try await connection.call("shell.openInEditor", payload: ["cwd": .string(path), "editor": .string(editor)])
-      } catch {
+      do { try await scope.model.openInPreferredEditor(path) } catch {
         WebToasts.show(.error, "Unable to open keybindings file", description: "\(error)")
       }
     }
   }
 }
 
-private struct KeybindingsFileError: Error, CustomStringConvertible {
+private struct NoEditorError: Error, CustomStringConvertible {
   var description: String { "No available editors found." }
+}
+
+extension AppModel {
+  /// `useOpenInPreferredEditor`: the editor picked last if the server has it, else its first.
+  func openInPreferredEditor(_ path: String) async throws {
+    let editors = config["availableEditors"]?.array?.compactMap(\.string) ?? []
+    let preferred = UserDefaults.standard.string(forKey: "preferredEditor") ?? ""
+    let editor = editors.contains(preferred) ? preferred : editors.first { $0 != "file-manager" } ?? editors.first
+    guard let connection = viewConnection else { return }
+    guard let editor else { throw NoEditorError() }
+    _ = try await connection.call("shell.openInEditor", payload: ["cwd": .string(path), "editor": .string(editor)])
+  }
 }
 
 @MainActor @Observable private final class KeybindingsEditor {
