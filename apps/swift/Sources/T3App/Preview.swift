@@ -14,17 +14,34 @@ import WebKit
 final class PreviewModel {
   var tabs: [JSON] = []
   var selected: String?
-  var error: String?
+  var error: String? {
+    didSet { if let error, error != oldValue { WebToasts.show(.error, "Browser problem", description: error) } }
+  }
   /// Bumped when another client or an agent opens a tab, to show the panel.
   var revealCount = 0
   /// A saved screenshot or recording, offered for Reveal / Copy path.
-  var artifact: URL?
+  var artifact: URL? {
+    didSet {
+      guard let artifact else { return }
+      WebToasts.show(
+        .success, "Saved \(artifact.lastPathComponent)",
+        actions: [
+          .init("Reveal") { NSWorkspace.shared.activateFileViewerSelecting([artifact]) },
+          .init("Copy path") {
+            NSPasteboard.general.clearContents()
+            NSPasteboard.general.setString(artifact.path, forType: .string)
+          },
+        ])
+    }
+  }
 
   @ObservationIgnored let connection: RpcConnection
   @ObservationIgnored let threadId: String
   @ObservationIgnored private var epoch: String?
   @ObservationIgnored private var revision = 0
-  @ObservationIgnored private var listed = false
+  /// The tabs are the server's, not the empty start.
+  var isListed: Bool { listed }
+  private var listed = false
   /// Events that arrive before the list may be newer than it; replayed after.
   @ObservationIgnored private var early: [JSON] = []
   @ObservationIgnored private var browsers: [String: LocalBrowser] = [:]
@@ -127,7 +144,7 @@ final class PreviewModel {
 
   /// Server tabs reach the environment's own localhost, so only hosted tabs are forwarded.
   func open(_ input: String, profileId: String? = nil, runtime: String? = nil) async {
-    var url = Preview.normalize(input)
+    var url = Preview.address(input)
     if let normalized = url, runtime == nil { url = await resolve(normalized) }
     do {
       let snapshot = try await connection.call(
@@ -179,6 +196,9 @@ final class PreviewModel {
     let browser = LocalBrowser(dataStore: BrowserProfiles.dataStore(profile, environment: environmentKey)) {
       [weak self] status, back, forward in
       guard let self else { return }
+      if case .success(let url, let title) = status, profile != "incognito" {
+        PreviewHistory.of(environmentKey).visit(display(url), title: title)
+      }
       let payload = Preview.reportStatus(
         threadId: self.threadId, tabId: tabId, status: status, canGoBack: back, canGoForward: forward)
       Task { _ = try? await self.connection.call("preview.reportStatus", payload: payload) }
@@ -421,7 +441,7 @@ final class LocalBrowser: NSObject, WKNavigationDelegate, WKUIDelegate {
 
   /// The address bar: forwarded first when the environment is remote.
   func navigate(_ text: String) {
-    guard let normalized = Preview.normalize(text) else { return }
+    guard let normalized = Preview.address(text) else { return }
     Task { load(await resolve?(normalized) ?? normalized) }
   }
 
@@ -491,7 +511,7 @@ final class LocalBrowser: NSObject, WKNavigationDelegate, WKUIDelegate {
     if error.domain == "WebKitErrorDomain", error.code == 102 { return }
     let url = (error.userInfo[NSURLErrorFailingURLStringErrorKey] as? String) ?? webView.url?.absoluteString ?? url
     guard !url.isEmpty else { return }
-    send(.failed(url: url, title: webView.title ?? "", code: error.code, description: error.localizedDescription))
+    send(.failed(url: url, title: webView.title ?? "", code: error.code, description: PreviewUnreachable.name(error.code) ?? error.localizedDescription))
   }
 }
 
@@ -515,210 +535,90 @@ struct WebViewHost: NSViewRepresentable {
   func updateNSView(_ view: WKWebView, context: Context) {}
 }
 
+/// One browser tab of the right panel (PreviewView.tsx).
 struct PreviewPanel: View {
   let model: PreviewModel
-  @State private var address = ""
-  @State private var naming = false
-  @State private var profileName = ""
-  @AppStorage("browserDefaultProfileId") private var defaultProfileId = "default"
-  private let profiles = BrowserProfileStore.shared
+  let tabId: String
 
   var body: some View {
-    VStack(spacing: 0) {
-      HStack(spacing: 4) {
-        ScrollView(.horizontal, showsIndicators: false) {
-          HStack(spacing: 2) {
-            ForEach(model.tabs.compactMap { $0["tabId"]?.string }, id: \.self) { tabId in
-              let tab = model.tabs.first { $0["tabId"]?.string == tabId } ?? [:]
-              HStack(spacing: 4) {
-                Button { model.selected = tabId } label: {
-                  HStack(spacing: 4) {
-                    if tab["runtime"]?.string == "server" {
-                      Icon(.server, size: 12).accessibilityLabel("Server browser")
-                    }
-                    if tab["profileId"]?.string == "incognito" {
-                      Icon(Lucide("hat-glasses"), size: 12).accessibilityLabel("Incognito")
-                    }
-                    Text(Self.label(tab)).lineLimit(1).frame(maxWidth: 140)
-                  }
-                  .contentShape(.rect)
-                }
-                .buttonStyle(.plain)
-                .accessibilityAddTraits(tabId == model.selected ? .isSelected : [])
-                Button("Close tab", icon: .x) { Task { await model.close(tabId) } }
-                  .labelStyle(.iconOnly).font(.caption2).help("Close tab")
-              }
-              .font(.caption)
-              .padding(.horizontal, 8).padding(.vertical, 4)
-              .background(tabId == model.selected ? AnyShapeStyle(.quaternary) : AnyShapeStyle(.clear), in: .rect(cornerRadius: 5))
-              .contextMenu { PreviewTabMenu(model: model, tab: tab) }
-            }
-          }
-        }
-        Menu {
-          ForEach(BrowserProfiles.builtIn + profiles.user, id: \.id) { profile in
-            Button("New \(profile.name) tab") { Task { await model.open("", profileId: profile.id) } }
-          }
-          Divider()
-          Picker("Default profile", selection: $defaultProfileId) {
-            ForEach((BrowserProfiles.builtIn + profiles.user).filter { $0.id != "incognito" }, id: \.id) { Text($0.name).tag($0.id) }
-          }
-          Button("New profile…") { naming = true }
-          Menu("Remove profile") {
-            ForEach(profiles.user, id: \.id) { profile in
-              Button(profile.name) {
-                BrowserProfiles.remove(profile.id, environment: model.environmentKey)
-                Task {
-                  await BrowserProfiles.report(to: model.connection)
-                  _ = try? await model.connection.call("preview.clearProfile", payload: Preview.clearProfile(profile.id))
-                }
-              }
-            }
-          }
-          .disabled(profiles.user.isEmpty)
-        } label: {
-          Label("New tab", icon: .plus).labelStyle(.iconOnly)
-        } primaryAction: {
-          Task { await model.open("", profileId: BrowserProfiles.defaultId == "default" ? nil : BrowserProfiles.defaultId) }
-        }
-        .menuStyle(.borderlessButton).fixedSize().help("New tab")
-      }
-      .buttonStyle(.borderless)
-      .padding(.horizontal, 8).padding(.vertical, 4)
-      Divider()
-      if let tab = model.current {
-        if tab["runtime"]?.string == "server" {
-          ServerTabView(model: model, tab: tab).id(tab["tabId"]?.string)
-        } else {
-          LocalTabView(model: model, tab: tab, browser: model.browser(for: tab)).id(tab["tabId"]?.string)
-        }
+    if let tab = model.tabs.first(where: { $0["tabId"]?.string == tabId }) {
+      if tab["runtime"]?.string == "server" {
+        ServerTabView(model: model, tab: tab).id(tabId)
       } else {
-        HStack {
-          TextField("Open a URL, e.g. localhost:5173", text: $address)
-            .textFieldStyle(.roundedBorder)
-            .onSubmit { Task { await model.open(address) } }
-        }
-        .padding(8)
-        ContentUnavailableView(
-          "No browser tabs", icon: .globe,
-          description: Text("Open a page here, or ask the agent to open one."))
-        // Fills the panel, so the tab bar and address field stay at the top.
-        .frame(maxHeight: .infinity)
+        LocalTabView(model: model, tab: tab, browser: model.browser(for: tab)).id(tabId)
       }
-      if let artifact = model.artifact {
-        HStack(spacing: 8) {
-          Text("Saved \(artifact.lastPathComponent)").lineLimit(1).truncationMode(.middle)
-          Spacer()
-          Button("Reveal") { NSWorkspace.shared.activateFileViewerSelecting([artifact]) }
-          Button("Copy path") {
-            NSPasteboard.general.clearContents()
-            NSPasteboard.general.setString(artifact.path, forType: .string)
-          }
-          Button("Dismiss", icon: .x) { model.artifact = nil }.labelStyle(.iconOnly)
-        }
-        .font(.caption).buttonStyle(.borderless).padding(8).background(.bar)
-      }
-      if let error = model.error {
-        Button { model.error = nil } label: {
-          Text(error).font(.caption).foregroundStyle(.red).lineLimit(3).padding(8)
-        }
-        .buttonStyle(.plain)
-        .help("Dismiss")
-        .accessibilityHint("Dismisses the error")
-      }
-    }
-    .alert("New browser profile", isPresented: $naming) {
-      TextField("Name", text: $profileName)
-      Button("Create") {
-        let name = profileName.trimmingCharacters(in: .whitespaces)
-        profileName = ""
-        guard !name.isEmpty else { return }
-        let id = BrowserProfiles.add(name: name)
-        Task {
-          await BrowserProfiles.report(to: model.connection)
-          await model.open("", profileId: id)
-        }
-      }
-      Button("Cancel", role: .cancel) { profileName = "" }
     }
   }
 
   static func label(_ tab: JSON) -> String {
     let title = tab["navStatus"]?["title"]?.string ?? ""
     if !title.isEmpty { return title }
-    guard let url = tab["navStatus"]?["url"]?.string else { return "New tab" }
+    guard let url = tab["navStatus"]?["url"]?.string else { return "Browser" }
     return URL(string: url)?.host() ?? url
+  }
+
+  static func profile(_ tab: JSON) -> String {
+    let id = tab["profileId"]?.string ?? "default"
+    return BrowserProfiles.all.first { $0.id == id }?.name ?? id
+  }
+
+  /// The profiles' own settings, at the end of a tab's More menu.
+  @WebMenuBuilder static func profileEntries(_ model: PreviewModel) -> [WebMenuEntry] {
+    let store = BrowserProfileStore.shared
+    WebMenuDivider()
+    WebMenuSub("Default profile") {
+      WebMenuPicker(
+        selection: Binding(get: { BrowserProfiles.defaultId }, set: { BrowserProfiles.defaultId = $0 }),
+        options: ([BrowserProfiles.builtIn[0]] + store.user).map { WebOption($0.id, $0.name) })
+    }
+    WebMenuItem("New profile…") { NewBrowserProfile.ask(model) }
+    if !store.user.isEmpty {
+      WebMenuSub("Remove profile") {
+        for profile in store.user {
+          WebMenuItem(profile.name) {
+            BrowserProfiles.remove(profile.id, environment: model.environmentKey)
+            Task {
+              await BrowserProfiles.report(to: model.connection)
+              _ = try? await model.connection.call("preview.clearProfile", payload: Preview.clearProfile(profile.id))
+            }
+          }
+        }
+      }
+    }
   }
 }
 
-/// Zoom, appearance and viewport controls shared by both tab kinds.
-struct PreviewViewMenu: View {
-  let zoom: Double
-  let appearance: String
-  let viewport: JSON?
-  let setZoom: (Double) -> Void
-  let setAppearance: (String) -> Void
-  let setViewport: (JSON) -> Void
-  let hardReload: () -> Void
-  let clear: (String) -> Void
+/// Asked for from a menu, which is gone by the time the dialog shows.
+@MainActor @Observable final class NewBrowserProfile {
+  static let shared = NewBrowserProfile()
+  var model: PreviewModel?
+
+  static func ask(_ model: PreviewModel) { shared.model = model }
+}
+
+struct NewBrowserProfileDialog: View {
+  let model: PreviewModel
+  let done: () -> Void
+  @State private var name = ""
 
   var body: some View {
-    Menu {
-      Section("Zoom \(Int((zoom * 100).rounded()))%") {
-        Button("Zoom In") { step(1) }.disabled(zoom >= Preview.zoomLevels.last!)
-        Button("Zoom Out") { step(-1) }.disabled(zoom <= Preview.zoomLevels.first!)
-        Button("Actual Size") { setZoom(1) }.disabled(zoom == 1)
-      }
-      Picker("Appearance", selection: Binding(get: { appearance }, set: { setAppearance($0) })) {
-        Text("System").tag("system")
-        Text("Light").tag("light")
-        Text("Dark").tag("dark")
-      }
-      Picker("Viewport", selection: Binding(get: { viewport?["presetId"]?.string ?? "fill" }, set: { pick($0) })) {
-        Text("Fill panel").tag("fill")
-        ForEach(Preview.viewportPresets, id: \.id) { preset in
-          Text("\(preset.label) · \(preset.width) × \(preset.height)").tag(preset.id)
-        }
-      }
-      Divider()
-      Button("Hard Reload", action: hardReload)
-      Button("Clear Cookies") { clear("cookies") }
-      Button("Clear Cache") { clear("cache") }
-    } label: {
-      Label("View options", icon: .ellipsis).labelStyle(.iconOnly)
+    WebDialog("New browser profile", panel: {
+      WebInput("Name", text: $name).onSubmit(create)
+    }, footer: {
+      WebDialogClose()
+      WebButton("Create", action: create).disabled(name.trimmingCharacters(in: .whitespaces).isEmpty)
+    })
+  }
+
+  private func create() {
+    let name = name.trimmingCharacters(in: .whitespaces)
+    guard !name.isEmpty else { return }
+    let id = BrowserProfiles.add(name: name)
+    done()
+    Task {
+      await BrowserProfiles.report(to: model.connection)
+      await model.open("", profileId: id)
     }
-    .menuStyle(.borderlessButton).fixedSize().help("View options")
-  }
-
-  private func step(_ direction: Int) { setZoom(Self.zoom(zoom, step: direction)) }
-
-  static func zoom(_ zoom: Double, step direction: Int) -> Double {
-    let index = Preview.zoomLevels.firstIndex { $0 >= zoom - 0.001 } ?? 7
-    return Preview.zoomLevels[max(0, min(Preview.zoomLevels.count - 1, index + direction))]
-  }
-
-  /// `preview.*` commands while the page has focus (`when: previewFocus`).
-  static func handlers(zoom: Double, setZoom: @escaping (Double) -> Void, reload: @escaping () -> Void, focusURL: @escaping () -> Void)
-    -> [String: () -> Bool]
-  {
-    func run(_ action: @escaping () -> Void) -> () -> Bool {
-      {
-        action()
-        return true
-      }
-    }
-    return [
-      "preview.refresh": run(reload),
-      "preview.focusUrl": run(focusURL),
-      "preview.zoomIn": run { setZoom(Self.zoom(zoom, step: 1)) },
-      "preview.zoomOut": run { setZoom(Self.zoom(zoom, step: -1)) },
-      "preview.resetZoom": run { setZoom(1) },
-    ]
-  }
-
-  private func pick(_ id: String) {
-    let preset = Preview.viewportPresets.first { $0.id == id }
-    setViewport(Preview.viewport(presetId: preset?.id, width: preset?.width ?? 0, height: preset?.height ?? 0))
   }
 }
 
@@ -726,77 +626,103 @@ private struct LocalTabView: View {
   let model: PreviewModel
   let tab: JSON
   let browser: LocalBrowser
-  @State private var address = ""
   @State private var finding = false
-  @FocusState private var addressFocused: Bool
+  @State private var addressFocused = false
 
   private var tabId: String { tab["tabId"]?.string ?? "" }
+  private var status: JSON? { tab["navStatus"] }
+  private var blank: Bool { browser.url.isEmpty && status?["url"]?.string == nil }
+  private var viewport: JSON? { tab["viewport"] }
 
   var body: some View {
     VStack(spacing: 0) {
-      HStack(spacing: 6) {
-        Button { browser.webView.goBack() } label: { Icon(.arrowLeft, size: 14) }.disabled(!browser.canGoBack)
-          .accessibilityLabel("Back")
-        Button { browser.webView.goForward() } label: { Icon(.arrowRight, size: 14) }.disabled(!browser.canGoForward)
-          .accessibilityLabel("Forward")
-        Button { if browser.loading { browser.webView.stopLoading() } else { browser.webView.reload() } } label: {
-          Icon(browser.loading ? .x : .refreshCw, size: 14)
-        }
-        .accessibilityLabel(browser.loading ? "Stop loading" : "Reload")
-        TextField("URL", text: $address)
-          .textFieldStyle(.roundedBorder)
-          .focused($addressFocused)
-          .onSubmit { browser.navigate(address) }
-        Button { pick() } label: { Icon(.mousePointerClick, size: 14) }
-          .help(browser.picking ? "Picking: click an element, Esc cancels" : "Pick an element for the composer")
-          .accessibilityLabel("Pick an element")
-          .foregroundStyle(browser.picking ? Theme.primary : .primary)
-        Button { capture() } label: { Icon(.camera, size: 14) }.help("Screenshot").accessibilityLabel("Screenshot")
-        Button { record() } label: {
-          Icon(browser.recording == nil ? .circleDot : .circleStop, size: 14)
-            .foregroundStyle(browser.recording == nil ? Color.primary : Color.red)
-        }
-        .help(browser.recording == nil ? "Record" : "Stop recording")
-        .accessibilityLabel(browser.recording == nil ? "Record" : "Stop recording")
-        PreviewViewMenu(
-          zoom: browser.zoom, appearance: browser.appearance, viewport: tab["viewport"],
-          setZoom: { browser.zoom = $0 }, setAppearance: { browser.appearance = $0 },
-          setViewport: { viewport in
-            browser.viewport = LocalBrowser.size(of: viewport)
-            Task { await model.call("preview.resize", Preview.resize(threadId: model.threadId, tabId: tabId, viewport: viewport)) }
-          },
-          hardReload: { browser.webView.reloadFromOrigin() }, clear: { browser.clear($0) })
+      PreviewChromeRow(
+        url: model.display(browser.url), loading: browser.loading, canGoBack: browser.canGoBack, canGoForward: browser.canGoForward,
+        refreshDisabled: blank, addressFocused: $addressFocused, back: { browser.webView.goBack() },
+        forward: { browser.webView.goForward() }, refresh: reload, stop: { browser.webView.stopLoading() },
+        submit: { browser.navigate($0) }
+      ) {
+        actions
       }
-      .buttonStyle(.borderless)
-      .padding(6)
-      if let viewport = browser.viewport {
-        ScrollView([.horizontal, .vertical]) {
-          WebViewHost(webView: browser.webView).frame(width: viewport.width, height: viewport.height)
-        }
-        .background(Theme.muted)
-      } else {
-        WebViewHost(webView: browser.webView)
-      }
-      if finding { PageFindBar(webView: browser.webView) { finding = false } }
+      if PreviewDevices.isFixed(viewport), let viewport { PreviewDeviceToolbar(viewport: viewport, change: resize) }
+      page.frame(maxWidth: .infinity, maxHeight: .infinity)
+        .overlay(alignment: .topTrailing) { PreviewZoomIndicator(zoom: browser.zoom) }
+        .overlay(alignment: .topTrailing) { if finding { PageFindBar(webView: browser.webView) { finding = false } } }
     }
     .onAppear {
-      address = model.display(browser.url)
+      if blank { addressFocused = true }
       browser.onPick = { [weak model, weak browser] element in
         guard let model, let browser else { return }
         Task { await ElementPicker.deliver(element, from: browser, model: model) }
       }
     }
-    .onChange(of: browser.url) { address = model.display(browser.url) }
     .shortcutHandlers(
-      PreviewViewMenu.handlers(
-        zoom: browser.zoom, setZoom: { browser.zoom = $0 }, reload: { browser.webView.reload() },
-        focusURL: { addressFocused = true }
+      PreviewMoreMenu.handlers(
+        zoom: browser.zoom, setZoom: { browser.zoom = $0 }, reload: reload, focusURL: { addressFocused = true }
       ).merging([
         "preview.find": {
           finding = true
           return true
         }
       ]) { $1 })
+  }
+
+  @ViewBuilder private var page: some View {
+    if blank {
+      PreviewStart(model: model) { browser.navigate($0) }
+    } else {
+      ZStack {
+        if let size = browser.viewport {
+          GeometryReader { space in
+            let scale = min(1, space.size.width / size.width, space.size.height / size.height)
+            WebViewHost(webView: browser.webView).frame(width: size.width, height: size.height).scaleEffect(scale)
+              .frame(width: size.width * scale, height: size.height * scale)
+              .frame(width: space.size.width, height: space.size.height, alignment: .top)
+          }
+          .background(Theme.muted)
+        } else {
+          WebViewHost(webView: browser.webView)
+        }
+        if status?["_tag"]?.string == "LoadFailed", !browser.loading {
+          PreviewUnreachable(
+            url: model.display(status?["url"]?.string ?? browser.url), code: status?["code"]?.int ?? 0,
+            reason: status?["description"]?.string ?? "", reload: reload)
+        }
+      }
+    }
+  }
+
+  @ViewBuilder private var actions: some View {
+    let recording = browser.recording != nil
+    WebButton(
+      icon: .mousePointerClick, label: browser.picking ? "Cancel annotation" : "Annotate preview",
+      variant: browser.picking ? .secondary : .ghost, size: .iconXs, action: pick)
+      .disabled(blank)
+      .webTooltip(browser.picking ? "Cancel annotation (Esc)" : "Pick an element for the composer", describes: false)
+    Button { if recording || NSEvent.modifierFlags.contains(.shift) { record() } else { capture() } } label: {
+      Icon(.camera, size: 14).foregroundStyle(recording ? Theme.destructive : Theme.foreground)
+        .overlay(alignment: .topTrailing) {
+          if recording { Circle().fill(Theme.destructive).frame(width: Zoom.px(6), height: Zoom.px(6)).offset(x: Zoom.px(3), y: -Zoom.px(3)) }
+        }
+    }
+    .buttonStyle(.web(recording ? .secondary : .ghost, size: .iconXs)).disabled(blank)
+    .accessibilityLabel(recording ? "Stop recording" : "Capture screenshot")
+    .webTooltip(recording ? "Stop recording" : "Screenshot · Shift-click to record", describes: false)
+    PreviewMoreMenu(
+      enabled: !blank, zoom: browser.zoom, appearance: browser.appearance, viewport: viewport, profile: PreviewPanel.profile(tab),
+      setZoom: { browser.zoom = $0 }, setAppearance: { browser.appearance = $0 }, setViewport: resize,
+      hardReload: { browser.webView.reloadFromOrigin() }, clear: { browser.clear($0) }, find: { finding = true },
+      manageProfiles: { PreviewPanel.profileEntries(model) })
+  }
+
+  /// A page that never loaded has nothing for WebKit to reload.
+  private func reload() {
+    if status?["_tag"]?.string == "LoadFailed", let url = status?["url"]?.string { browser.load(url) } else { browser.webView.reload() }
+  }
+
+  private func resize(_ viewport: JSON) {
+    browser.viewport = LocalBrowser.size(of: viewport)
+    Task { await model.call("preview.resize", Preview.resize(threadId: model.threadId, tabId: tabId, viewport: viewport)) }
   }
 
   private func pick() {
@@ -826,168 +752,4 @@ private struct LocalTabView: View {
       do { browser.recording = try PageRecorder(webView: browser.webView) } catch { model.error = "\(error)" }
     }
   }
-}
-
-/// Hosts a thread's browser panel beside the chat and keeps its tab
-/// subscription alive while the thread is open, so agent-opened tabs show it.
-struct PreviewHost: ViewModifier {
-  let threadId: String
-  let cwd: String?
-  let editors: [String]
-  @Binding var shown: Bool
-  @Binding var surface: PanelSurface
-  @Environment(\.rpcConnection) var connection
-  @Environment(\.serverCapabilities) var capabilities
-  @Environment(\.inSidePane) var inSidePane
-  @State var model: PreviewModel?
-  @State var anchor = WindowAnchor()
-  @State var files: FilesModel?
-  @State var finder: FileFinder.Mode?
-  /// 0 until the user drags the edge.
-  @AppStorage("rightPanelWidth") var storedWidth: Double = 0
-  @State var liveWidth: Double?
-  @State var dragStart: Double?
-  @State var maximized = false
-  @State private var total: CGFloat = 0
-
-  /// Reading a file needs more room than the tree or a phone-sized page.
-  var width: Double { liveWidth ?? (storedWidth > 0 ? storedWidth : surface == .files && files?.current != nil ? 520 : 360) }
-
-  func body(content: Content) -> some View {
-    // Not `.inspector`: even hidden, it widens the window's minimum and clips the sidebar.
-    // A fixed width: the page frames' and tab strip's ideal widths would otherwise push the chat and sidebar out of the window.
-    // The panel lies over room kept for it, so maximizing it leaves the chat's layout alone.
-    HStack(spacing: 0) {
-      content.background(anchor).accessibilityHidden(maximized && shown)
-      if shown { Color.clear.frame(width: width) }
-    }
-    .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { total = $0 }
-    .overlay(alignment: .trailing) {
-      if shown {
-        panel
-          .frame(width: maximized ? max(total, 1) : width)
-          .background(Theme.background)
-          .clipped()
-          .shortcutAnchor("rightPanel")
-          .overlay(alignment: .leading) {
-            ZStack(alignment: .leading) {
-              HStack { Divider() }
-              if !maximized { resizeEdge }
-            }
-          }
-      }
-    }
-    .overlay {
-      if let finder, let files {
-        FileFinder(files: files, mode: finder, open: open, close: closeFinder)
-      }
-    }
-    .shortcutHandlers(inSidePane ? [:] : handlers)
-    .onChange(of: cwd) { files = nil }
-    .onReceive(NotificationCenter.default.publisher(for: .openFile)) { note in receive(note) }
-    .task(id: connection.map(ObjectIdentifier.init)) {
-      guard let connection, !inSidePane else { return }
-      let model = PreviewModel(connection: connection, threadId: threadId, capabilities: capabilities)
-      self.model = model
-      if files?.connection !== connection { files = nil }
-      openForDebug()
-      // `T3_PREVIEW_OPEN=<url>` or `server:<url>` opens a tab at launch, for scripted checks.
-      if let url = Debug.environment["T3_PREVIEW_OPEN"] {
-        show(.browser)
-        let server = url.hasPrefix("server:")
-        Task { await model.open(server ? String(url.dropFirst(7)) : url, runtime: server ? "server" : nil) }
-      }
-      await model.run()
-    }
-    .onChange(of: model?.revealCount) { _, count in
-      if (count ?? 0) > 0 { show(.browser) }
-    }
-    // Terminal links (⌘-click) open here.
-    .onReceive(NotificationCenter.default.publisher(for: .openInPreview)) { note in
-      guard note.userInfo?["threadId"] as? String == threadId, let url = note.userInfo?["url"] as? String, let model else { return }
-      show(.browser)
-      Task { await model.open(url) }
-    }
-    .onChange(of: shown) { _, shown in
-      if shown { makeRoom() } else { maximized = false }
-    }
-    // The viewer is wider than the tree; a drag is the user's own choice.
-    .onChange(of: width) { if shown, liveWidth == nil { makeRoom() } }
-  }
-
-  /// The chat keeps its minimum width, so a narrow window grows to fit the panel instead of clipping the sidebar.
-  private func makeRoom() {
-    let needed = 900 + width
-    guard let window = anchor.window, let screen = window.screen?.visibleFrame, window.frame.width < needed else { return }
-    var frame = window.frame
-    frame.size.width = max(frame.width, min(needed, screen.width))
-    frame.origin.x = max(screen.minX, min(frame.minX, screen.maxX - frame.width))
-    window.setFrame(frame, display: true)
-  }
-}
-
-extension PreviewHost {
-  /// The browser panel is this client's right panel: its tabs are the surfaces.
-  private var handlers: [String: () -> Bool] {
-    let toggle = { (target: PanelSurface) in
-      if shown, surface == target { shown = false } else { show(target) }
-      return true
-    }
-    return [
-      "preview.toggle": { toggle(.browser) },
-      "files.toggle": { toggle(.files) },
-      "filePicker.toggle": { find(.files) },
-      "projectSearch.toggle": { find(.contents) },
-      "rightPanel.toggle": {
-        if shown { shown = false } else { show(surface) }
-        return true
-      },
-      "rightPanel.toggleMaximized": {
-        if !shown { show(surface) }
-        maximized.toggle()
-        return true
-      },
-      "rightPanel.new": {
-        guard shown else { return false }
-        if surface == .files { return find(.files) }
-        guard let model else { return false }
-        Task { await model.open("", profileId: BrowserProfiles.defaultId == "default" ? nil : BrowserProfiles.defaultId) }
-        return true
-      },
-      // Closes the active tab; with none left, the panel.
-      "rightPanel.close": {
-        guard shown else { return false }
-        if surface == .files {
-          if let files, let source = files.selected { files.close(source) } else { shown = false }
-        } else if let model, let tabId = model.selected, model.current != nil {
-          Task { await model.close(tabId) }
-        } else {
-          shown = false
-        }
-        return true
-      },
-      "view.reopenClosed": {
-        if surface == .files, files?.reopenClosed() == true {
-          shown = true
-          return true
-        }
-        guard let model, model.reopenClosed() else { return false }
-        show(.browser)
-        return true
-      },
-    ]
-  }
-}
-
-/// Finds the hosting window; the panel can open while the app is in the background, with no key window.
-struct WindowAnchor: NSViewRepresentable {
-  final class Box { weak var view: NSView? }
-  let box = Box()
-  var window: NSWindow? { box.view?.window }
-  func makeNSView(context: Context) -> NSView {
-    let view = NSView()
-    box.view = view
-    return view
-  }
-  func updateNSView(_ view: NSView, context: Context) {}
 }

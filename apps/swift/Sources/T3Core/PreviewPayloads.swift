@@ -44,6 +44,21 @@ public enum Preview {
     return (loopback ? "http://" : "https://") + text
   }
 
+  /// What the address bar goes to: an address, or a search for anything else (preview.ts `resolveAddressBarInput`).
+  public static func address(_ input: String, search: String = "https://duckduckgo.com/?q=") -> String? {
+    let text = input.trimmingCharacters(in: .whitespacesAndNewlines)
+    guard !text.isEmpty else { return nil }
+    func matches(_ pattern: String) -> Bool { text.range(of: pattern, options: [.regularExpression, .caseInsensitive]) != nil }
+    let host = #"([a-z\d-]+\.)*localhost\.?|\d{1,3}(\.\d{1,3}){3}|\[[\da-f:.]+\]"#
+    let isAddress =
+      matches("^[a-z][a-z0-9+.-]*://") || !matches(#"\s"#)
+      && (matches("^(\(host))(:\\d+)?([/?#]|$)") || matches(#"^[^/?#:@\s]+:\d+([/?#]|$)"#) || matches(#"^[^./?#:@\s]+(\.[^./?#:@\s]+)+\.?([/?#]|$)"#))
+    if isAddress { return normalize(text) }
+    var allowed = CharacterSet.alphanumerics
+    allowed.insert(charactersIn: "-_.!~*'()")
+    return search + (text.addingPercentEncoding(withAllowedCharacters: allowed) ?? text)
+  }
+
   /// `preview.open`. Without `runtime` this client hosts the tab (the desktop
   /// runtime); `"server"` runs it in the environment's browser.
   public static func open(threadId: String, url: String?, profileId: String? = nil, runtime: String? = nil) -> JSON {

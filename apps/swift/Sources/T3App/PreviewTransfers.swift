@@ -162,70 +162,15 @@ struct DownloadBar: View {
   let dismiss: () -> Void
 
   var body: some View {
-    HStack(spacing: 8) {
+    HStack(spacing: Zoom.px(8)) {
       Icon(.download, size: 14).accessibilityHidden(true)
       Text(download.name).lineLimit(1).truncationMode(.middle)
-      if let bytes = download.bytes { Text(Int64(bytes).formatted(.byteCount(style: .file))).foregroundStyle(.secondary) }
-      Spacer()
-      Button("Save…", action: save)
-      if download.bytes != nil { Button("Dismiss", icon: .x, action: dismiss).labelStyle(.iconOnly) }
+      if let bytes = download.bytes { Text(Int64(bytes).formatted(.byteCount(style: .file))).foregroundStyle(Theme.mutedForeground) }
+      Spacer(minLength: 0)
+      WebButton("Download", variant: .outline, size: .xs, action: save)
+      WebButton(icon: .x, label: "Dismiss", size: .iconXs, action: dismiss)
     }
-    .font(.caption).buttonStyle(.borderless).padding(8).background(.bar)
-  }
-}
-
-struct PreviewTabMenu: View {
-  let model: PreviewModel
-  let tab: JSON
-
-  var body: some View {
-    let tabId = tab["tabId"]?.string ?? ""
-    let url = tab["navStatus"]?["url"]?.string
-    Button("Reload") { Task { await model.reload(tab) } }.disabled(url == nil)
-    Button("Duplicate Tab") { Task { await model.duplicate(tab) } }
-    if let url {
-      Button("Copy Address") {
-        NSPasteboard.general.clearContents()
-        NSPasteboard.general.setString(url, forType: .string)
-      }
-    }
-    Divider()
-    Button("Close Tab") { Task { await model.close(tabId) } }
-    Button("Close Other Tabs") {
-      let others = model.tabs.compactMap { $0["tabId"]?.string }.filter { $0 != tabId }
-      Task { for other in others { await model.close(other) } }
-    }
-    .disabled(model.tabs.count < 2)
-  }
-}
-
-/// `preview.find` for a page this app hosts.
-struct PageFindBar: View {
-  let webView: WKWebView
-  let close: () -> Void
-  @State private var query = ""
-  @State private var missing = false
-  @FocusState private var focused: Bool
-
-  var body: some View {
-    HStack(spacing: 6) {
-      TextField("Find on page", text: $query).textFieldStyle(.roundedBorder).focused($focused).onSubmit { find() }
-      if missing { Text("Not found").font(.caption).foregroundStyle(.secondary) }
-      Button("Previous match", icon: .chevronUp) { find(backwards: true) }
-      Button("Next match", icon: .chevronDown) { find() }
-      Button("Done", action: close).keyboardShortcut(.cancelAction)
-    }
-    .labelStyle(.iconOnly).buttonStyle(.borderless).padding(6).background(.bar)
-    .onAppear { focused = true }
-    .onChange(of: query) { missing = false }
-  }
-
-  private func find(backwards: Bool = false) {
-    guard !query.isEmpty else { return }
-    let configuration = WKFindConfiguration()
-    configuration.backwards = backwards
-    configuration.wraps = true
-    webView.find(query, configuration: configuration) { result in missing = !result.matchFound }
+    .textStyle(.xs).padding(.horizontal, Zoom.px(8)).padding(.vertical, Zoom.px(4)).divider(.bottom)
   }
 }
 

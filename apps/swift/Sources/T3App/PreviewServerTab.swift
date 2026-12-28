@@ -132,63 +132,48 @@ struct ServerTabView: View {
   let model: PreviewModel
   let tab: JSON
   @State private var stream = ServerTabStream()
-  @State private var address = ""
   @State private var promptText = ""
   @State private var username = ""
   @State private var password = ""
   @State private var picker = FilePicker()
-  @FocusState private var addressFocused: Bool
+  @State private var addressFocused = false
 
   private var tabId: String { tab["tabId"]?.string ?? "" }
+  private var status: JSON? { tab["navStatus"] }
+  private var url: String { status?["url"]?.string ?? "" }
+  private var zoom: Double { tab["zoomFactor"]?.number ?? 1 }
 
   var body: some View {
     VStack(spacing: 0) {
-      HStack(spacing: 6) {
-        Button { stream.send(["type": "history", "delta": -1]) } label: { Icon(.arrowLeft, size: 14) }
-          .disabled(!stream.controlling || tab["canGoBack"]?.bool != true)
-          .accessibilityLabel("Back")
-        Button { stream.send(["type": "history", "delta": 1]) } label: { Icon(.arrowRight, size: 14) }
-          .disabled(!stream.controlling || tab["canGoForward"]?.bool != true)
-          .accessibilityLabel("Forward")
-        Button { stream.send(["type": "reload"]) } label: { Icon(.refreshCw, size: 14) }.disabled(!stream.controlling)
-          .accessibilityLabel("Reload")
-        TextField("URL", text: $address)
-          .textFieldStyle(.roundedBorder)
-          .disabled(!stream.controlling)
-          .focused($addressFocused)
-          .onSubmit { if let url = Preview.normalize(address) { stream.send(["type": "navigate", "url": .string(url)]) } }
-        controlButton
-        PreviewViewMenu(
-          zoom: tab["zoomFactor"]?.number ?? 1, appearance: tab["colorScheme"]?.string ?? "system", viewport: tab["viewport"],
-          setZoom: { zoom in adjust(Preview.adjust(threadId: model.threadId, tabId: tabId, zoomFactor: zoom)) },
+      PreviewChromeRow(
+        url: url, loading: status?["_tag"]?.string == "Loading", canGoBack: stream.controlling && tab["canGoBack"]?.bool == true,
+        canGoForward: stream.controlling && tab["canGoForward"]?.bool == true, refreshDisabled: url.isEmpty || !stream.controlling,
+        addressDisabled: !stream.controlling, addressFocused: $addressFocused, back: { stream.send(["type": "history", "delta": -1]) },
+        forward: { stream.send(["type": "history", "delta": 1]) }, refresh: { stream.send(["type": "reload"]) }, stop: {},
+        submit: navigate
+      ) {
+        PreviewMoreMenu(
+          enabled: !url.isEmpty, zoom: zoom, appearance: tab["colorScheme"]?.string ?? "system", viewport: tab["viewport"],
+          profile: PreviewPanel.profile(tab), setZoom: setZoom,
           setAppearance: { scheme in adjust(Preview.adjust(threadId: model.threadId, tabId: tabId, colorScheme: scheme)) },
-          setViewport: { viewport in
-            Task { await model.call("preview.resize", Preview.resize(threadId: model.threadId, tabId: tabId, viewport: viewport)) }
-          },
-          hardReload: { adjust(Preview.adjust(threadId: model.threadId, tabId: tabId, hardReload: true)) },
-          clear: { kind in adjust(Preview.adjust(threadId: model.threadId, tabId: tabId, clear: kind)) })
+          setViewport: resize, hardReload: { adjust(Preview.adjust(threadId: model.threadId, tabId: tabId, hardReload: true)) },
+          clear: { kind in adjust(Preview.adjust(threadId: model.threadId, tabId: tabId, clear: kind)) },
+          manageProfiles: { PreviewPanel.profileEntries(model) })
       }
-      .buttonStyle(.borderless)
-      .padding(6)
+      if PreviewDevices.isFixed(tab["viewport"]), let viewport = tab["viewport"] { PreviewDeviceToolbar(viewport: viewport, change: resize) }
+      controlBar
       if let dialog = stream.dialog { dialogBar(dialog) }
-      ForEach(stream.downloads + failedDownload) { download in
-        DownloadBar(download: download) {
-          let id = tabId
-          Task { await model.save(download, tabId: id) }
-        } dismiss: {
-          stream.downloads.removeAll { $0.id == download.id }
-        }
+      ForEach(stream.downloads) { download in
+        DownloadBar(download: download) { save(download) } dismiss: { stream.downloads.removeAll { $0.id == download.id } }
       }
       ZStack {
-        Color(nsColor: .windowBackgroundColor)
+        Theme.background
         StreamCanvas(stream: stream)
-        if let status = stream.status {
-          Text(status).font(.caption).foregroundStyle(.secondary).padding(6).background(.bar, in: .rect(cornerRadius: 6))
-        }
+        if let status = stream.status { Text(status).textStyle(.sm).foregroundStyle(Theme.mutedForeground) }
+        overlay
       }
+      .overlay(alignment: .topTrailing) { PreviewZoomIndicator(zoom: zoom) }
     }
-    .onAppear { address = tab["navStatus"]?["url"]?.string ?? "" }
-    .onChange(of: tab["navStatus"]?["url"]?.string) { _, url in address = url ?? "" }
     .onChange(of: stream.popup) { _, popup in if let popup { model.selected = popup } }
     .onChange(of: stream.chooser) { _, chooser in
       picker.show(chooser) { files, id in
@@ -199,52 +184,62 @@ struct ServerTabView: View {
     .onDisappear { picker.close() }
     .task { await stream.run(connection: model.connection, threadId: model.threadId, tabId: tabId) }
     .shortcutHandlers(
-      PreviewViewMenu.handlers(
-        zoom: tab["zoomFactor"]?.number ?? 1,
-        setZoom: { zoom in adjust(Preview.adjust(threadId: model.threadId, tabId: tabId, zoomFactor: zoom)) },
-        reload: { stream.send(["type": "reload"]) }, focusURL: { addressFocused = true }))
+      PreviewMoreMenu.handlers(
+        zoom: zoom, setZoom: setZoom, reload: { stream.send(["type": "reload"]) }, focusURL: { addressFocused = true }))
   }
 
-  private var controlButton: some View {
+  /// A page address that turned out to be a download has no page to show.
+  @ViewBuilder private var overlay: some View {
+    if url.isEmpty {
+      PreviewStart(model: model) { navigate($0) }.background(Theme.background)
+    } else if status?["_tag"]?.string == "LoadFailed" {
+      let download = status?["download"]
+      PreviewUnreachable(
+        url: url, code: status?["code"]?.int ?? 0, reason: status?["description"]?.string ?? "",
+        fileName: download?["id"]?.string == nil ? nil : download?["fileName"]?.string ?? "download",
+        reload: { adjust(Preview.adjust(threadId: model.threadId, tabId: tabId, hardReload: true)) },
+        save: { if let id = download?["id"]?.string { save(.init(id: id, name: download?["fileName"]?.string ?? "download", bytes: nil)) } })
+    }
+  }
+
+  private var controlBar: some View {
     let label: String =
       switch stream.controller {
-      case "you": "Release control"
-      case "agent": "Take control from agent"
+      case nil: "Connecting..."
+      case _ where !stream.canOperate: "Read-only"
+      case "you": "You have control"
+      case "agent": "Agent has control"
       case "another-viewer": "Another viewer has control"
-      default: "Take control"
+      default: "Watching"
       }
-    return Button {
-      stream.send(["type": .string(stream.controlling ? "releaseControl" : "takeControl")])
-    } label: {
-      Icon(stream.controlling ? .circleStop : .mousePointer2, size: 14)
-        .foregroundStyle(stream.controlling ? Theme.primary : .primary)
+    return HStack(spacing: Zoom.px(8)) {
+      Text(label).textStyle(.xs).foregroundStyle(Theme.mutedForeground)
+      Spacer(minLength: 0)
+      if stream.controller != nil, stream.canOperate {
+        WebButton(stream.controlling ? "Release control" : "Take control", variant: .outline, size: .xs) {
+          stream.send(["type": .string(stream.controlling ? "releaseControl" : "takeControl")])
+        }
+        .disabled(stream.controller == "another-viewer")
+      }
     }
-    .help(label)
-    .accessibilityLabel(label)
-    .disabled(!stream.canOperate || stream.controller == "another-viewer")
+    .padding(.horizontal, Zoom.px(8)).padding(.vertical, Zoom.px(4)).padding(.bottom, Theme.borderWidth).divider(.bottom)
   }
 
   private func dialogBar(_ dialog: JSON) -> some View {
-    HStack(spacing: 6) {
-      Text(dialog["message"]?.string ?? "").font(.caption).lineLimit(3)
-      if dialog["type"]?.string == "prompt" {
-        TextField(dialog["defaultValue"]?.string ?? "", text: $promptText).textFieldStyle(.roundedBorder)
-      }
+    HStack(spacing: Zoom.px(8)) {
+      Text(dialog["message"]?.string ?? "").textStyle(.xs).foregroundStyle(Theme.foreground).lineLimit(3)
+      if dialog["type"]?.string == "prompt" { WebInput(dialog["defaultValue"]?.string ?? "", text: $promptText, size: .sm) }
       if dialog["authChallengeId"] != nil {
-        TextField("Username", text: $username).textFieldStyle(.roundedBorder)
-        SecureField("Password", text: $password).textFieldStyle(.roundedBorder)
+        WebInput("Username", text: $username, size: .sm)
+        WebInput("Password", text: $password, size: .sm, secure: true)
       }
-      Spacer()
+      Spacer(minLength: 0)
       if dialog["type"]?.string != "alert" {
-        Button("Cancel") { answer(dialog, accept: false) }
+        WebButton("Cancel", variant: .outline, size: .xs) { answer(dialog, accept: false) }
       }
-      Button("OK") {
-        answer(dialog, accept: true)
-      }
+      WebButton("OK", size: .xs) { answer(dialog, accept: true) }
     }
-    .controlSize(.small)
-    .padding(6)
-    .background(.bar)
+    .padding(Zoom.px(8)).divider(.bottom)
   }
 
   private func answer(_ dialog: JSON, accept: Bool) {
@@ -253,12 +248,19 @@ struct ServerTabView: View {
     (promptText, username, password) = ("", "", "")
   }
 
-  /// A page address that turned out to be a download has no page to show.
-  private var failedDownload: [ServerTabStream.Download] {
-    guard let download = tab["navStatus"]?["download"], let id = download["id"]?.string,
-      !stream.downloads.contains(where: { $0.id == id })
-    else { return [] }
-    return [.init(id: id, name: download["fileName"]?.string ?? "download", bytes: nil)]
+  private func navigate(_ text: String) {
+    if let url = Preview.address(text) { stream.send(["type": "navigate", "url": .string(url)]) }
+  }
+
+  private func save(_ download: ServerTabStream.Download) {
+    let id = tabId
+    Task { await model.save(download, tabId: id) }
+  }
+
+  private func setZoom(_ zoom: Double) { adjust(Preview.adjust(threadId: model.threadId, tabId: tabId, zoomFactor: zoom)) }
+
+  private func resize(_ viewport: JSON) {
+    Task { await model.call("preview.resize", Preview.resize(threadId: model.threadId, tabId: tabId, viewport: viewport)) }
   }
 
   private func adjust(_ payload: JSON) {
