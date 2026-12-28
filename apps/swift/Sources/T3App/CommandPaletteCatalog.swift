@@ -273,6 +273,11 @@ import T3Core
           searchTerms: ["files", "file tree", "explorer", "right panel"],
           action: .run { perform { Shortcuts.shared.run("files.toggle") } }),
       ]
+      items.append(
+        PaletteItem(
+          id: "action:copy-thread-link", title: "Copy link to thread", icon: .symbol("link"),
+          searchTerms: ["copy", "thread link", "share", "url"],
+          action: .run { perform { Shortcuts.shared.run("thread.copyLink") } }))
         // threadReference.ts: the pull request's URL, else the thread ID.
       let pullRequest = thread.pullRequestLinks.first?.url
       let reference = pullRequest ?? thread.threadId

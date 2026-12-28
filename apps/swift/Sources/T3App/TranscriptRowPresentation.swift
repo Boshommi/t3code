@@ -34,14 +34,8 @@ extension TranscriptRow {
         label: "Context handoff", detail: item["summary"]?.string ?? "\(from) → \(to)",
         danger: item["status"]?.string == "failed")
     case "compaction":
-      let label =
-        switch item["status"]?.string {
-        case "failed": "Context compaction failed"
-        case "cancelled", "interrupted": "Context compaction stopped"
-        case "pending", "running", "waiting": "Compacting context"
-        default: "Context compacted"
-        }
-      return Lifecycle(label: label, detail: item["summary"]?.string ?? "")
+      let compaction = TimelineNotice.compaction(item)
+      return Lifecycle(label: compaction.label, detail: compaction.detail)
     default:
       return nil
     }

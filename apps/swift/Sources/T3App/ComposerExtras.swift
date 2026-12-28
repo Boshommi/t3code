@@ -9,10 +9,14 @@ struct WorkingRow: View {
   static let id = "working-indicator-row"
   /// Work start in ms since 1970 (`ThreadModel.runStartedAt`).
   let startedAt: Double?
+  /// What the provider is doing before it can work ("Starting Codex").
+  var starting: String?
 
   var body: some View {
     HStack {
-      if let startedAt {
+      if let starting {
+        Text("\(starting)…")
+      } else if let startedAt {
         TimelineView(.periodic(from: .now, by: 1)) { context in
           Text("Working for \(Self.elapsed(from: startedAt, to: context.date))")
         }

@@ -18,6 +18,8 @@ struct ThreadContext {
   var threadTitle: (String) -> String? = { _ in nil }
   /// Another thread's shell from the server snapshot, for a subagent's live status.
   var threadShell: (String) -> JSON? = { _ in nil }
+  /// `server.getConfig` with the live settings, for the transcript's cards.
+  var config: JSON = .null
 }
 
 /// The web's thread details card (ThreadDetailsPanel.tsx): workspace, version control, lineage

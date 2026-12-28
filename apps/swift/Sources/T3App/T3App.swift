@@ -100,6 +100,7 @@ struct T3App: App {
         item("Mark as Read or Unread", "thread.toggleRead")
         item("Regenerate Title", "thread.regenerateTitle")
         item("Copy Reference", "thread.copyReference")
+        item("Copy Link to Thread", "thread.copyLink")
         Button("Link Issue…") { NotificationCenter.default.post(name: .linkIssue, object: nil) }
           .disabled(state.current?.thread == nil || state.current?.servesIssues != true)
         Divider()
@@ -374,7 +375,8 @@ struct RootView: View {
           cwd: thread.worktreePath ?? thread.projectId.flatMap { model.project($0)?["workspaceRoot"]?.string },
           connectionIssue: model.phase == .live || model.lastFailure.isEmpty ? nil : model.lastFailure,
           threadTitle: { id in model.snapshot?["threads"]?.array?.first { $0.id == id }?["title"]?.string },
-          threadShell: { id in model.snapshot?["threads"]?.array?.first { $0.id == id } }),
+          threadShell: { id in model.snapshot?["threads"]?.array?.first { $0.id == id } },
+          config: model.serverSettings.object == nil ? model.config : model.config.setting("settings", model.serverSettings)),
         openThread: { thread.follow($0) },
         sourceControl: { model.sourceControl(projectId: thread.projectId, threadId: thread.threadId, worktreePath: thread.worktreePath) },
         terminal: { model.terminal(projectId: thread.projectId, threadId: thread.threadId, worktreePath: thread.worktreePath) },

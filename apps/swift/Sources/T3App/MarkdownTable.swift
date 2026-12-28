@@ -6,12 +6,20 @@ import T3Core
 /// one scrolls sideways at its natural width.
 struct MarkdownTableView: View {
   let table: MarkdownBlock.Table
+  /// At its own width and never scrolling, for an image of the whole table.
+  var natural = false
   @Environment(\.findMark) private var findMark
 
   var body: some View {
-    ViewThatFits(in: .horizontal) {
-      grid(fill: true)
-      ScrollView(.horizontal) { grid(fill: false) }
+    Group {
+      if natural {
+        grid(fill: false).fixedSize()
+      } else {
+        ViewThatFits(in: .horizontal) {
+          grid(fill: true)
+          ScrollView(.horizontal) { grid(fill: false) }
+        }
+      }
     }
     .font(.scaled(12))
     .lineSpacing(Zoom.px(2))

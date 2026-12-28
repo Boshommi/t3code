@@ -69,7 +69,8 @@ struct TranscriptDocument: NSViewRepresentable {
   /// Where a citation of this transcript points, and what takes it (the composer).
   var citeSource: (environmentId: String, threadId: String)?
   var onCite: (AssistantCitation) -> Void = { _ in }
-  /// Context menu items for the link under the pointer.
+  /// Links in the text: opening one (false leaves it to the system), and its menu items.
+  var openLink: (String) -> Bool = { _ in false }
   var linkMenu: (String) -> [TranscriptMenuItem] = { _ in [] }
   /// The reader neared the top while a loader segment is present.
   let reachedTop: () -> Void
@@ -121,6 +122,7 @@ struct TranscriptDocument: NSViewRepresentable {
     private var onFollowing: (Bool) -> Void = { _ in }
     private var citeSource: (environmentId: String, threadId: String)?
     private var onCite: (AssistantCitation) -> Void = { _ in }
+    private var openLink: (String) -> Bool = { _ in false }
     private var linkMenu: (String) -> [TranscriptMenuItem] = { _ in [] }
     private let citeButton = NSHostingView(rootView: CiteButton(action: {}))
     private var pendingCitation: AssistantCitation?
@@ -192,7 +194,7 @@ struct TranscriptDocument: NSViewRepresentable {
       onFollowing = next.onFollowing
       citeSource = next.citeSource
       onCite = next.onCite
-      linkMenu = next.linkMenu
+      (openLink, linkMenu) = (next.openLink, next.linkMenu)
       connection = next.connection
       rail.select = next.jump
       if next.layout != layout {
@@ -272,7 +274,9 @@ struct TranscriptDocument: NSViewRepresentable {
       placed = next
       reindex()
       let present = Set(newIds)
-      for (id, widget) in widgets where !present.contains(id) {
+      // An answered card's row lives on as text, without its view.
+      let hosted = Set(next.filter(\.widget).map(\.id))
+      for (id, widget) in widgets where !hosted.contains(id) {
         widget.host.view.removeFromSuperview()
         widgets[id] = nil
       }
@@ -401,7 +405,7 @@ struct TranscriptDocument: NSViewRepresentable {
           .fixedSize(horizontal: false, vertical: true)
           .font(Theme.Text.sm)
           .environment(\.rpcConnection, connection)
-          .environment(\.openURL, OpenURLAction { FileLinks.open($0) ? .handled : .systemAction }))
+          .environment(\.openURL, OpenURLAction { [weak self] in self?.openLink($0.absoluteString) == true ? .handled : .systemAction }))
       widget.measure(width: style.laneWidth)
       return widget
     }
@@ -656,37 +660,59 @@ struct TranscriptDocument: NSViewRepresentable {
       let rect = rect(ofSegment: index)
       let height = style.px(24)
       let gap = (layout?.spacing ?? 0) + style.px(28)
+      let tables = tables(inSegment: index)
+      let copyTable = MessageActionsBar.Action(label: "Copy table", icon: "tablecells") { TableCopy.popUp(tables) }
       actionsBar.rootView = MessageActionsBar(
-        actions: segment.actions, visible: true, alignment: segment.trailingActions ? .trailing : .leading)
+        actions: segment.actions + (tables.isEmpty ? [] : [copyTable]), visible: true, alignment: segment.trailingActions ? .trailing : .leading)
       actionsBar.frame = NSRect(
         x: textView.textContainerOrigin.x, y: rect.maxY - gap + style.px(2), width: style.laneWidth, height: height)
       actionsBar.isHidden = false
     }
 
-    private func menuItems(at point: NSPoint) -> [NSMenuItem] {
-      guard let index = segmentIndex(at: point), let segment = segmentsById[placed[index].id] else { return [] }
-      let entries =
-        segment.actions.map { action in TranscriptMenuItem(title: action.label, run: action.run) } + segment.menu
-      return ((link(at: point).map(linkMenu) ?? []) + entries).map(MenuAction.item)
+    /// Read from the text on hover, so no publish has to look for tables.
+    private func tables(inSegment index: Int) -> [MarkdownBlock.Table] {
+      var tables: [MarkdownBlock.Table] = []
+      storage.enumerateAttribute(.transcriptTable, in: NSRange(location: starts[index], length: placed[index].length)) { value, _, _ in
+        if let box = value as? TableBox { tables.append(box.table) }
+      }
+      return tables
     }
 
-    private func link(at point: NSPoint) -> String? {
+    private func menuItems(at point: NSPoint) -> [NSMenuItem] {
+      guard let index = segmentIndex(at: point), let segment = segmentsById[placed[index].id] else { return [] }
+      var entries: [TranscriptMenuItem] = []
+      if let character = character(at: point) {
+        if let link = storage.attribute(.link, at: character, effectiveRange: nil) as? URL, link.scheme != TranscriptTextBuilder.scheme {
+          entries += linkMenu(link.absoluteString)
+        }
+        if let box = storage.attribute(.transcriptTable, at: character, effectiveRange: nil) as? TableBox {
+          entries += TableCopy.items(box.table)
+        }
+      }
+      entries +=
+        segment.actions.map { action in TranscriptMenuItem(title: action.label, run: action.run) } + segment.menu
+      return entries.map(MenuAction.item)
+    }
+
+    /// The character drawn under `point`; nil past the end of a line.
+    private func character(at point: NSPoint) -> Int? {
       let origin = textView.textContainerOrigin
       let local = NSPoint(x: point.x - origin.x, y: point.y - origin.y)
-      guard storage.length > 0 else { return nil }
       let glyph = layoutManager.glyphIndex(for: local, in: container)
-      guard layoutManager.boundingRect(forGlyphRange: NSRange(location: glyph, length: 1), in: container).contains(local) else { return nil }
-      let index = layoutManager.characterIndexForGlyph(at: glyph)
-      guard index < storage.length else { return nil }
-      let link = storage.attribute(.link, at: index, effectiveRange: nil)
-      return (link as? URL)?.absoluteString ?? link as? String
+      guard storage.length > 0,
+        layoutManager.boundingRect(forGlyphRange: NSRange(location: glyph, length: 1), in: container).contains(local)
+      else { return nil }
+      return layoutManager.characterIndexForGlyph(at: glyph)
     }
 
     // MARK: Links
 
     func textView(_ textView: NSTextView, clickedOnLink link: Any, at charIndex: Int) -> Bool {
-      guard let url = link as? URL ?? (link as? String).flatMap(URL.init(string:)) else { return false }
-      guard url.scheme == TranscriptTextBuilder.scheme else { return FileLinks.open(url) }
+      guard let url = link as? URL ?? (link as? String).flatMap(URL.init(string:)),
+        url.scheme == TranscriptTextBuilder.scheme
+      else {
+        return openLink((link as? URL)?.absoluteString ?? link as? String ?? "")
+      }
       let path = url.pathComponents
       if path.count == 3, let action = links[path[1]]?[path[2]] { action() }
       return true
@@ -727,6 +753,18 @@ final class TranscriptTextView: NSTextView {
   /// After a drag selection ends: NSTextView tracks the drag inside `mouseDown`.
   var selectionSettled: () -> Void = {}
   private var tracking: NSTrackingArea?
+
+  /// A double-click on inline code takes the whole snippet, not one word of it.
+  override func selectionRange(forProposedRange proposed: NSRange, granularity: NSSelectionGranularity) -> NSRange {
+    if granularity == .selectByWord, let storage = textStorage, proposed.location < storage.length {
+      let whole = NSRange(location: 0, length: storage.length)
+      var code = NSRange()
+      if storage.attribute(.transcriptCode, at: proposed.location, longestEffectiveRange: &code, in: whole) != nil {
+        return proposed.length == 0 ? code : NSUnionRange(code, super.selectionRange(forProposedRange: proposed, granularity: granularity))
+      }
+    }
+    return super.selectionRange(forProposedRange: proposed, granularity: granularity)
+  }
 
   override func mouseDown(with event: NSEvent) {
     super.mouseDown(with: event)
@@ -780,7 +818,7 @@ final class TranscriptTextView: NSTextView {
 }
 
 /// Runs a closure from an `NSMenuItem`.
-@MainActor private final class MenuAction: NSObject {
+@MainActor final class MenuAction: NSObject {
   let run: () -> Void
   init(_ run: @escaping () -> Void) { self.run = run }
   @objc func runAction() { run() }

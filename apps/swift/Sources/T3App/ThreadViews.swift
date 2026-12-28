@@ -40,6 +40,9 @@ struct ThreadView: View {
   @State private var showingDetailsPopover = false
   /// The prompt "Edit from here" is confirming.
   @State private var rewinding: TranscriptRow?
+  /// The MCP server being signed in to, and those signed in since the thread opened.
+  @State private var signingIn: McpSignInTarget?
+  @State private var signedIn: Set<String> = []
   @FocusState private var findFocused: Bool
 
   static let page = Int(ProcessInfo.processInfo.environment["T3_WINDOW"] ?? "") ?? 60
@@ -73,6 +76,9 @@ struct ThreadView: View {
       }))
     }
     let (running, hasWorktree, extras) = (model.running, model.hasWorktree, model.extras)
+    let settings = context.config["settings"]
+    let cardState = Self.hash(
+      settings?["dismissedMcpSignIns"], settings?["disabledAgentMcpServers"], settings?["secretProviders"], signedIn)
     for item in items {
       if let fold = item.fold {
         let open = expanded.contains(item.id)
@@ -84,19 +90,32 @@ struct ThreadView: View {
       } else if let row = item.row {
         let version = Self.hash(
           row.revision, row.kind, row.title, row.streaming, running, hasWorktree, extras.revertTargets[row.id],
-          extras.resumableRunId == row.runId, row.handoff == nil ? 0 : providers.count)
+          extras.resumableRunId == row.runId, row.handoff == nil && row.user?.modelSwitch == nil ? 0 : providers.count,
+          expanded.contains(row.id), model.isPinned(row, environmentId: context.environmentId),
+          row.kind == .card || row.kind == .line ? cardState : 0, row.request?.id == numberedRequest)
         segments += self.segments(for: row, version: version)
       }
     }
     if model.working {
-      segments.append(.init(id: WorkingRow.id, version: Self.hash(model.runStartedAt), body: .widget {
-        AnyView(WorkingRow(startedAt: model.runStartedAt))
+      segments.append(.init(id: WorkingRow.id, version: Self.hash(model.runStartedAt, startingLabel), body: .widget {
+        AnyView(WorkingRow(startedAt: model.runStartedAt, starting: startingLabel))
       }))
     }
     return segments
   }
 
-  private static func hash(_ values: AnyHashable...) -> Int { values.hashValue }
+  private var startingLabel: String? {
+    model.startup.map { startup in
+      TimelineNotice.starting(provider: providers.first { $0.id == startup.instanceId }?.name, phase: startup.phase)
+    }
+  }
+
+  /// The question that number keys answer: the oldest one waiting.
+  private var numberedRequest: String? {
+    model.pendingRequests.first { if case .input = $0.kind { !$0.gone } else { false } }?.id
+  }
+
+  private static func hash(_ values: AnyHashable?...) -> Int { values.hashValue }
 
   /// The details card floats over the canvas's top-right corner, as on the
   /// web, and the lane moves left of it; see `ChatCanvasMetrics`.
@@ -135,7 +154,9 @@ struct ThreadView: View {
   /// viewport's, paging it into the window first if needed.
   /// A citation chip's target: the quoted message, unfolded if a finished turn hides it.
   private func jump(toMessage messageId: String) {
-    guard let row = model.rows.first(where: { $0.messageId == messageId && $0.kind == .assistant }) else { return }
+    guard let row = model.rows.first(where: { $0.messageId == messageId && $0.kind == .assistant }) else {
+      return page(to: messageId)
+    }
     if let folded = model.timeline.first(where: { $0.fold?.hidden.contains { $0.id == row.id } == true }) {
       expanded.insert(folded.id)
       guard let position = model.timeline.firstIndex(where: { $0.id == folded.id }) else { return }
@@ -144,6 +165,27 @@ struct ThreadView: View {
       return
     }
     jump(to: row.id)
+  }
+
+  /// An old answer may not be loaded; `find` pages this far too.
+  private func page(to messageId: String) {
+    guard model.hasMoreHistory else { return model.error = "That response is no longer in this thread." }
+    Task {
+      for _ in 0..<20 where model.hasMoreHistory && !model.rows.contains(where: { $0.messageId == messageId }) {
+        await model.loadEarlier()
+      }
+      if model.rows.contains(where: { $0.messageId == messageId && $0.kind == .assistant }) {
+        jump(toMessage: messageId)
+      } else {
+        model.error = "Could not find that response in this thread."
+      }
+    }
+  }
+
+  private var links: ChatLinkActions {
+    ChatLinkActions(
+      connection: model.connection, cwd: context.cwd, editors: context.editors, environmentId: context.environmentId,
+      openThread: openThread, report: { model.error = $0 })
   }
 
   private func jump(to id: String) {
@@ -183,11 +225,18 @@ struct ThreadView: View {
           Text(error).font(Theme.Text.xs).foregroundStyle(Theme.error).lineLimit(3)
         }
         ThreadNow(thread: model)
+        ForEach(model.childRequests) { ChildRequestView(request: $0, parent: model, open: openThread) }
         ForEach(model.pendingRequests) { request in
-          PendingRequestView(request: request, thread: model)
+          if let position = model.timeline.lastIndex(where: { $0.id == request.itemId }) {
+            // The card sits on its timeline row; this points there while it is out of view.
+            if !following || position < model.timeline.count - 4 { RequestAttentionRow(request: request) { jump(to: request.itemId) } }
+          } else {
+            RequestCard(request: request, thread: model, takesKeys: request.id == numberedRequest)
+              .frame(maxWidth: Theme.chatContentMaxWidth)
+          }
         }
         if !model.queue.queued.isEmpty {
-          QueueView(thread: model)
+          QueueView(thread: model, threadTitle: context.threadTitle)
         }
         ComposerNotices(thread: model)
       }
@@ -198,7 +247,7 @@ struct ThreadView: View {
         ComposerView(
           settings: model.settings, providers: providers, running: model.running, handoffFrom: model.handoffFrom,
           assist: assist, thread: model, draftKey: model.app.map { $0.key + model.threadId },
-          threadPrompts: model.rows.suffix(40).reversed().filter { $0.kind == .user }.map {
+          threadPrompts: model.rows.suffix(40).reversed().filter { $0.user?.author == .user }.map {
             $0.body.trimmingCharacters(in: .whitespacesAndNewlines)
           },
           onSend: { text, images, delivery in await model.send(text, images: images, delivery: delivery) },
@@ -229,9 +278,11 @@ struct ThreadView: View {
           connection: connection, prompts: prompts, jump: jump(to:), onFollowing: { following = $0 },
           citeSource: context.environmentId.isEmpty ? nil : (context.environmentId, model.threadId),
           onCite: { citation in NotificationCenter.default.post(name: .composerCite, object: nil, userInfo: ["citation": citation, "threadId": model.threadId]) },
+          openLink: { links.open($0) },
           linkMenu: { href in
-            guard let path = DiffLink.path(href, cwd: context.cwd), let turn = model.latestTurn(changing: path) else { return [] }
-            return [TranscriptMenuItem(title: "Open Diff") { diffTarget = DiffTarget(scope: .turn(checkpointId: turn.checkpointId), path: turn.path) }]
+            guard let path = DiffLink.path(href, cwd: context.cwd), let turn = model.latestTurn(changing: path) else { return links.menu(href) }
+            let diff = TranscriptMenuItem(title: "Open Diff") { diffTarget = DiffTarget(scope: .turn(checkpointId: turn.checkpointId), path: turn.path) }
+            return [diff] + links.menu(href)
           }
         ) {
           Task {
@@ -328,6 +379,13 @@ struct ThreadView: View {
       // `T3_OPEN_DIFF=branch|unstaged` opens those scopes once the thread's folder is known.
       let scopes: [String: DiffScope] = ["branch": .branch, "unstaged": .unstaged]
       if let scope = Debug.environment["T3_OPEN_DIFF"].flatMap({ scopes[$0] }), context.cwd != nil { diffTarget = DiffTarget(scope: scope) }
+    }
+    .task(id: ObjectIdentifier(model.connection)) { await SessionScopes.shared.load(model.connection) }
+    .sheet(item: $signingIn) { target in
+      AgentSignInSheet(target: target, connection: model.connection) { done in
+        if done { signedIn.insert(target.server) }
+        signingIn = nil
+      }
     }
     .sheet(item: $diffTarget) { target in
       ThreadDiffView(thread: model, cwd: context.cwd, target: target) { diffTarget = nil }
@@ -438,6 +496,13 @@ struct ThreadView: View {
         NSPasteboard.general.setString(model.pullRequestLinks.first?.url ?? model.threadId, forType: .string)
         return true
       },
+      "thread.copyLink": {
+        guard !context.environmentId.isEmpty else { return false }
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(
+          ThreadLink.url(environmentId: context.environmentId, threadId: model.threadId), forType: .string)
+        return true
+      },
       // OpenInPickerShortcut.ts: the thread's folder in the preferred editor.
       "editor.openFavorite": {
         let preferred = UserDefaults.standard.string(forKey: "preferredEditor") ?? ""
@@ -497,9 +562,13 @@ struct ThreadView: View {
       let edit = model.extras.revertTargets[row.id] != nil && !model.running
       return (edit ? [.init(label: "Edit from here", icon: "arrow.uturn.backward") { rewinding = row }] : []) + [copy]
     }
-    guard !model.running, !model.extras.isProviderSubagent else { return [copy] }
+    let pinned = model.isPinned(row, environmentId: context.environmentId)
+    let pin = MessageActionsBar.Action(label: pinned ? "Unpin response" : "Pin response", icon: pinned ? "pin.slash" : "pin") {
+      model.togglePin(row, environmentId: context.environmentId)
+    }
+    guard !model.running, !model.extras.isProviderSubagent else { return row.messageId == nil ? [copy] : [copy, pin] }
     return [
-      copy,
+      copy, pin,
       .init(label: "Fork from this response", icon: "arrow.triangle.branch") {
         Task { if let id = await model.fork(runId: row.runId, sourceThreadId: row.sourceThreadId) { model.app?.open(threadId: id) } }
       },
@@ -520,28 +589,39 @@ struct ThreadView: View {
         id: row.id, version: version, body: .text { $0.notice(title: row.title, body: row.body, open: open) },
         menu: [TranscriptMenuItem(title: "Show Changes", run: open)])]
     }
+    if let request = row.request {
+      return [widget { RequestCard(request: request, thread: model, takesKeys: request.id == numberedRequest) }]
+    }
+    if row.kind == .card { return [widget { requestCard(row) }] }
+    if let line = row.line {
+      if let target = McpSignInTarget(row.item, threadId: model.threadId) {
+        return [widget { mcpRow(line, target) }]
+      }
+      return [self.line(line, row: row, version: version)]
+    }
     switch row.kind {
     case .divider:
       return [widget { dividerRow(row) }]
     case .user:
       let actions = messageActions(row)
       var segments: [TranscriptDocument.Segment] = []
-      if !row.attachments.isEmpty {
-        segments.append(.init(id: row.id + "#attachments", version: Self.hash(row.attachments.map(\.id)), body: .widget {
-          AnyView(
-            HStack(spacing: Zoom.px(6)) {
-              Spacer(minLength: Zoom.px(80))
-              ForEach(row.attachments) { AttachmentThumb(attachment: $0) }
-            })
+      if row.user?.freshContext == true {
+        segments.append(.init(id: row.id + "#session", version: 0, body: .widget {
+          AnyView(SystemDividerRow(icon: "sparkles", label: "New session"))
         }))
       }
-      let sender = row.senderThreadId
+      if let line = row.foreignLine(threadTitle: context.threadTitle) {
+        return segments + attachments(row) + [self.line(line, row: row, version: version, actions: actions)]
+      }
+      segments += attachments(row)
       segments.append(.init(id: row.id, version: version, body: .text { text in
-        if row.sentByAgent {
-          text.caption("Sent by another agent", action: sender.map { sender in { openThread(sender) } })
+        guard let user = row.user else { return }
+        if let sender = user.author.label(threadTitle: context.threadTitle) { text.caption(sender) }
+        if !user.text.isEmpty || !user.quotes.isEmpty { text.userBubble(user) { jump(toMessage: $0.messageId) } }
+        if let note = row.deliveryNote { text.caption(note) }
+        if let change = user.modelSwitch.map({ ModelSwitchNote.text($0, providers: providers) }), !change.isEmpty {
+          text.caption(change)
         }
-        if row.inputIntent == "steer" || row.inputIntent == "promoted_queued_to_steer" { text.caption("↳ Steer") }
-        if !row.body.isEmpty { text.bubble(row.body) { jump(toMessage: $0.messageId) } }
       }, actions: actions, trailingActions: true))
       return segments
     case _ where row.hasOutput:
@@ -575,14 +655,53 @@ struct ThreadView: View {
         text.append(
           shown, font: NSFontManager.shared.convert(text.style.font(13), toHaveTrait: .italicFontMask), color: text.muted,
           text.paragraph())
-      case .error:
-        text.append(row.body, font: text.style.font(14), color: NSColor(Theme.error), text.paragraph(lineSpacing: text.style.px(2)))
       case .todo:
         text.card(title: row.title, body: row.body)
       default:
         text.notice(title: row.title, body: row.body)
       }
     }, actions: actions, citeMessageId: row.kind == .assistant && !row.streaming ? row.messageId : nil)]
+  }
+
+  /// One line of status; one with more to say opens on click.
+  private func line(
+    _ line: TranscriptLine, row: TranscriptRow, version: Int, actions: [MessageActionsBar.Action] = []
+  ) -> TranscriptDocument.Segment {
+    let open = expanded.contains(row.id)
+    let toggle: (() -> Void)? = line.more.isEmpty ? nil : {
+      if expanded.remove(row.id) == nil { expanded.insert(row.id) }
+    }
+    return .init(id: row.id, version: version, body: .text { text in
+      text.line(line, open: line.threadId.map { thread in { openThread(thread) } }, expanded: open, toggle: toggle)
+    }, actions: open ? actions : [])
+  }
+
+  private func attachments(_ row: TranscriptRow) -> [TranscriptDocument.Segment] {
+    guard !row.attachments.isEmpty else { return [] }
+    return [.init(id: row.id + "#attachments", version: Self.hash(row.attachments.map(\.id)), body: .widget {
+      AnyView(SentAttachments(attachments: row.attachments, asCards: row.body.isEmpty))
+    })]
+  }
+
+  private func mcpRow(_ line: TranscriptLine, _ target: McpSignInTarget) -> some View {
+    McpSignInRow(
+      line: line, target: target, settings: context.config["settings"] ?? .null, signedIn: signedIn.contains(target.server)
+    ) { signingIn = target }
+  }
+
+  @ViewBuilder private func requestCard(_ row: TranscriptRow) -> some View {
+    let thread = row.sourceThreadId ?? model.threadId
+    switch row.item["type"]?.string {
+    case "secret_request":
+      SecretRequestCard(
+        threadId: thread, itemId: row.id, request: SecretRequest(row.item), sources: AnswerSecretSource.configured(context.config))
+    case "feedback_request":
+      FeedbackRequestCard(threadId: thread, itemId: row.id, item: row.item)
+    case "link_request", "handoff_request":
+      MachineRequestCard(threadId: thread, itemId: row.id, item: row.item)
+    default:
+      if let line = row.line, let target = McpSignInTarget(row.item, threadId: model.threadId) { mcpRow(line, target) }
+    }
   }
 
   @ViewBuilder private func dividerRow(_ row: TranscriptRow) -> some View {

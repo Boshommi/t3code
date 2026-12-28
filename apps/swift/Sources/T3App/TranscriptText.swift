@@ -88,6 +88,7 @@ struct TranscriptMenuItem {
       if let intent = run.inlinePresentationIntent {
         if intent.contains(.code) {
           runFont = .monospacedSystemFont(ofSize: font.pointSize * 0.9, weight: .regular)
+          attributes[.transcriptCode] = NSObject()
         }
         if intent.contains(.stronglyEmphasized) { runFont = NSFontManager.shared.convert(runFont, toHaveTrait: .boldFontMask) }
         if intent.contains(.emphasized) { runFont = NSFontManager.shared.convert(runFont, toHaveTrait: .italicFontMask) }
@@ -191,6 +192,7 @@ struct TranscriptMenuItem {
   /// MarkdownTableView: 12px cells, semibold header, a rule under each row.
   /// A table too wide for the lane wraps its cells instead of scrolling.
   mutating func table(_ table: MarkdownBlock.Table) {
+    let start = text.length
     let grid = NSTextTable()
     grid.numberOfColumns = table.header.count
     grid.layoutAlgorithm = .automaticLayoutAlgorithm
@@ -220,44 +222,10 @@ struct TranscriptMenuItem {
           })
       }
     }
+    text.addAttribute(.transcriptTable, value: TableBox(table), range: NSRange(location: start, length: text.length - start))
   }
 
   // MARK: Rows
-
-  /// The web's user bubble: right-aligned, at most 80% of the content width,
-  /// as wide as its longest line.
-  /// A user message; each `[Assistant quote](…)` in it shows as a chip that opens the quoted message.
-  mutating func bubble(_ value: String, cite: ((AssistantCitation) -> Void)? = nil) {
-    let font = body
-    let pad = style.px(12)
-    let widest = min(Theme.chatContentMaxWidth * 0.8, style.laneWidth) - 2 * pad
-    let attributes: [NSAttributedString.Key: Any] = [.font: font, .foregroundColor: foreground]
-    let content = NSMutableAttributedString()
-    for part in AssistantCitation.parts(of: value) {
-      switch part {
-      case .text(let text):
-        content.append(NSAttributedString(string: text, attributes: attributes))
-      case .citation(let citation):
-        var chip: [NSAttributedString.Key: Any] = [
-          .font: style.font(12, weight: .medium), .foregroundColor: muted,
-          .backgroundColor: muted.withAlphaComponent(0.12), .toolTip: citation.text,
-        ]
-        if let cite { chip[.link] = link { cite(citation) } }
-        content.append(NSAttributedString(string: "\u{00A0}❝\u{00A0}\(citation.label)\u{00A0}", attributes: chip))
-      }
-    }
-    let natural = content
-      .boundingRect(with: CGSize(width: max(widest, 1), height: .greatestFiniteMagnitude), options: [.usesLineFragmentOrigin])
-      .width.rounded(.up) + 1
-    let width = min(natural, widest)
-    let block = DecoratedBlock(.box(fill: NSColor(Theme.accent), stroke: nil, radius: style.px(16)))
-    block.setValue(width, type: .absoluteValueType, for: .width)
-    for edge in [NSRectEdge.minX, .maxX, .minY, .maxY] {
-      block.setWidth(pad, type: .absoluteValueType, for: .padding, edge: edge)
-    }
-    block.setWidth(max(0, style.laneWidth - width - 2 * pad), type: .absoluteValueType, for: .margin, edge: .minX)
-    append(content, paragraph(lineSpacing: style.px(5)) { $0.textBlocks = [block] })
-  }
 
   /// A small right-aligned caption line, as over a user bubble.
   mutating func caption(_ value: String, action: (() -> Void)? = nil) {

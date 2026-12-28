@@ -1168,112 +1168,10 @@ private struct DraftAttachmentView: View {
   }
 }
 
-struct PendingRequestView: View {
-  let request: PendingRequest
-  let thread: ThreadModel
-  @State private var selections: [String: Set<String>] = [:]
-  @State private var custom: [String: String] = [:]
-
-  var body: some View {
-    VStack(alignment: .leading, spacing: Zoom.px(10)) {
-      switch request.kind {
-      case .approval(let kind, let prompt, let options):
-        Label(Self.title(kind), systemImage: "shield").font(Theme.Text.sm.weight(.semibold))
-          .labelStyle(TintedIconLabel(tint: Theme.warning))
-        Text(prompt).font(Theme.Text.mono).textSelection(.enabled).lineLimit(12)
-        HStack {
-          ForEach(options) { option in
-            Button(option.label) { Task { await thread.respond(to: request.id, decision: option.decision) } }
-              .buttonStyle(.bordered)
-              .tint(option.decision == "decline" || option.decision == "cancel" ? .red : nil)
-          }
-        }
-      case .input(let questions):
-        Label("The agent has a question", systemImage: "questionmark.bubble").font(Theme.Text.sm.weight(.semibold))
-          .labelStyle(TintedIconLabel(tint: Theme.warning))
-        ForEach(questions) { question in
-          VStack(alignment: .leading, spacing: Zoom.px(6)) {
-            Text(question.header).font(Theme.Text.sm.weight(.semibold))
-            Text(question.question)
-            ForEach(question.options) { option in
-              Toggle(isOn: binding(question, option.value)) {
-                VStack(alignment: .leading) {
-                  Text(option.label)
-                  if !option.description.isEmpty {
-                    Text(option.description).font(.ui(.caption)).foregroundStyle(.secondary)
-                  }
-                }
-              }
-              .toggleStyle(.checkbox)
-            }
-            if question.allowCustomAnswer {
-              TextField("Other answer", text: Binding(get: { custom[question.id] ?? "" }, set: { custom[question.id] = $0 }))
-                .textFieldStyle(.roundedBorder)
-            }
-          }
-        }
-        HStack {
-          Button("Submit") { Task { await submit(questions) } }
-            .buttonStyle(.borderedProminent)
-            .disabled(answers(questions) == nil)
-          Button("Dismiss") { Task { await thread.dismiss(request: request.id) } }
-        }
-      }
-    }
-    .font(Theme.Text.sm)
-    .padding(Zoom.px(12))
-    .composerDrawer(tint: Theme.warning)
-  }
-
-  static func title(_ kind: String) -> String {
-    switch kind {
-    case "command": "Run this command?"
-    case "file-change": "Apply these file changes?"
-    case "file-read": "Read this file?"
-    default: "Permission requested"
-    }
-  }
-
-  private func binding(_ question: PendingRequest.Question, _ value: String) -> Binding<Bool> {
-    Binding(
-      get: { selections[question.id]?.contains(value) == true },
-      set: { on in
-        var set = question.multiSelect ? selections[question.id] ?? [] : []
-        if on { set.insert(value) } else { set.remove(value) }
-        selections[question.id] = set
-        if on { custom[question.id] = "" }
-      })
-  }
-
-  /// apps/web/src/pendingUserInput.ts `resolvePendingUserInputAnswer`: free
-  /// text wins, then selected option values; every question needs an answer.
-  private func answers(_ questions: [PendingRequest.Question]) -> [String: JSON]? {
-    var result: [String: JSON] = [:]
-    for question in questions {
-      let text = (custom[question.id] ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-      let picked = question.options.map(\.value).filter { selections[question.id]?.contains($0) == true }
-      if question.allowCustomAnswer, !text.isEmpty {
-        result[question.id] = .string(text)
-      } else if question.multiSelect, !picked.isEmpty {
-        result[question.id] = .array(picked.map(JSON.string))
-      } else if let first = picked.first {
-        result[question.id] = .string(first)
-      } else {
-        return nil
-      }
-    }
-    return result
-  }
-
-  private func submit(_ questions: [PendingRequest.Question]) async {
-    guard let answers = answers(questions) else { return }
-    await thread.answer(request: request.id, answers: answers)
-  }
-}
-
 /// Messages waiting behind the active turn (QueuedRunsControl.tsx).
 struct QueueView: View {
   let thread: ThreadModel
+  var threadTitle: (String) -> String? = { _ in nil }
   @State private var editing: String?
   @State private var editText = ""
 
@@ -1302,7 +1200,7 @@ struct QueueView: View {
             }
             Button("Cancel") { editing = nil }
           } else {
-            Text(ComposerReferences.plain(AssistantCitation.plain(entry.text))).lineLimit(2).frame(maxWidth: .infinity, alignment: .leading)
+            QueuedText(entry: entry, threadTitle: threadTitle)
             if queue.queued.count > 1 {
               Button { Task { await thread.moveQueued(entry.runId, before: index > 0 ? queue.queued[index - 1].runId : nil) } } label: {
                 Image(systemName: "arrow.up")
@@ -1379,49 +1277,6 @@ extension View {
       .padding(.horizontal, Zoom.px(16))
       .padding(.top, Zoom.px(8))
       .frame(maxWidth: .infinity)
-  }
-}
-
-private struct TintedIconLabel: LabelStyle {
-  let tint: Color
-
-  func makeBody(configuration: Configuration) -> some View {
-    HStack(spacing: Zoom.px(8)) {
-      configuration.icon.foregroundStyle(tint)
-      configuration.title
-    }
-  }
-}
-
-/// An attachment on a sent message: a thumbnail for images, a chip for files.
-struct AttachmentThumb: View {
-  let attachment: AttachmentRef
-  @Environment(\.rpcConnection) private var connection
-  @State private var image: NSImage?
-
-  var body: some View {
-    Group {
-      if attachment.isImage {
-        if let image {
-          Image(nsImage: image).resizable().scaledToFill()
-        } else {
-          Rectangle().fill(.quaternary)
-        }
-      } else {
-        Label(attachment.name, systemImage: "doc").font(.ui(.caption)).lineLimit(1).padding(Zoom.px(6))
-      }
-    }
-    .frame(width: attachment.isImage ? 96 : nil, height: attachment.isImage ? 72 : nil)
-    .clipShape(RoundedRectangle(cornerRadius: Zoom.px(6)))
-    .background(.quaternary.opacity(attachment.isImage ? 0 : 0.6), in: RoundedRectangle(cornerRadius: Zoom.px(6)))
-    .help(attachment.name)
-    .contentShape(.rect)
-    .onTapGesture { FileLinks.open(attachment) }
-    .accessibilityAddTraits(.isButton)
-    .task {
-      guard attachment.isImage, image == nil, let connection else { return }
-      image = await AttachmentImages.image(id: attachment.id, name: attachment.name, mimeType: attachment.mimeType, connection: connection)
-    }
   }
 }
 

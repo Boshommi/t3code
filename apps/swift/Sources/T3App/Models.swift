@@ -7,10 +7,10 @@ import T3Net
 /// One transcript row, flattened from a `visibleTurnItems` entry so SwiftUI
 /// diffs cheap value types instead of the whole JSON item.
 struct TranscriptRow: Identifiable, Equatable {
-  enum Kind: Equatable { case user, assistant, reasoning, tool, notice, error, subagent, plan, todo, divider, page }
+  enum Kind: Equatable { case user, assistant, reasoning, tool, notice, error, subagent, plan, todo, divider, page, line, card }
   var id: String
-  let kind: Kind
-  let title: String
+  var kind: Kind
+  var title: String
   let body: String
   let streaming: Bool
   /// Set on checkpoint rows: opens that turn's diff and offers restore.
@@ -34,9 +34,14 @@ struct TranscriptRow: Identifiable, Equatable {
   let endedAt: String?
   /// User rows: `turn_start`, `queued_turn`, `steer`, `promoted_queued_to_steer`.
   let inputIntent: String?
-  /// User rows written by another agent (userMessage.ts `attribution == "agent"`), and its thread.
-  let sentByAgent: Bool
-  let senderThreadId: String?
+  /// User rows: who wrote the message, and what of it to show.
+  let user: UserMessage?
+  /// Rows that are one line of status, and the line of a settled card.
+  let line: TranscriptLine?
+  /// What cards read beyond the fields above.
+  let item: JSON
+  /// Approval and question rows the agent is blocked on.
+  var request: PendingRequest?
   /// Divider rows: red, as "Run interrupted" is; and the thread their action opens.
   let danger: Bool
   let linkedThreadId: String?
@@ -70,7 +75,8 @@ struct TranscriptRow: Identifiable, Equatable {
       guard let id = attachment.id else { return nil }
       return AttachmentRef(
         id: id, name: attachment["name"]?.string ?? "attachment",
-        mimeType: attachment["mimeType"]?.string ?? "", isImage: attachment["type"]?.string == "image")
+        mimeType: attachment["mimeType"]?.string ?? "", isImage: attachment["type"]?.string == "image",
+        sizeBytes: attachment["sizeBytes"]?.number, pasted: attachment["source"]?["_tag"]?.string == "pasted-text")
     }
     planId = item["planId"]?.string
     // A handoff is a standing divider on the web, so it stays out of its run's "Worked for" fold.
@@ -80,9 +86,9 @@ struct TranscriptRow: Identifiable, Equatable {
     startedAt = item["startedAt"]?.string ?? item["createdAt"]?.string
     endedAt = item["completedAt"]?.string ?? item["updatedAt"]?.string
     inputIntent = item["inputIntent"]?.string
-    sentByAgent = item["createdBy"]?.string == "agent" && item["creationSource"]?.string != "server"
-      && item["scheduledTaskId"] == nil
-    senderThreadId = item["senderThreadId"]?.string
+    user = item["type"]?.string == "user_message" ? UserMessage(item) : nil
+    line = TranscriptLine(item)
+    self.item = item
     let lifecycle = TranscriptRow.lifecycle(item)
     danger = lifecycle?.danger ?? false
     linkedThreadId = lifecycle?.threadId
@@ -98,7 +104,7 @@ struct TranscriptRow: Identifiable, Equatable {
     let text = item["text"]?.string ?? ""
     switch type {
     case "user_message":
-      (kind, title, body) = (.user, "You", text)
+      (kind, title, body) = (.user, "You", user?.text ?? text)
     case "assistant_message":
       (kind, title, body) = (.assistant, "Assistant", TranscriptRow.withoutToolsPreamble(text))
     case "reasoning":
@@ -118,15 +124,9 @@ struct TranscriptRow: Identifiable, Equatable {
     case "user_input_request":
       let answered = !(item["questionAnswer"] ?? .null).isNull
       (kind, title, body) = (.tool, item["title"]?.string ?? (answered ? "Answered questions" : "Input requested"), "")
-    case "web_search":
-      let patterns = item["patterns"]?.array?.compactMap(\.string).joined(separator: ", ") ?? ""
-      (kind, title, body) = (.tool, "Searched \(patterns)", "")
     case "checkpoint":
       let files = item["files"]?.array?.count ?? 0
       (kind, title, body) = (.notice, "\(files) file\(files == 1 ? "" : "s") changed", "")
-    case "error":
-      let message = item["failure"]?["message"]?.string ?? "Error"
-      (kind, title, body) = (.error, "Error", message)
     case "subagent":
       let progress = item["result"]?.string ?? item["progress"]?.string ?? ""
       let heading = item["title"]?.string ?? item["prompt"]?.string ?? "Subagent"
@@ -150,8 +150,8 @@ struct TranscriptRow: Identifiable, Equatable {
         (kind, title, body) = (.divider, lifecycle.label, lifecycle.detail)
         break
       }
-      let message = item["message"]?.string ?? item["summary"]?.string ?? item["title"]?.string ?? ""
-      (kind, title, body) = (.notice, type.replacingOccurrences(of: "_", with: " "), message)
+      let line = line ?? TranscriptLine(unknown: item)
+      (kind, title, body) = (line.kind, line.text, line.detail)
     }
   }
 }
@@ -162,6 +162,9 @@ struct AttachmentRef: Identifiable, Equatable {
   let name: String
   let mimeType: String
   let isImage: Bool
+  var sizeBytes: Double?
+  /// The composer turned a long paste into this file.
+  var pasted = false
 }
 
 struct ProjectSection: Identifiable, Equatable {
@@ -1049,6 +1052,7 @@ final class AppModel {
     model.app = self
     thread = model
     refreshLimitStop()
+    model.follow(shell: snapshot?["threads"]?.array ?? [])
     model.start()
     // Opening a thread marks it read, as the web client does.
     if visit { Task { await perform(.visit, threadId: threadId) } }
@@ -1114,6 +1118,7 @@ final class AppModel {
     }
     if next != sections { sections = next }
     refreshLimitStop()
+    thread?.follow(shell: snapshot["threads"]?.array ?? [])
     onShellChanged?()
     notifier.observe(untagged(snapshot), openThreadId: selectedThreadId)
     Debug.trace("shell \(shell.status.rawValue): \(next.count) projects, \(next.reduce(0) { $0 + $1.threadCount }) threads")
@@ -1140,6 +1145,10 @@ final class ThreadModel {
   /// The last started run's model, which a provider switch hands context away from.
   var handoffFrom: JSON?
   var pendingRequests: [PendingRequest] = []
+  /// The provider the active run waits on before it can work.
+  var startup: Startup?
+  /// From the environment's shell (`follow(shell:)`).
+  var childRequests: [ChildRequest] = []
   var hasMoreHistory = false
   var queue = QueueState.empty
   /// checkpoints by id (state/threadCheckpoints.ts `deriveThreadCheckpointSummaries`).
@@ -1187,7 +1196,7 @@ final class ThreadModel {
   @ObservationIgnored let capabilities: JSON
   @ObservationIgnored private var task: Task<Void, Never>?
   @ObservationIgnored private var activeRunId: String?
-  @ObservationIgnored private let environment: String
+  @ObservationIgnored let environment: String
   @ObservationIgnored private var savedSequence: Double?
 
   init(threadId: String, environment: String, connection: RpcConnection, capabilities: JSON, resume: ThreadState? = nil, beside: Bool = false) {
@@ -1261,7 +1270,8 @@ final class ThreadModel {
       ThreadCache.remove(environment: environment, threadId: threadId)
       return
     }
-    guard let projection = state.projection else { return }
+    guard var projection = state.projection else { return }
+    if !beside { TimelineSamples.add(to: &projection) }
     let visible = projection["visibleTurnItems"]?.array ?? []
     // The web shows only the interrupt's result (MessagesTimeline.logic.ts).
     let nextActive = (projection["runs"]?.array ?? []).last {
@@ -1273,15 +1283,9 @@ final class ThreadModel {
       ThreadCache.save(state, environment: environment, threadId: threadId)
     }
     let nextSubagents = SubagentSummary.from(projection)
+    let nextRequests = PendingRequest.pending(in: projection)
     let next = TranscriptRow.grouped(
-      visible.compactMap { row in
-        // The web shows a checkpoint only as the files its turn changed.
-        row["item"].flatMap { item in
-          let type = item["type"]?.string
-          let unchanged = type == "checkpoint" && (item["files"]?.array ?? []).isEmpty
-          return type == "run_interrupt_request" || unchanged ? nil : TranscriptRow(item: item)
-        }
-      }, agents: nextSubagents, activeRunId: nextActive)
+      TranscriptRow.visible(visible, requests: nextRequests), agents: nextSubagents, activeRunId: nextActive)
     if next != rows || nextActive != activeRunId {
       let nextTimeline = TimelineItem.build(next, activeRunId: nextActive)
       if nextTimeline != timeline { timeline = nextTimeline }
@@ -1332,7 +1336,8 @@ final class ThreadModel {
     if nextDetails != details { details = nextDetails }
     let nextQueue = QueueState.derive(projection)
     if nextQueue != queue { queue = nextQueue }
-    let nextRequests = PendingRequest.pending(in: projection)
+    let nextStartup = TimelineNotice.startup(projection).map(Startup.init)
+    if nextStartup != startup { startup = nextStartup }
     if nextRequests != pendingRequests { pendingRequests = nextRequests }
     let active = (projection["runs"]?.array ?? []).last {
       ["preparing", "starting", "running", "waiting"].contains($0["status"]?.string ?? "")
@@ -1413,6 +1418,7 @@ final class ThreadModel {
       Task {
         try? await Task.sleep(for: .seconds(delay))
         switch request.kind {
+        case _ where request.gone: return
         case .approval:
           if let decision { await respond(to: request.id, decision: decision) }
         case .input(let questions):
