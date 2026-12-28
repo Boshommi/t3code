@@ -101,9 +101,7 @@ private struct BackgroundWorkNotice: View {
   @State private var stopping = false
 
   private var title: String {
-    guard !tasks.contains(where: \.needsUser) else { return "Waiting on you" }
-    let what = tasks.count == 1 ? tasks[0].label.replacingOccurrences(of: "\n", with: " ") : "\(tasks.count) background tasks"
-    return "Running · \(what)"
+    tasks[0].needsUser ? "Waiting on you" : BackgroundWork.title(tasks).replacingOccurrences(of: "\n", with: " ")
   }
 
   var body: some View {

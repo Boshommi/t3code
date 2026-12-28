@@ -308,6 +308,13 @@ private struct SideThreadPane: View {
           openThread: { id in if id == parent.threadId { parent.closeSide() } else { parent.follow(id, fromAgents: fromAgents) } },
           assist: app.composerAssist(projectId: model.projectId, cwd: model.worktreePath), windowTitle: parent.title
         )
+        .shortcutHandlers([
+          "thread.stop": {
+            guard model.running else { return false }
+            Task { await model.interrupt() }
+            return true
+          }
+        ])
         .environment(\.inSidePane, true)
       } else {
         ProgressView().controlSize(.small).frame(maxHeight: .infinity)

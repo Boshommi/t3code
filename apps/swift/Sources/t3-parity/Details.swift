@@ -23,6 +23,9 @@ func detailsCase(_ input: JSON) -> JSON {
         "stop": stop,
       ]
     })
+  case "background":
+    let tasks = BackgroundWork.tasks(["pendingBackgroundTasks": input["tasks"] ?? .null])
+    return ["title": .string(BackgroundWork.title(tasks)), "labels": .array(tasks.map { .string($0.label) })]
   case "title": return .string(SubagentOverview.displayTitle(input["title"]?.string) ?? "")
   case "pullRequests": return .array(PullRequestChains.ordered(input["links"]?.array ?? []).map { $0["number"] ?? .null })
   case "bytes": return .string(Bytes.format(input["bytes"]?.number ?? 0))

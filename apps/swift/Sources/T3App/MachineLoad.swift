@@ -138,12 +138,14 @@ struct HostPressureNotices: View {
 
   var body: some View {
     // A dismissal with an end shows again at the server's next report.
-    ForEach(state.environments.filter { $0.phase == .live }, id: \.key) { app in
-      if let pressure = app.hostPressure {
-        let id = app.config["environment"]?["environmentId"]?.string ?? app.key
-        let kinds = pressure.shown(environmentId: id, dismissals: HostPressureDismissals.shared.all, now: Date())
-        if !kinds.isEmpty {
-          HostPressureNotice(app: app, name: state.label(app), environmentId: id, pressure: pressure, kinds: kinds)
+    VStack(spacing: 0) {
+      ForEach(state.environments.filter { $0.phase == .live }, id: \.key) { app in
+        if let pressure = app.hostPressure {
+          let id = app.config["environment"]?["environmentId"]?.string ?? app.key
+          let kinds = pressure.shown(environmentId: id, dismissals: HostPressureDismissals.shared.all, now: Date())
+          if !kinds.isEmpty {
+            HostPressureNotice(app: app, name: state.label(app), environmentId: id, pressure: pressure, kinds: kinds)
+          }
         }
       }
     }

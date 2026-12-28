@@ -182,24 +182,49 @@ public struct BackgroundWork: Equatable, Sendable, Identifiable {
   public let id: String
   /// `subagent`, `command`, `monitor`, `background_task`, or a newer kind.
   public let kind: String
+  /// What the task says it does; its kind when it does not say.
   public let label: String
   public let command: String?
   public let itemId: String?
   public let childThreadId: String?
   public let needsUser: Bool
+  /// The agent goes on once it ends.
+  public let awaited: Bool
+
+  private static let kinds = ["subagent", "command", "monitor", "background_task"]
+  private static func noun(_ kind: String) -> String {
+    kinds.contains(kind) ? kind.replacingOccurrences(of: "_", with: " ") : "background task"
+  }
+  private var order: Int { Self.kinds.firstIndex(of: kind) ?? Self.kinds.count }
 
   public static func tasks(_ shell: JSON?) -> [BackgroundWork] {
     (shell?["pendingBackgroundTasks"]?.array ?? []).compactMap { task in
       guard let id = task["taskId"]?.string else { return nil }
       let kind = task["kind"]?.string ?? "background_task"
-      let fallback =
-        id.hasPrefix("pull-request-watch:")
-        ? "Watching a pull request"
-        : ["subagent": "Subagent", "command": "Command", "monitor": "Monitor"][kind] ?? "Background task"
-      let text = [task["description"]?.string, task["command"]?.string].compactMap { $0 }.first { !$0.isEmpty }
+      let text = task["description"]?.string?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+      let named = kind == "subagent" ? SubagentOverview.displayTitle(text) ?? "" : text
       return BackgroundWork(
-        id: id, kind: kind, label: text ?? fallback, command: task["command"]?.string, itemId: task["itemId"]?.string,
-        childThreadId: task["childThreadId"]?.string, needsUser: task["needsUserAction"]?.bool == true)
-    }.sorted { $0.needsUser && !$1.needsUser }
+        id: id, kind: kind, label: named.isEmpty ? noun(kind) : named, command: task["command"]?.string,
+        itemId: task["itemId"]?.string, childThreadId: task["childThreadId"]?.string,
+        needsUser: task["needsUserAction"]?.bool == true,
+        awaited: task["awaited"]?.bool == true || !["command", "monitor"].contains(kind))
+    }.sorted { ($0.needsUser ? 0 : 1, $0.order) < ($1.needsUser ? 0 : 1, $1.order) }
+  }
+
+  /// threadExecution.ts `presentPendingBackgroundWork`: the thread waits when any task holds it.
+  public static func title(_ tasks: [BackgroundWork]) -> String {
+    let waiting = tasks.contains(where: \.awaited)
+    if tasks.count == 1 {
+      let noun = noun(tasks[0].kind)
+      if tasks[0].label != noun { return "\(waiting ? "Waiting" : "Running") · \(tasks[0].label)" }
+      return "\(waiting ? "Waiting on" : "Running") a \(noun)"
+    }
+    var groups: [(kind: String, count: Int)] = []
+    for task in tasks {
+      if let index = groups.firstIndex(where: { $0.kind == task.kind }) { groups[index].count += 1 } else { groups.append((task.kind, 1)) }
+    }
+    let names = groups.map { "\($0.count) \(noun($0.kind))\($0.count == 1 ? "" : "s")" }
+    let list = [names.dropLast().joined(separator: ", "), names.last ?? ""].filter { !$0.isEmpty }.joined(separator: " and ")
+    return waiting ? "Waiting on \(list)" : "Running \(list)"
   }
 }

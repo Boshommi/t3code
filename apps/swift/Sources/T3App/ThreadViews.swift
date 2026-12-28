@@ -166,7 +166,7 @@ struct ThreadView: View {
 
   private var detailsPanel: some View {
     ThreadDetailsPanel(
-      thread: model, context: context, sourceControl: sourceControl, openThread: openThread,
+      thread: model, context: context, sourceControl: sourceControl,
       openChanges: { diffTarget = DiffTarget() },
       jump: jump(toMessage:), maxHeight: canvasSize.height - Zoom.px(24)
     )

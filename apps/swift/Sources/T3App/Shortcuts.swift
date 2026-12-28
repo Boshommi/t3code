@@ -42,19 +42,19 @@ import T3Core
     return handler()
   }
 
-  /// The latest-mounted handler for `command` in `window`.
+  /// The handlers for `command` in `window`, latest-mounted first, until one accepts.
   /// The side pane's own commands count only while it has focus, and then come first.
   private func handler(_ command: String, in window: NSWindow?) -> (() -> Bool)? {
-    let inPane = window.map(sidePaneFocused) == true
-    if inPane, let own = scopes.last(where: { $0.inSidePane && $0.window === window && $0.handlers[command] != nil }) {
-      return own.handlers[command]
+    var found: [() -> Bool] = []
+    if window.map(sidePaneFocused) == true {
+      found = scopes.reversed().filter { $0.inSidePane && $0.window === window }.compactMap { $0.handlers[command] }
     }
     for scope in scopes.reversed() where scope.window === window && !scope.inSidePane {
-      if let handler = scope.handlers[command] { return handler }
+      if let handler = scope.handlers[command] { found.append(handler) }
       // A modal scope (the command palette) hides the window behind it, like the web's `inert`.
-      if scope.modal { return nil }
+      if scope.modal { break }
     }
-    return nil
+    return found.isEmpty ? nil : { found.contains { $0() } }
   }
 
   /// A menu item's action. Key presses never reach here: the monitor owns them,

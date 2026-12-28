@@ -36,7 +36,8 @@ enum ThreadDetailsItem: String, CaseIterable, Identifiable {
   private var choices = UserDefaults.standard.dictionary(forKey: key) as? [String: Bool] ?? [:]
 
   subscript(item: ThreadDetailsItem) -> Bool {
-    get { choices[item.rawValue] ?? item.shownByDefault }
+    // `T3_DETAILS_ITEMS=all` shows every section, for scripted checks.
+    get { Debug.environment["T3_DETAILS_ITEMS"] == "all" || choices[item.rawValue] ?? item.shownByDefault }
     set {
       choices[item.rawValue] = newValue == item.shownByDefault ? nil : newValue
       UserDefaults.standard.set(choices, forKey: Self.key)

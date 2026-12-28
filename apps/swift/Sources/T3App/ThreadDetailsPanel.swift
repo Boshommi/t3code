@@ -27,7 +27,6 @@ struct ThreadDetailsPanel: View {
   let thread: ThreadModel
   let context: ThreadContext
   let sourceControl: () -> SourceControlModel?
-  let openThread: (String) -> Void
   let openChanges: () -> Void
   var jump: (String) -> Void = { _ in }
   var maxHeight: CGFloat = .infinity

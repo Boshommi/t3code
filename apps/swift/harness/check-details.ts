@@ -17,7 +17,10 @@ import {
   latestProviderTurnTokenUsage,
 } from "../../../packages/client-runtime/src/state/contextWindow.ts";
 import { formatSubagentDisplayTitle } from "../../../packages/client-runtime/src/state/subagentDisplay.ts";
-import { presentRunStop } from "../../../packages/client-runtime/src/state/threadExecution.ts";
+import {
+  presentPendingBackgroundWork,
+  presentRunStop,
+} from "../../../packages/client-runtime/src/state/threadExecution.ts";
 import { deriveThreadSubagentsOverview } from "../../../packages/client-runtime/src/state/threadSubagents.ts";
 import { resolveLatestMergeBackRun } from "../../../packages/client-runtime/src/state/threadWorkflows.ts";
 import {
@@ -44,6 +47,24 @@ const decoded = (value: any, key = ""): any =>
       : typeof value === "string" && DATES.has(key)
         ? DateTime.makeUnsafe(value)
         : value;
+
+const task = (kind: string, description?: string, fields: object = {}) => ({
+  taskId: `${kind}-${description}`,
+  kind,
+  ...(description === undefined ? {} : { description }),
+  ...fields,
+});
+const backgrounds = [
+  [task("command", "vp run dev")],
+  [task("command")],
+  [task("monitor")],
+  [task("subagent", "/root/review_api")],
+  [task("subagent")],
+  [task("background_task")],
+  [task("command", "vp test", { awaited: true })],
+  [task("monitor", "logs"), task("command", "a"), task("command", "b")],
+  [task("command", "a"), task("subagent", "x"), task("monitor", "m")],
+];
 
 const agent = (id: string, fields: object = {}) => ({
   id,
@@ -378,6 +399,13 @@ const cases: Array<[any, unknown]> = [
         combined: storage?.disks.length ? (storage.combined?.usedPercent ?? null) : null,
         disks: (storage?.disks ?? []).map((entry) => `${entry.displayName}:${entry.usedPercent}`),
       },
+    ];
+  }),
+  ...backgrounds.map((tasks): [any, unknown] => {
+    const work = presentPendingBackgroundWork(tasks as never);
+    return [
+      { kind: "background", tasks },
+      { title: work?.title, labels: work?.items.map((item) => item.label) },
     ];
   }),
   ...titles.map((title): [any, unknown] => [{ kind: "title", title }, formatSubagentDisplayTitle(title)]),
