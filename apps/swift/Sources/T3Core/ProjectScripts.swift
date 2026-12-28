@@ -54,7 +54,10 @@ public struct ProjectScript: Equatable, Sendable, Identifiable {
   }
 
   /// `projectScriptTerminalInput`: the space keeps it out of most shells' history.
-  public var terminalInput: String { " " + command.replacing(/\r?\n/, with: "\r") + "\r" }
+  public var terminalInput: String {
+    // Not a regex: Swift reads "\r\n" as one character, which `\n` doesn't match.
+    " " + command.replacingOccurrences(of: "\r\n", with: "\r").replacingOccurrences(of: "\n", with: "\r") + "\r"
+  }
 }
 
 /// packages/shared projectScripts.ts and apps/web/src/projectScripts.ts.

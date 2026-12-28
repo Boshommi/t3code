@@ -470,6 +470,13 @@ if arguments.first == "details", arguments.count == 2 {
   exit(0)
 }
 
+// `t3-parity thread-actions <cases.json>` answers harness/check-thread-actions.ts.
+if arguments.first == "thread-actions", arguments.count == 2 {
+  let cases = try JSON.parse(Data(contentsOf: URL(fileURLWithPath: arguments[1]))).array ?? []
+  print(JSON.array(cases.map(threadActionCase)).serialized())
+  exit(0)
+}
+
 // `t3-parity timeline-payloads` prints every RPC input the transcript's cards send, for schema checks.
 if arguments.first == "timeline-payloads" {
   print(JSON.array(TimelinePayload.catalog.map { ["method": .string($0.method), "payload": $0.payload] }).serialized())
