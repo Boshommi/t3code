@@ -1,0 +1,362 @@
+import AppKit
+import SwiftUI
+import T3Core
+import T3Net
+import UniformTypeIdentifiers
+
+
+
+@main
+struct T3App: App {
+  @NSApplicationDelegateAdaptor private var appDelegate: AppDelegate
+  @State private var state: AppState
+
+  init() {
+    // The web draws text with `antialiased`; the system's smoothing makes the same weight look bolder.
+    UserDefaults.standard.set(0, forKey: "AppleFontSmoothing")
+    // Writing to a socket or pipe whose peer closed (the server child, ssh, a
+    // CLI client, a forwarded port) raises SIGPIPE, which kills the app
+    // silently. Ignored, the write fails with EPIPE and the caller handles it.
+    signal(SIGPIPE, SIG_IGN)
+    Visibility.start()
+    let state = AppState()
+    _state = State(initialValue: state)
+    DesktopShell.shared.attach(state)
+    AppState.shown = state
+    Shortcuts.shared.install(state)
+    // A SwiftPM executable starts as a background process without a Dock icon.
+    if Debug.unseen {
+      Debug.keepWindowsUnseen()
+    } else {
+      NSApplication.shared.setActivationPolicy(.regular)
+      NSApplication.shared.activate()
+    }
+    AppearanceSettingsView.apply(UserDefaults.standard.string(forKey: "appearance") ?? "system")
+    Debug.scheduleSnapshot()
+    Debug.traceOcclusion()
+    Debug.scheduleHide()
+    Debug.scheduleZoom()
+    SmoothWheelScroller.shared.install()
+    Debug.scheduleWheel()
+    Debug.scheduleViewCensus()
+    Debug.applyWindowSize()
+    DispatchQueue.main.asyncAfter(deadline: .now() + 3) { FrameMeter.shared.start() }
+    Debug.scheduleInput()
+    Debug.watchCommandFile()
+    DispatchQueue.main.async { MarkdownPreview.openIfRequested() }
+    WebGallery.openIfRequested()
+  }
+
+  var body: some Scene {
+    WindowGroup("T3 Code") {
+      RootView(state: state)
+        .webLineBreaks()
+        .frame(minWidth: 400, minHeight: 360)
+        // The theme's primary color is the app's accent, so selection, links and
+        // controls match the send button and the palette in Appearance, not the system's.
+        .tint(Theme.primary)
+    }
+    .defaultSize(width: 1100, height: 780)
+    .windowStyle(.hiddenTitleBar)
+    .commands {
+      CommandGroup(replacing: .appSettings) {
+        Button("Settings...") { NotificationCenter.default.post(name: .showSettings, object: nil) }
+          .keyboardShortcut(",", modifiers: .command)
+        T3ConnectMenuItem()
+      }
+      // Each item shows the user's binding and runs the handler a key press would (`Shortcuts`).
+      CommandGroup(replacing: .newItem) {
+        item("New Thread", "chat.new")
+        item("New Thread in Current Project", "chat.newLocal")
+        item("New Thread Without a Project", "chat.newWithoutProject")
+        Button("Add Environment…") { NotificationCenter.default.post(name: .addServer, object: nil) }
+      }
+      CommandGroup(replacing: .sidebar) {
+        item("Toggle Sidebar", "sidebar.toggle")
+        item("Toggle Thread Details", "threadPanel.toggle")
+        item("Toggle Terminal", "terminal.toggle")
+        item("Toggle Browser", "preview.toggle")
+        item("Toggle Files", "files.toggle")
+        item("Show Changes", "diff.toggle")
+        Divider()
+        item("Back", "navigation.back")
+        item("Forward", "navigation.forward")
+        item("Command Palette…", "commandPalette.toggle")
+        item("Find in Thread", "chat.find")
+        item("Go to File…", "filePicker.toggle")
+        item("Search Project Contents…", "projectSearch.toggle")
+        item("Usage", "usage.open")
+        Button("Issues") { NotificationCenter.default.post(name: .showIssues, object: nil) }
+          .disabled(!state.environments.contains(where: \.servesIssues))
+        Button("New Issue…") { NotificationCenter.default.post(name: .newIssue, object: nil) }
+          .disabled(!state.environments.contains(where: \.servesIssues))
+        item("Cycle Appearance", "appearance.cycle")
+        item("Themes…", "theme.select")
+        Divider()
+      }
+      CommandGroup(before: .toolbar) {
+        Button("Actual Size") { Zoom.shared.reset() }.keyboardShortcut("0", modifiers: .command)
+        Button("Zoom In") { Zoom.shared.zoomIn() }.keyboardShortcut("=", modifiers: .command)
+        Button("Zoom Out") { Zoom.shared.zoomOut() }.keyboardShortcut("-", modifiers: .command)
+        Divider()
+      }
+      CommandMenu("Thread") {
+        item("Previous Thread", "thread.previous")
+        item("Next Thread", "thread.next")
+        Divider()
+        item("Stop", "thread.stop").disabled(state.current?.thread?.running != true)
+        item("Settle or Unsettle", "thread.settle")
+        item("Pin or Unpin", "thread.pin")
+        item("Mark as Read or Unread", "thread.toggleRead")
+        item("Regenerate Title", "thread.regenerateTitle")
+        item("Copy Reference", "thread.copyReference")
+        item("Copy Link to Thread", "thread.copyLink")
+        Button("Link Issue…") { NotificationCenter.default.post(name: .linkIssue, object: nil) }
+          .disabled(state.current?.thread == nil || state.current?.servesIssues != true)
+        Divider()
+        item("Next Recent Thread", "thread.recent.next")
+        item("Previous Recent Thread", "thread.recent.previous")
+        Divider()
+        item("Open in Editor", "editor.openFavorite")
+        ThreadSideMenuItems(state: state)
+        Divider()
+        ForEach(1...9, id: \.self) { index in
+          item("Jump to Thread \(index)", "thread.jump.\(index)")
+        }
+      }
+    }
+  }
+
+  private func item(_ title: String, _ command: String) -> some View {
+    Button(title) { Shortcuts.shared.menu(command) }.menuShortcut(command)
+  }
+}
+
+struct RootView: View {
+  let state: AppState
+
+  /// Window-wide commands (AppSidebarLayout.tsx, _chat.tsx, Sidebar.tsx, CommandPalette.tsx).
+  private func handlers(_ model: AppModel) -> [String: () -> Bool] {
+    let recent = { (backwards: Bool) in
+      RecentThreadSwitcher.shared.step(backwards: backwards, state: state, covered: SettingsModel.shared.page != nil) { tag in
+        state.select(tag: tag)
+      }
+    }
+    let newThread = {
+      guard let project = model.thread?.projectId ?? model.draftProjectId ?? model.sections.first?.id else { return false }
+      model.startDraft(projectId: project)
+      return true
+    }
+    let palette = { (intent: PaletteIntent) in
+      CommandPalettePresenter.shared.present(intent, state: state)
+      return true
+    }
+    let settings = { (page: SettingsPage) in
+      NotificationCenter.default.post(name: .showSettings, object: page)
+      return true
+    }
+    let thread = { (action: ThreadAction) -> Bool in
+      guard let id = model.selectedThreadId else { return false }
+      Task { await model.perform(action, threadId: id) }
+      return true
+    }
+    var handlers: [String: () -> Bool] = [
+      "sidebar.toggle": {
+        SidebarModel.shared.toggle()
+        return true
+      },
+      "navigation.back": { state.navigate(-1) },
+      "navigation.forward": { state.navigate(1) },
+      "commandPalette.toggle": {
+        CommandPalettePresenter.shared.toggle(state: state)
+        return true
+      },
+      // With several projects the web asks which one, through the palette.
+      "chat.new": { state.sidebar.count > 1 ? palette(.newThreadIn) : newThread() },
+      "chat.newLocal": newThread,
+      "thread.previous": {
+        state.openRelative(-1)
+        return true
+      },
+      "thread.next": {
+        state.openRelative(1)
+        return true
+      },
+      "thread.stop": {
+        guard let thread = model.thread, thread.running else { return false }
+        Task { await thread.interrupt() }
+        return true
+      },
+      "thread.settle": { thread(state.row(state.selectionTag)?.section == .settled ? .unsettle : .settle) },
+      "thread.pin": { thread(state.row(state.selectionTag)?.section == .pinned ? .unpin : .pin) },
+      "thread.recent.next": { recent(false) },
+      "thread.recent.previous": { recent(true) },
+      "thread.toggleRead": {
+        guard let id = model.selectedThreadId, let shell = model.shell(id) else { return false }
+        if Sidebar.isUnread(shell) { return thread(.visit) }
+        return Sidebar.canMarkUnread(shell) ? thread(.markUnread) : false
+      },
+      "thread.regenerateTitle": { thread(.regenerateTitle) },
+      "chat.newWithoutProject": {
+        Task { await model.startDraftWithoutProject() }
+        return true
+      },
+      "thread.undo": { state.environments.contains { $0.undoLastAction() } },
+      "usage.open": { settings(.usage) },
+      "theme.select": { palette(.changeTheme) },
+      "themeEditor.toggle": {
+        ThemeEditorModel.shared.toggle()
+        return true
+      },
+      "appearance.cycle": {
+        let modes = ["system", "light", "dark"]
+        let current = UserDefaults.standard.string(forKey: "appearance") ?? "system"
+        let next = modes[((modes.firstIndex(of: current) ?? 0) + 1) % modes.count]
+        UserDefaults.standard.set(next, forKey: "appearance")
+        AppearanceSettingsView.apply(next)
+        return true
+      },
+    ]
+    for index in 1...9 {
+      handlers["thread.jump.\(index)"] = {
+        guard let row = state.orderedThreads[safe: index - 1] else { return false }
+        state.open(row)
+        return true
+      }
+    }
+    return handlers
+  }
+
+  /// Leaves Issues or Pull requests for what was open before.
+  private var back: (() -> Void)? {
+    if PullRequestsPresenter.shared.isOpen { return { PullRequestsPresenter.shared.close(state) } }
+    return IssuesPresenter.shared.isOpen ? { IssuesPresenter.shared.close(state) } : nil
+  }
+
+  var body: some View {
+    if state.environments.isEmpty {
+      FirstScreen(state: state).modifier(AddEnvironmentDialogs(state: state))
+    } else if let model = state.current {
+      AppShell(state: state) {
+        SidebarFrame(state: state, back: back) {
+          SidebarColumn(state: state)
+        }
+      } detail: {
+        detail(model: model)
+      }
+      .background(TrafficLights(height: TitleBar.height))
+      .environment(model)
+      .environment(\.rpcConnection, model.viewConnection)
+      .environment(\.serverCapabilities, model.config["environment"]?["capabilities"] ?? .null)
+      .environment(\.environmentConnected, model.phase == .live)
+      .shortcutHandlers(handlers(model))
+      .onChange(of: state.selectionTag) { state.recordVisit() }
+      .modifier(PullRequestsEntry(state: state, model: model))
+      .modifier(IssuesEntry(state: state, model: model))
+      .modifier(IssueLinkSheet(state: state))
+      .modifier(SettingsDialog(state: state, handlers: handlers(model)))
+      .modifier(ThreadOrganiserDialogs(state: state))
+      .modifier(AddProjectFlow(state: state))
+      .modifier(AddEnvironmentDialogs(state: state))
+      .background {
+        // ⌘+ (⇧⌘=) also zooms in, as in the Electron menu's hidden accelerator.
+        Button("") { Zoom.shared.zoomIn() }.keyboardShortcut("+", modifiers: .command).hidden()
+      }
+      // Text without an explicit font follows the zoom too.
+      .font(Theme.Text.sm)
+      .onChange(of: model.actionError) { _, error in
+        guard let error else { return }
+        WebToasts.show(.error, error, stacked: true) { model.actionError = nil }
+      }
+    }
+  }
+
+  @ViewBuilder private func detail(model: AppModel) -> some View {
+    if IssuesPresenter.shared.isOpen, IssuesPresenter.shared.showsWorkflows {
+      WorkflowsPage(state: state)
+    } else if IssuesPresenter.shared.isOpen {
+      IssuesPage(state: state)
+    } else if PullRequestsPresenter.shared.isOpen {
+      PullRequestsPage(state: state, model: model).id(model.key)
+    } else if let thread = model.thread {
+      ThreadView(
+        model: thread, providers: model.providers,
+        context: ThreadContext(
+          environmentId: model.config["environment"]?["environmentId"]?.string ?? "",
+          projectTitle: thread.projectId.flatMap { model.project($0)?["title"]?.string } ?? "",
+          environmentLabel: model.label,
+          editors: model.config["availableEditors"]?.array?.compactMap(\.string) ?? [],
+          cwd: thread.worktreePath ?? thread.projectId.flatMap { model.project($0)?["workspaceRoot"]?.string },
+          connectionIssue: model.phase == .live || model.lastFailure.isEmpty ? nil : model.lastFailure,
+          threadTitle: { id in model.snapshot?["threads"]?.array?.first { $0.id == id }?["title"]?.string },
+          threadShell: { id in model.snapshot?["threads"]?.array?.first { $0.id == id } },
+          config: model.serverSettings.object == nil ? model.config : model.config.setting("settings", model.serverSettings)),
+        openThread: { thread.follow($0) },
+        sourceControl: { model.sourceControl(projectId: thread.projectId, threadId: thread.threadId, worktreePath: thread.worktreePath) },
+        terminal: { model.terminal(projectId: thread.projectId, threadId: thread.threadId, worktreePath: thread.worktreePath) },
+        assist: model.composerAssist(projectId: thread.projectId, cwd: thread.worktreePath)
+      ).id(model.key + thread.threadId)
+    } else if let projectId = model.draftProjectId {
+      DraftView(model: model, projectId: projectId, serverLabel: state.environments.count > 1 ? state.label(model) : nil)
+    } else {
+      HomeView(state: state, model: model)
+    }
+  }
+}
+
+/// `T3_OPEN_DIALOG=environment|ssh-password|connect` opens one at launch, for scripted checks.
+private struct AddEnvironmentDialogs: ViewModifier {
+  let state: AppState
+  @State private var adding = Debug.environment["T3_OPEN_DIALOG"] == "environment"
+  @State private var connecting = Debug.environment["T3_OPEN_DIALOG"] == "connect"
+
+  func body(content: Content) -> some View {
+    content
+      .webDialog(isPresented: $adding, width: 768) { AddEnvironmentDialog(state: state) }
+      .webDialog(isPresented: $connecting) { T3ConnectDialog(state: state) }
+      .onReceive(NotificationCenter.default.publisher(for: .addServer)) { _ in adding = true }
+      .onReceive(NotificationCenter.default.publisher(for: .showT3Connect)) { _ in connecting = true }
+      .task {
+        switch Debug.environment["T3_OPEN_DIALOG"] {
+        case "ssh-password": _ = await SshPasswordPrompt.ask("devbox", retrying: false)
+        case "worktree-commands":
+          let sample: [JSON] = [["kind": "create", "command": "./scripts/worktree.sh create"], ["kind": "remove", "command": "./scripts/worktree.sh remove"]]
+          _ = await WebOverlay.ask(role: .alert, width: 672) { answer in WorktreeLayoutApproval(project: "t3code", commands: sample) { answer(true) } }
+        default: break
+        }
+      }
+  }
+}
+
+extension Notification.Name {
+  static let showPullRequests = Notification.Name("T3ShowPullRequests")
+  static let addProject = Notification.Name("T3AddProject")
+  static let addServer = Notification.Name("T3AddServer")
+  static let showT3Connect = Notification.Name("T3ShowConnect")
+}
+
+extension Array {
+  subscript(safe index: Int) -> Element? { indices.contains(index) ? self[index] : nil }
+}
+
+private struct RpcConnectionKey: EnvironmentKey {
+  static let defaultValue: RpcConnection? = nil
+}
+
+private struct ServerCapabilitiesKey: EnvironmentKey {
+  static let defaultValue: JSON = .null
+}
+
+extension EnvironmentValues {
+  var rpcConnection: RpcConnection? {
+    get { self[RpcConnectionKey.self] }
+    set { self[RpcConnectionKey.self] = newValue }
+  }
+
+  /// `server.getConfig` → `environment.capabilities` of the shown environment.
+  var serverCapabilities: JSON {
+    get { self[ServerCapabilitiesKey.self] }
+    set { self[ServerCapabilitiesKey.self] = newValue }
+  }
+}
+

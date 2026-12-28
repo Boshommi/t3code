@@ -8,8 +8,8 @@ import AutoSettleDisabledAt from "./Migrations/054_ProjectionThreadsAutoSettleDi
 type MigrationRow = { readonly id: number; readonly name: string };
 
 // Fork builds recorded their own migrations at ids upstream later took. Older ones used 53-57;
-// newer ones used 68 and 69 after replaying upstream's 53-67. Their tables stay in place, and
-// the fork's saved prompts table is recreated with IF NOT EXISTS under a free id.
+// newer ones used 68-70 after replaying upstream's 53-67. Their tables and columns stay in place,
+// and the fork's migrations run again under free ids, where they skip what already exists.
 const OLD_FORK_NAMES = new Set([
   "ProjectionThreadSideMessages",
   "PromptStash",
@@ -22,7 +22,8 @@ const isUpstream53Or54 = (row: MigrationRow) =>
   (row.id === 54 && row.name === "ProjectionThreadsAutoSettleDisabledAt");
 const isNewForkRow = (row: MigrationRow) =>
   (row.id === 68 && row.name === "ProjectionThreadSideMessages") ||
-  (row.id === 69 && row.name === "PromptStash");
+  (row.id === 69 && row.name === "PromptStash") ||
+  (row.id === 70 && row.name === "ProjectionMessagesPreview");
 // Later builds moved the saved prompts past upstream's newest id at each sync.
 const isMovedForkRow = (row: MigrationRow) =>
   (row.id === 112 || row.id === 169) && row.name === "PromptStash";

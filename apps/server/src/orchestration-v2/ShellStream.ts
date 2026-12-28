@@ -647,9 +647,10 @@ const ACKNOWLEDGED_THREAD_EVENTS: ReadonlySet<string> = new Set<
 ]);
 
 /**
- * Events that cannot change any field of `OrchestrationV2ThreadShell` (for any thread, not just
- * subagents); skipping them avoids rebuilding and decoding the full shell row every 50ms during
- * active streaming only to discard an unchanged diff.
+ * Events that need no shell row of their own (for any thread, not just subagents); skipping them
+ * avoids rebuilding and decoding the full shell row every 50ms during active streaming only to
+ * discard an unchanged diff. A finished reply does change `latestVisibleMessage`, but adapters
+ * send its turn item right after it, so that event's row carries the new preview.
  */
 export function isNonShellThreadEvent(event: OrchestrationV2StoredEvent["event"]): boolean {
   switch (event.type) {
