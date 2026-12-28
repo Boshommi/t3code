@@ -7,6 +7,11 @@ public enum ThreadAction: Sendable {
   case snooze(until: Date)
   case rename(String)
   case regenerateTitle
+  /// Puts the thread in a group, or takes it out. `expected` is the group it was seen in,
+  /// so a change made elsewhere since is refused.
+  case setGroup(ThreadGroup?, expected: ThreadGroup?)
+  case setAutoSettle(Bool)
+  case setTag(String, Bool)
 
   /// The action `thread.undo` runs afterwards (showThreadUndoNotice.ts), if any.
   public var undo: ThreadAction? {
@@ -30,7 +35,9 @@ public enum ThreadAction: Sendable {
       command["reason"] = "user"
     case .snooze(let until):
       command["type"] = "thread.snooze"
-      command["snoozedUntil"] = .string(ISO8601DateFormatter().string(from: until))
+      // The web compares the exact text it writes for "Indefinitely".
+      command["snoozedUntil"] = .string(
+        until >= SnoozePreset.indefinite ? "9999-12-31T23:59:59.000Z" : ISO8601DateFormatter().string(from: until))
     case .unsnooze:
       command["type"] = "thread.unsnooze"
       command["reason"] = "user"
@@ -53,6 +60,17 @@ public enum ThreadAction: Sendable {
     case .regenerateTitle:
       command["type"] = "thread.metadata.update"
       command["regenerateTitle"] = true
+    case .setGroup(let group, let expected):
+      command["type"] = "thread.group.set"
+      command["group"] = group?.json ?? .null
+      command["expectedGroup"] = expected?.json ?? .null
+    case .setAutoSettle(let enabled):
+      command["type"] = "thread.auto-settle.set"
+      command["enabled"] = .bool(enabled)
+    case .setTag(let tag, let tagged):
+      command["type"] = "thread.tag.set"
+      command["tag"] = .string(tag)
+      command["tagged"] = .bool(tagged)
     }
     return command
   }

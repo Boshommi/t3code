@@ -15,13 +15,24 @@ public struct ProjectShelves: Equatable, Sendable {
   public let active: [SidebarThread]
   public let snoozed: [SidebarThread]
   public let settled: [SidebarThread]
+  /// Any member is pinned; every member is archived (projectGrouping.ts `buildProjectGroups`).
+  public var projectPinned = false
+  public var projectArchived = false
 }
 
 /// A shell thread and the environment it lives on.
 public struct SidebarThread: Equatable, Sendable {
   public let environment: String
   public let json: JSON
+  /// Nil while the environment has Thread groups off.
+  public let group: ThreadGroup?
   public var id: String? { json.id }
+
+  public init(environment: String, json: JSON, grouped: Bool = true) {
+    self.environment = environment
+    self.json = json
+    group = grouped ? ThreadGroup(json["group"]) : nil
+  }
 }
 
 public enum Sidebar {
@@ -39,13 +50,14 @@ public enum Sidebar {
   /// Every environment's projects, grouped with `ProjectGrouping`.
   public static func shelves(
     environments: [(key: String, snapshot: JSON)], groupingMode: String, preferredEnvironment: String?, now: Date,
-    workingShelf: Bool, sortOrder: String = "updated_at"
+    workingShelf: Bool, sortOrder: String = "updated_at", options: SidebarOptions = SidebarOptions()
   ) -> [ProjectShelves] {
     let projects = environments.flatMap { environment in
       (environment.snapshot["projects"]?.array ?? []).map { (environment: environment.key, project: $0) }
     }
     let groups = ProjectGrouping.groups(projects, mode: groupingMode, preferredEnvironment: preferredEnvironment)
-    return shelves(groups: groups, environments: environments, now: now, workingShelf: workingShelf, sortOrder: sortOrder)
+    return shelves(
+      groups: groups, environments: environments, now: now, workingShelf: workingShelf, sortOrder: sortOrder, options: options)
   }
 
   /// `sortOrder` is ClientSettings `sidebarProjectSortOrder`: `updated_at`
@@ -53,7 +65,7 @@ public enum Sidebar {
   /// projection's order because this client has no project drag order yet.
   static func shelves(
     groups: [ProjectGroup], environments: [(key: String, snapshot: JSON)], now: Date, workingShelf: Bool,
-    sortOrder: String = "updated_at"
+    sortOrder: String = "updated_at", options: SidebarOptions = SidebarOptions()
   ) -> [ProjectShelves] {
     let nowMs = now.timeIntervalSince1970 * 1000
     var groupOf: [ProjectRef: String] = [:]
@@ -61,12 +73,19 @@ public enum Sidebar {
       for member in group.members where groupOf[member] == nil { groupOf[member] = group.key }
     }
     var byGroup: [String: [SidebarThread]] = [:]
-    let moved = movedCopies(environments.flatMap { $0.snapshot["threads"]?.array ?? [] })
+    let unlisted = ThreadVisibility.hidden(environments, options: options)
+      .union(ThreadVisibility.movedCopies(environments, options: options))
+    var projectOf: [ProjectRef: JSON] = [:]
     for environment in environments {
+      for project in environment.snapshot["projects"]?.array ?? [] {
+        projectOf[ProjectRef(environment: environment.key, projectId: project.id ?? "")] = project
+      }
+      let grouped = options.groupedEnvironments?.contains(environment.key) ?? true
       // threadList.ts `filterVisibleThreadListThreads`: subagents and side chats have no row.
-      for thread in environment.snapshot["threads"]?.array ?? [] where isVisible(thread) && !moved.contains(thread.id ?? "") {
+      for thread in environment.snapshot["threads"]?.array ?? [] where isVisible(thread) {
         let ref = ProjectRef(environment: environment.key, projectId: thread["projectId"]?.string ?? "")
-        if let key = groupOf[ref] { byGroup[key, default: []].append(SidebarThread(environment: environment.key, json: thread)) }
+        guard let key = groupOf[ref], !unlisted.contains(ThreadVisibility.key(environment.key, thread.id ?? "")) else { continue }
+        byGroup[key, default: []].append(SidebarThread(environment: environment.key, json: thread, grouped: grouped))
       }
     }
     let keyed = groups.map { group -> (ProjectGroup, Double) in
@@ -127,6 +146,9 @@ public enum Sidebar {
           }.map(\.element), groupsFirst: true),
         settled: adjacent(sortSettled(settled)))
       shelves.working = sortBySend(working)
+      let projects = group.members.compactMap { projectOf[$0] }
+      shelves.projectPinned = projects.contains { present($0["pinnedAt"]) }
+      shelves.projectArchived = !projects.isEmpty && projects.allSatisfy { present($0["archivedAt"]) }
       return shelves
     }
   }
@@ -208,10 +230,11 @@ public enum Sidebar {
     (thread["archivedAt"] ?? .null).isNull && isListed(thread)
   }
 
-  /// `isListedThreadLineage`: subagents and side chats show under their parent instead.
+  /// `isListedThreadLineage`: subagents, side chats and workflow steps show under their parent instead.
   public static func isListed(_ thread: JSON) -> Bool {
     let lineage = thread["lineage"]
     return lineage?["relationshipToParent"]?.string != "subagent" && lineage?["sideChat"]?.bool != true
+      && lineage?["workflowStep"]?.bool != true
   }
 
   /// A thread's side chats, oldest first; `nil` for threads that cannot start one: side chats,
@@ -223,14 +246,6 @@ public enum Sidebar {
       $0["lineage"]?["sideChat"]?.bool == true && $0["lineage"]?["parentThreadId"]?.string == threadId
         && ($0["archivedAt"] ?? .null).isNull
     }.sorted { (ms($0["createdAt"]) ?? 0) < (ms($1["createdAt"]) ?? 0) }
-  }
-
-  /// `movedThreadCopyKeys`: copies left behind by threads that continue as another listed one.
-  static func movedCopies(_ threads: [JSON]) -> Set<String> {
-    let departed = threads.filter { $0["handoff"]?["state"]?.string == "departed" && isVisible($0) }
-    if departed.isEmpty { return [] }
-    let listed = Set(threads.filter(isVisible).compactMap(\.id))
-    return Set(departed.filter { listed.contains($0["handoff"]?["threadId"]?.string ?? "") }.compactMap(\.id))
   }
 
   /// Subagent threads under each parent, for the parent row's badge.

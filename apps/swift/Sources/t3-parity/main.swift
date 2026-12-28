@@ -431,6 +431,13 @@ if arguments.first == "issues", arguments.count == 2 {
     "grants": .array(grants), "workflows": .array(workflows),
   ]
   print(result.serialized())
+// `t3-parity organise-payloads` and `organise <cases.json>`, for harness/check-organise.ts.
+if arguments.first == "organise-payloads" {
+  print(Organise.payloads.serialized())
+  exit(0)
+}
+if arguments.first == "organise", arguments.count == 2 {
+  print(Organise.results(try JSON.parse(Data(contentsOf: URL(fileURLWithPath: arguments[1])))).serialized())
   exit(0)
 }
 
@@ -532,6 +539,9 @@ if arguments.first == "commands" {
     .pin, .unpin, .settle, .unsettle, .unsnooze, .archive, .unarchive, .delete, .visit, .markUnread,
     .snooze(until: Date(timeIntervalSince1970: 1_800_000_000)), .rename("New title"), .regenerateTitle,
     .reorderPinned(orderKey: "mn"), .reorderActive(orderKey: "b"),
+    .setGroup(ThreadGroup(id: "g-1", name: "Release", icon: ["kind": "lucide", "name": "rocket", "color": "blue"]), expected: nil),
+    .setGroup(nil, expected: ThreadGroup(id: "g-1", name: "Release")), .snooze(until: SnoozePreset.indefinite),
+    .setAutoSettle(false), .setTag("private", true),
   ]
   let commands = actions.map { action -> JSON in
     var command = action.command(threadId: "thread-1")

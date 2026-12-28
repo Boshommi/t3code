@@ -4,7 +4,7 @@ import Foundation
 /// packages/client-runtime/src/state/threadSort.ts, the Working shelf's return
 /// order in threadInbox.ts, and thread groups in threadGroups.ts.
 extension Sidebar {
-  static func groupId(_ thread: SidebarThread) -> String? { thread.json["group"]?["id"]?.string }
+  static func groupId(_ thread: SidebarThread) -> String? { thread.group?.id }
 
   static func byIdentity(_ left: SidebarThread, _ right: SidebarThread) -> ComparisonResult {
     let ids = compare(left.id, right.id)
@@ -46,8 +46,8 @@ extension Sidebar {
 
   /// `activeSortKeys`: the key each listed active row sorts by. A move plans against these, so it
   /// only has to write the moved thread.
-  public static func activeSortKeys(_ threads: [JSON], context: [JSON], inbox: Bool) -> [String: String] {
-    let entry = { (json: JSON) in SidebarThread(environment: "", json: json) }
+  public static func activeSortKeys(_ threads: [JSON], context: [JSON], inbox: Bool, grouped: Bool = true) -> [String: String] {
+    let entry = { (json: JSON) in SidebarThread(environment: "", json: json, grouped: grouped) }
     return Dictionary(
       keyedActive(threads.map(entry), context: context.map(entry), inbox: inbox).map { ($0.0.id ?? "", $0.1) },
       uniquingKeysWith: { first, _ in first })
