@@ -11,6 +11,7 @@ for (const command of commands) {
     decode(command);
   } catch (error: any) {
     failed += 1;
+    process.exitCode = 1;
     console.log(`FAIL ${command.type}: ${String(error.message).split("\n").slice(0, 2).join(" ")}`);
   }
 }
@@ -24,6 +25,7 @@ import {
   PullRequestArtifactsInput,
   PullRequestCommentInput,
   PullRequestCommentUpdateInput,
+  PullRequestDiffFileContentsInput,
   PullRequestDiffInput,
   PullRequestFilterOptionsInput,
   PullRequestInvalidateInput,
@@ -78,6 +80,7 @@ const inputs: Record<string, Schema.Top> = {
   "pullRequests.setLabels": PullRequestLabelChangeInput,
   "pullRequests.setFilesViewed": PullRequestSetFilesViewedInput,
   "pullRequests.artifacts": PullRequestArtifactsInput,
+  "pullRequests.diffFileContents": PullRequestDiffFileContentsInput,
   "pullRequests.invalidate": PullRequestInvalidateInput,
   "review.getDiffPreview": ReviewDiffPreviewInput,
   "git.runStackedAction": GitRunStackedActionInput,
@@ -96,6 +99,7 @@ for (const { method, payload } of payloads) {
     })(payload);
   } catch (error: any) {
     payloadFailures += 1;
+    process.exitCode = 1;
     console.log(`FAIL ${method}: ${String(error.message).split("\n").slice(0, 2).join(" ")}`);
   }
 }
@@ -131,6 +135,7 @@ for (const { method, payload } of previewPayloads) {
     })(payload);
   } catch (error: any) {
     previewFailures += 1;
+    process.exitCode = 1;
     console.log(`FAIL ${method}: ${String(error.message).split("\n").slice(0, 2).join(" ")}`);
   }
 }
@@ -170,6 +175,7 @@ for (const update of updates) {
     if (github) decodeGitHub(github);
   } catch (error: any) {
     updateFailures += 1;
+    process.exitCode = 1;
     console.log(
       `FAIL ${JSON.stringify(update).slice(0, 120)}: ${String(error.message).split("\n").slice(0, 2).join(" ")}`,
     );
@@ -193,6 +199,7 @@ for (const { method, payload } of providerPayloads) {
     })(payload);
   } catch (error: any) {
     providerFailures += 1;
+    process.exitCode = 1;
     console.log(`FAIL ${method}: ${String(error.message).split("\n").slice(0, 2).join(" ")}`);
   }
 }
@@ -218,6 +225,7 @@ for (const [name, subcommand] of [
       })(payload);
     } catch (error: any) {
       rpcFailures += 1;
+      process.exitCode = 1;
       console.log(
         `FAIL ${method} ${JSON.stringify(payload).slice(0, 200)}: ${String(error.message).split("\n").slice(0, 2).join(" ")}`,
       );
