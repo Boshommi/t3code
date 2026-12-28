@@ -12,6 +12,8 @@ struct T3App: App {
   @State private var state: AppState
 
   init() {
+    // The web draws text with `antialiased`; the system's smoothing makes the same weight look bolder.
+    UserDefaults.standard.set(0, forKey: "AppleFontSmoothing")
     // Writing to a socket or pipe whose peer closed (the server child, ssh, a
     // CLI client, a forwarded port) raises SIGPIPE, which kills the app
     // silently. Ignored, the write fails with EPIPE and the caller handles it.
@@ -42,6 +44,7 @@ struct T3App: App {
     Debug.scheduleInput()
     Debug.watchCommandFile()
     DispatchQueue.main.async { MarkdownPreview.openIfRequested() }
+    WebGallery.openIfRequested()
   }
 
   var body: some Scene {
