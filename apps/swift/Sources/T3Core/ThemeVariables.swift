@@ -22,6 +22,8 @@ public enum ThemeToken: Int, CaseIterable, Sendable {
   case diffContext, diffHover, diffSeparator, diffBuffer
   case diffAdditionRow, diffAdditionNumber, diffAdditionHover, diffAdditionEmphasis
   case diffDeletionRow, diffDeletionNumber, diffDeletionHover, diffDeletionEmphasis
+  case diffAdditionBase, diffDeletionBase
+  case diffSelection, diffSelectionRow, diffSelectionNumber, diffSelectionText, codeCaret, codeCaretLine
   case terminalBackground, terminalForeground, terminalCursor, terminalSelection
   case searchMatch, searchMatchForeground, searchMatchActive, searchMatchActiveForeground
   case readAloudBlock, readAloudWord, citationHighlight, scrollbarThumb, scrollbarThumbHover
@@ -300,26 +302,40 @@ public struct ThemeVariables: Sendable {
     // The diff library's own colors, which its icons keep in dark mode.
     let additionBase = blueOrange ? v[.diffAddition]! : CSSColor(css: dark ? ThemeData.added.1 : ThemeData.added.0)!
     let deletionBase = blueOrange ? v[.diffDeletion]! : CSSColor(css: dark ? ThemeData.deleted.1 : ThemeData.deleted.0)!
+    v[.diffAdditionBase] = additionBase
+    v[.diffDeletionBase] = deletionBase
     v[.diffAddedIcon] = !dark ? v[.diffAdditionForeground] : blueOrange ? additionBase : v[.successForeground]
     v[.diffDeletedIcon] = dark ? deletionBase : v[.diffDeletionForeground]
     let muted = base[.mutedForeground]!
     v[.diffModifiedIcon] =
       blueOrange ? (dark ? muted.opacity(0.65) : muted)
       : dark ? v[.infoForeground]!.opacity(0.65) : v[.infoForeground]!.mix(50, muted)
-    let (code, text) = (v[.code]!, v[.codeForeground]!)
-    v[.diffContext] = code.mix(97, text)
-    v[.diffHover] = code.mix(94, text)
-    v[.diffSeparator] = code.mix(95, text)
-    v[.diffBuffer] = code.mix(90, text)
+    // `StyledDiffCodeView` puts its code on the page's background.
+    let (page, text) = (v[.background]!, v[.codeForeground]!)
+    v[.diffContext] = page.mix(97, text)
+    v[.diffHover] = page.mix(94, text)
+    v[.diffSeparator] = page.mix(95, text)
+    v[.diffBuffer] = page.mix(90, text)
+    // The library mixes the page's tints into the surface once more, in Lab.
+    let row = { (srgb: Double, color: CSSColor) in page.mixLab(dark ? 80 : 88, page.mix(srgb, color)) }
+    let number = { (srgb: Double, color: CSSColor) in page.mixLab(dark ? 85 : 91, page.mix(srgb, color)) }
+    let modified = CSSColor(css: dark ? ThemeData.modified.1 : ThemeData.modified.0)!
+    let selection = blueOrange ? (dark ? tw("teal-400") : tw("teal-600")) : modified
+    v[.diffSelection] = selection
+    v[.diffSelectionRow] = row(dark ? 70 : 50, selection)
+    v[.diffSelectionNumber] = number(dark ? 60 : 35, selection)
+    v[.diffSelectionText] = dark ? selection.mixLab(75, .white) : selection.mixLab(65, .black)
+    v[.codeCaret] = modified
+    v[.codeCaretLine] = v[.code]!.mixLab(85, modified)
     let boost = level.boost / 4
     let rows: [(ThemeToken, ThemeToken, ThemeToken, ThemeToken, ThemeToken, CSSColor)] = [
       (.diffAddition, .diffAdditionRow, .diffAdditionNumber, .diffAdditionHover, .diffAdditionEmphasis, additionBase),
       (.diffDeletion, .diffDeletionRow, .diffDeletionNumber, .diffDeletionHover, .diffDeletionEmphasis, deletionBase),
     ]
-    for (color, row, number, hover, emphasis, strong) in rows {
-      v[row] = code.mix((dark ? 70 : 50) - boost, v[color]!)
-      v[number] = code.mix((dark ? 60 : 35) - boost, v[color]!)
-      v[hover] = code.mix(85, v[color]!)
+    for (color, line, gutter, hover, emphasis, strong) in rows {
+      v[line] = row((dark ? 70 : 50) - boost, v[color]!)
+      v[gutter] = number((dark ? 60 : 35) - boost, v[color]!)
+      v[hover] = page.mix(85, v[color]!)
       v[emphasis] = strong.opacity(dark ? 0.2 + boost / 100 : 0.15)
     }
   }

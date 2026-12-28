@@ -497,7 +497,7 @@ if arguments.first == "settings-patches" {
 }
 
 // `t3-parity files <cases.json>` splits link positions, resolves link paths and
-// cuts terminal writes, for harness/check-files.ts.
+// cuts terminal writes and sorts out test files, for harness/check-files.ts.
 if arguments.first == "files", arguments.count == 2 {
   let cases = try JSON.parse(Data(contentsOf: URL(fileURLWithPath: arguments[1])))
   let positions = (cases["positions"]?.array ?? []).map { input -> JSON in
@@ -513,7 +513,8 @@ if arguments.first == "files", arguments.count == 2 {
   let writes = (cases["writes"]?.array ?? []).map { data -> JSON in
     .array(TerminalPayloads.chunk(data.string ?? "").map { .number(Double($0.utf16.count)) })
   }
-  print(JSON.object(["positions": .array(positions), "paths": .array(paths), "writes": .array(writes)]).serialized())
+  let changed = (cases["changed"]?.array ?? []).map { path -> JSON in .bool(ChangedFileKind.isTest(path.string ?? "")) }
+  print(JSON.object(["positions": .array(positions), "paths": .array(paths), "writes": .array(writes), "changed": .array(changed)]).serialized())
   exit(0)
 }
 

@@ -236,6 +236,7 @@ struct CheckpointSummary: Equatable {
   let scopeId: String
   let turnCount: Int
   let status: String
+  let capturedAt: String?
 
   static func byId(_ projection: JSON) -> [String: CheckpointSummary] {
     var result: [String: CheckpointSummary] = [:]
@@ -245,7 +246,7 @@ struct CheckpointSummary: Equatable {
       else { continue }
       result[id] = CheckpointSummary(
         scopeId: checkpoint["scopeId"]?.string ?? "", turnCount: Int(ordinal),
-        status: checkpoint["status"]?.string ?? "ready")
+        status: checkpoint["status"]?.string ?? "ready", capturedAt: checkpoint["capturedAt"]?.string)
     }
     return result
   }

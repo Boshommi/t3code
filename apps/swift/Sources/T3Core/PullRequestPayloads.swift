@@ -234,8 +234,11 @@ public struct PullRequestRef: Hashable, Identifiable, Sendable {
 /// the Diff pane's scopes.
 public enum ReviewDiffPayload {
   /// `source` is working-tree or branch-range; a commit reads that commit alone.
-  public static func preview(cwd: String, source: String?, commit: String? = nil, ignoreWhitespace: Bool = false) -> JSON {
+  public static func preview(
+    cwd: String, source: String?, commit: String? = nil, baseRef: String? = nil, ignoreWhitespace: Bool = false
+  ) -> JSON {
     var input: [String: JSON] = ["cwd": .string(cwd)]
+    if let baseRef { input["baseRef"] = .string(baseRef) }
     if let commit { input["commitSha"] = .string(commit) } else if let source { input["sourceKind"] = .string(source) }
     if ignoreWhitespace { input["ignoreWhitespace"] = true }
     return .object(input)
@@ -243,12 +246,38 @@ public enum ReviewDiffPayload {
 
   public static func branchCommits(cwd: String) -> JSON { ["cwd": .string(cwd)] }
 
+  /// Both sides of one changed file; `source` and the refs are the preview's.
+  public static func fileContents(cwd: String, source: String, file: ReviewDiffFile, baseRef: String?, headRef: String?) -> JSON {
+    let change =
+      switch file.change {
+      case .added: "new"
+      case .deleted: "deleted"
+      case .renamed: file.rows.isEmpty ? "rename-pure" : "rename-changed"
+      case .modified: "change"
+      }
+    return [
+      "cwd": .string(cwd), "sourceKind": .string(source), "changeType": .string(change),
+      "baseRef": baseRef.map(JSON.string) ?? .null, "headRef": headRef.map(JSON.string) ?? .null,
+      "oldPath": .string(file.oldPath ?? file.path), "newPath": .string(file.path),
+    ]
+  }
+
+  /// `vcs.listRefs`: branches a diff can be compared against; `kind` is local or remote.
+  public static func refs(cwd: String, kind: String, query: String) -> JSON {
+    var input: [String: JSON] = ["cwd": .string(cwd), "includeMatchingRemoteRefs": true, "refKind": .string(kind), "limit": 100]
+    if !query.isEmpty { input["query"] = .string(query) }
+    return .object(input)
+  }
+
   static var catalog: [(method: String, payload: JSON)] {
     [
       ("review.getDiffPreview", preview(cwd: "/repo", source: "working-tree")),
       ("review.getDiffPreview", preview(cwd: "/repo", source: "branch-range", ignoreWhitespace: true)),
       ("review.getDiffPreview", preview(cwd: "/repo", source: nil, commit: "abcdef1234567")),
+      ("review.getDiffPreview", preview(cwd: "/repo", source: "branch-range", baseRef: "origin/main")),
       ("review.getBranchCommits", branchCommits(cwd: "/repo")),
+      ("review.getDiffFileContents", fileContents(cwd: "/repo", source: "branch-range", file: ReviewDiffFile(path: "a.ts"), baseRef: "main", headRef: nil)),
+      ("vcs.listRefs", refs(cwd: "/repo", kind: "remote", query: "main")),
     ]
   }
 }

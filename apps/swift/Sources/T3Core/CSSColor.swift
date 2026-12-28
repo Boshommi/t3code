@@ -47,6 +47,16 @@ public struct CSSColor: Hashable, Sendable {
       oklab: channel(first.l, second.l), channel(first.a, second.a), channel(first.b, second.b), alpha: alpha)
   }
 
+  /// `color-mix(in lab, self percent%, other)`.
+  public func mixLab(_ percent: Double, _ other: CSSColor) -> CSSColor {
+    let p = percent / 100
+    let alpha = a * p + other.a * (1 - p)
+    guard alpha > 0 else { return .clear }
+    let (first, second) = (lab, other.lab)
+    let channel = { (x: Double, y: Double) in (x * a * p + y * other.a * (1 - p)) / alpha }
+    return CSSColor(lab: channel(first.l, second.l), channel(first.a, second.a), channel(first.b, second.b), alpha: alpha)
+  }
+
   /// `color-mix(in oklch, self percent%, other)`, for opaque colors: hue takes the shorter way round.
   public func mixOklch(_ percent: Double, _ other: CSSColor) -> CSSColor {
     let p = percent / 100
@@ -93,6 +103,29 @@ extension CSSColor {
       1.9779984951 * long - 2.4285922050 * medium + 0.4505937099 * short,
       0.0259040371 * long + 0.7827717662 * medium - 0.8086757660 * short
     )
+  }
+
+  /// CIE Lab as CSS has it, with the D50 white.
+  private static let white50 = (x: 0.96430, y: 1.0, z: 0.82510)
+
+  private init(lab l: Double, _ a: Double, _ b: Double, alpha: Double) {
+    let y = (l + 16) / 116
+    let linear = { (f: Double) in f > 6.0 / 29 ? f * f * f : (116 * f - 16) * 27 / 24389 }
+    let (x, z) = (linear(y + a / 500) * Self.white50.x, linear(y - b / 200) * Self.white50.z)
+    let light = linear(y)
+    self.init(
+      r: min(1, max(0, Self.encode(3.1341359 * x - 1.6173864 * light - 0.4906619 * z))),
+      g: min(1, max(0, Self.encode(-0.9787955 * x + 1.9162544 * light + 0.0334427 * z))),
+      b: min(1, max(0, Self.encode(0.0719554 * x - 0.2289768 * light + 1.4053860 * z))), a: alpha)
+  }
+
+  private var lab: (l: Double, a: Double, b: Double) {
+    let (r, g, b) = (Self.decode(r), Self.decode(g), Self.decode(b))
+    let root = { (t: Double) in t > 216.0 / 24389 ? cbrt(t) : (24389.0 / 27 * t + 16) / 116 }
+    let x = root((0.4360747 * r + 0.3850649 * g + 0.1430804 * b) / Self.white50.x)
+    let y = root(0.2225045 * r + 0.7168786 * g + 0.0606169 * b)
+    let z = root((0.0139322 * r + 0.0971045 * g + 0.7141733 * b) / Self.white50.z)
+    return (116 * y - 16, 500 * (x - y), 200 * (y - z))
   }
 
   public var oklch: (l: Double, c: Double, h: Double) {

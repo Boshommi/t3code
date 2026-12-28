@@ -45,8 +45,12 @@ import {
   OrchestrationGetFullThreadDiffInput,
   OrchestrationGetTurnDiffInput,
 } from "@t3tools/contracts/checkpointDiff";
-import { GitRunStackedActionInput } from "@t3tools/contracts/git";
-import { ReviewBranchCommitsInput, ReviewDiffPreviewInput } from "@t3tools/contracts/review";
+import { GitRunStackedActionInput, VcsListRefsInput } from "@t3tools/contracts/git";
+import {
+  ReviewBranchCommitsInput,
+  ReviewDiffFileContentsInput,
+  ReviewDiffPreviewInput,
+} from "@t3tools/contracts/review";
 const inputs: Record<string, Schema.Top> = {
   "pullRequests.list": PullRequestListInput,
   "pullRequests.detail": PullRequestRef,
@@ -80,6 +84,8 @@ const inputs: Record<string, Schema.Top> = {
   "orchestration.getTurnDiff": OrchestrationGetTurnDiffInput,
   "orchestration.getFullThreadDiff": OrchestrationGetFullThreadDiffInput,
   "review.getBranchCommits": ReviewBranchCommitsInput,
+  "review.getDiffFileContents": ReviewDiffFileContentsInput,
+  "vcs.listRefs": VcsListRefsInput,
 };
 const payloads = runParity("pr-payloads");
 let payloadFailures = 0;

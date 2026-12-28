@@ -1179,4 +1179,5 @@ variant|#735b02|#ffd452
   /// The highlighter's own change colors, (light, dark).
   static let added = ("#18a46c", "#07c480")
   static let deleted = ("#d52c36", "#ff2e3f")
+  static let modified = ("#009fff", "#009fff")
 }

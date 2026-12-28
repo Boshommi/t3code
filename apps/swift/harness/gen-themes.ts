@@ -89,6 +89,7 @@ ${scopes.join("\n")}
   /// The highlighter's own change colors, (light, dark).
   static let added = ${git("added")}
   static let deleted = ${git("deleted")}
+  static let modified = ${git("modified")}
 }
 `,
 );

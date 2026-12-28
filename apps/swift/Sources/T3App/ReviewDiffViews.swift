@@ -83,16 +83,18 @@ struct ReviewDiffList<Lead: View, HeaderEnd: View, RowView: View>: View {
   }
 }
 
+/// `DiffStatLabel`, inline.
 struct DiffCounts: View {
   let additions: Int
   let deletions: Int
 
   var body: some View {
     HStack(spacing: Zoom.px(4)) {
-      Text("+\(additions)").foregroundStyle(Theme.success)
-      Text("−\(deletions)").foregroundStyle(Theme.error)
+      Text("+\(additions)").foregroundStyle(Theme.diffAdditionForeground)
+      Text("−\(deletions)").foregroundStyle(Theme.diffDeletionForeground)
     }
-    .font(.ui(.caption)).monospacedDigit()
+    .textStyle(.xs2, mono: true)
+    .accessibilityElement(children: .ignore).accessibilityLabel("\(additions) added, \(deletions) removed")
   }
 }
 
@@ -131,64 +133,5 @@ struct ReviewDiffLine: View {
     case .hunk: Theme.info.opacity(0.06)
     default: .clear
     }
-  }
-}
-
-/// The changed files as folders; single-child folders share a row.
-struct DiffFileTree: View {
-  struct Node: Identifiable {
-    let id: String
-    let name: String
-    var children: [Node]?
-    var file: ReviewDiffFile?
-  }
-
-  let files: [ReviewDiffFile]
-  var isViewed: (String) -> Bool = { _ in false }
-  let select: (String) -> Void
-
-  var body: some View {
-    List {
-      OutlineGroup(Self.nodes(files.map { ($0.path.split(separator: "/").map(String.init)[...], $0) }, prefix: ""), children: \.children) { node in
-        if let file = node.file {
-          Button { select(file.path) } label: {
-            HStack(spacing: Zoom.px(5)) {
-              if isViewed(file.path) { Icon(.check, size: 14).foregroundStyle(.secondary).accessibilityLabel("Viewed") }
-              Text(node.name).lineLimit(1).truncationMode(.middle).foregroundStyle(isViewed(file.path) ? .secondary : .primary)
-              Spacer(minLength: 0)
-              DiffCounts(additions: file.additions, deletions: file.deletions)
-            }
-            .contentShape(Rectangle())
-          }
-          .buttonStyle(.plain)
-          .help(file.path)
-        } else {
-          Label(node.name, icon: .folder).lineLimit(1).foregroundStyle(.secondary)
-        }
-      }
-    }
-    .listStyle(.sidebar)
-    .font(.ui(.callout))
-  }
-
-  static func nodes(_ files: [(ArraySlice<String>, ReviewDiffFile)], prefix: String) -> [Node] {
-    var folders: [String: [(ArraySlice<String>, ReviewDiffFile)]] = [:]
-    var leaves: [Node] = []
-    for (parts, file) in files {
-      if parts.count > 1, let folder = parts.first {
-        folders[folder, default: []].append((parts.dropFirst(), file))
-      } else {
-        leaves.append(Node(id: file.path, name: parts.first ?? file.path, file: file))
-      }
-    }
-    let nested = folders.keys.sorted().map { name -> Node in
-      let path = prefix + name + "/"
-      let children = nodes(folders[name] ?? [], prefix: path)
-      if children.count == 1, children[0].file == nil {
-        return Node(id: children[0].id, name: "\(name)/\(children[0].name)", children: children[0].children)
-      }
-      return Node(id: path, name: name, children: children)
-    }
-    return nested + leaves.sorted { $0.name < $1.name }
   }
 }

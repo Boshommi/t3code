@@ -1,10 +1,13 @@
 // Checks T3Core's file links and terminal write chunks against the TS originals
-// (packages/shared/src/fileLinks.ts, packages/contracts/src/terminal.ts).
+// (packages/shared/src/fileLinks.ts, packages/contracts/src/terminal.ts), and which changed files
+// count as tests (packages/shared/src/changedFileKind.ts).
 import { runParity } from "./parity.ts";
+import * as NodeChildProcess from "node:child_process";
 import * as NodeFS from "node:fs";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 import { chunkTerminalWrite } from "@t3tools/contracts/terminal";
+import { isTestChangedFile } from "@t3tools/shared/changedFileKind";
 import { resolveMarkdownLinkPath, splitFilePathPosition } from "@t3tools/shared/fileLinks";
 
 const positions = [
@@ -27,6 +30,16 @@ const positions = [
 const paths = ["a.ts", "./a.ts", "../b/a.ts", "x/./y/../a.ts", "/etc/hosts"].flatMap((path) =>
   ["/Users/me/repo", "/srv/repo/", "/root/x"].map((cwd) => ({ path, cwd })),
 );
+// This repository's own files, and names from other languages it has none of.
+const changed = [
+  ...NodeChildProcess.execFileSync("git", ["-C", "../..", "ls-files"], { encoding: "utf8", maxBuffer: 1 << 26 })
+    .split("\n")
+    .filter((path) => path && !path.startsWith('"')),
+  ...["src/FooTest.java", "src/Latest.java", "a/user_spec.rb", "API_SPEC.md", "test_a.py"],
+  ...["Shop.Tests/A.cs", "t/a.t", "src/androidTest/kotlin/A.kt", "ShopUITests/A.swift"],
+  ...["unittests/a.cpp", "ut_host/ATest.cpp", "src/ATest.cpp", "integration-tests/a.go"],
+  ...["generators/rails/integration_test/a.rb", "__mocks__/generated/a.ts", "MockClock.ts"],
+];
 const writes = [
   "",
   "ls\r",
@@ -40,7 +53,7 @@ const file = NodePath.join(
   NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "t3-files-")),
   "cases.json",
 );
-NodeFS.writeFileSync(file, JSON.stringify({ positions, paths, writes }));
+NodeFS.writeFileSync(file, JSON.stringify({ positions, paths, writes, changed }));
 const actual = runParity("files", file);
 
 const expected = {
@@ -49,10 +62,11 @@ const expected = {
     return { path: position.path, line: position.line ?? null, endLine: position.endLine ?? null };
   }),
   paths: paths.map(({ path, cwd }) => resolveMarkdownLinkPath(path, cwd)),
+  changed: changed.map((path) => isTestChangedFile(path)),
   writes: writes.map((data) => (data ? chunkTerminalWrite(data).map((chunk) => chunk.length) : [])),
 };
 let [failed, total] = [0, 0];
-for (const group of ["positions", "paths", "writes"] as const) {
+for (const group of ["positions", "paths", "writes", "changed"] as const) {
   expected[group].forEach((want, index) => {
     total += 1;
     const got = actual[group][index];
@@ -65,5 +79,5 @@ for (const group of ["positions", "paths", "writes"] as const) {
     console.log(`FAIL ${group} ${index}: want ${JSON.stringify(want)} got ${JSON.stringify(got)}`);
   });
 }
-console.log(`${total - failed}/${total} file links and terminal writes match the TS originals`);
+console.log(`${total - failed}/${total} file links, terminal writes and test files match the TS originals`);
 process.exit(failed === 0 ? 0 : 1);
