@@ -451,6 +451,19 @@ if arguments.first == "organise", arguments.count == 2 {
   exit(0)
 }
 
+// `t3-parity details-payloads` prints every thread details command and RPC input, for schema checks.
+if arguments.first == "details-payloads" {
+  print(JSON.array(ThreadDetailsPayloads.catalog.map { ["method": .string($0.method), "payload": $0.payload] }).serialized())
+  exit(0)
+}
+
+// `t3-parity details <cases.json>` answers harness/check-details.ts.
+if arguments.first == "details", arguments.count == 2 {
+  let cases = try JSON.parse(Data(contentsOf: URL(fileURLWithPath: arguments[1]))).array ?? []
+  print(JSON.array(cases.map(detailsCase)).serialized())
+  exit(0)
+}
+
 // `t3-parity settings-patches` prints every Settings `server.updateSettings` payload.
 if arguments.first == "settings-patches" {
   print(JSON.array(SettingsPatch.catalog).serialized())
