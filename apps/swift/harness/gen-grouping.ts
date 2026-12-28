@@ -1,7 +1,7 @@
 // Fuzz cases for ProjectGrouping.swift vs projectGrouping.ts `buildProjectGroups`.
 import "./gt.ts";
 import * as NodeFS from "node:fs";
-import { buildProjectGroups } from "@t3tools/client-runtime/state/project-grouping";
+import { buildProjectGroups, derivePhysicalProjectKey } from "@t3tools/client-runtime/state/project-grouping";
 
 let seed = Number(process.argv[3] ?? 1);
 const random = () => ((seed = (seed * 1103515245 + 12345) % 2147483648), seed / 2147483648);
@@ -74,11 +74,17 @@ for (let index = 0; index < count; index += 1) {
       ...(random() < 0.2 ? { archivedAt: random() < 0.8 ? stamps[0] : null } : {}),
     };
   });
-  const mode = pick(["repository", "repository_path", "separate"] as const);
+  const modes = ["repository", "repository_path", "separate"] as const;
+  const mode = pick(modes);
+  const overrides = Object.fromEntries(
+    projects
+      .filter(() => random() < 0.2)
+      .map((project) => [derivePhysicalProjectKey(project as never), pick(modes)]),
+  );
   const preferredEnvironmentId = random() < 0.5 ? pick(environments) : null;
   const groups = buildProjectGroups({
     projects: projects as never,
-    settings: { sidebarProjectGroupingMode: mode, sidebarProjectGroupingOverrides: {} },
+    settings: { sidebarProjectGroupingMode: mode, sidebarProjectGroupingOverrides: overrides },
     preferredEnvironmentId: preferredEnvironmentId as never,
   });
   const expected = groups.map((group) => ({
@@ -91,7 +97,7 @@ for (let index = 0; index < count; index += 1) {
   }));
   NodeFS.writeFileSync(
     new URL(`${String(index).padStart(5, "0")}.json`, out),
-    JSON.stringify({ projects, mode, preferredEnvironmentId, expected }),
+    JSON.stringify({ projects, mode, overrides, preferredEnvironmentId, expected }),
   );
 }
 console.log(`wrote ${count} grouping cases`);

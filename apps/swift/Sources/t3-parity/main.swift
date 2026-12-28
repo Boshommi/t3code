@@ -197,7 +197,8 @@ if arguments.first == "grouping" {
     let input = try JSON.parse(Data(contentsOf: dir.appendingPathComponent(name)))
     let projects = (input["projects"]?.array ?? []).map { (environment: $0["environmentId"]?.string ?? "", project: $0) }
     let groups = ProjectGrouping.groups(
-      projects, mode: input["mode"]?.string ?? "", preferredEnvironment: input["preferredEnvironmentId"]?.string)
+      projects, mode: input["mode"]?.string ?? "", overrides: (input["overrides"]?.object ?? [:]).compactMapValues(\.string),
+      preferredEnvironment: input["preferredEnvironmentId"]?.string)
     let actual = JSON.array(groups.map { group in
       [
         "key": .string(group.key), "label": .string(group.label),
