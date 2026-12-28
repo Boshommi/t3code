@@ -16,6 +16,9 @@ final class SessionAccess {
     scopes[model.key] = Set(list.compactMap(\.string))
   }
 
+  /// Everything the server listed; nil until it has answered.
+  func granted(on model: AppModel) -> Set<String>? { scopes[model.key] }
+
   /// Only what the server listed.
   func holds(_ scope: String, on model: AppModel) -> Bool { scopes[model.key]?.contains(scope) ?? false }
 

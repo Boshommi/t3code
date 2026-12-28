@@ -503,7 +503,7 @@ private struct SettingsPageView: View {
       ConnectionsSettingsView(state: state, model: model)
       LocalServerSettingsView(backend: state.localBackend)
       ServerSettingsView(model: model, state: state)
-    case .access: ConnectionsSettingsView(state: state, model: model)
+    case .access: AccessSettingsView(state: state)
     case .secrets: SecretsSettingsView(scope: scope)
     case .about: AboutSettingsView(state: state)
     case .diagnostics: DiagnosticsSettingsView(model: model)

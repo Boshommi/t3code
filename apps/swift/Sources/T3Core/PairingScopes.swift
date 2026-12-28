@@ -60,6 +60,17 @@ public enum AccessPayload {
       .setting("label", label.isEmpty ? nil : .string(label))
   }
 
+  /// POST /api/auth/connect-devices/revoke: every session of a device, and its approval.
+  public static func revokeDevice(_ proofKey: String) -> JSON { ["proofKeyThumbprint": .string(proofKey)] }
+
+  /// POST /api/auth/clients/revoke
+  public static func revokeSession(_ id: String) -> JSON { ["sessionId": .string(id)] }
+
+  /// POST /api/connect/preferences: both, as the server takes them together.
+  public static func connectPreferences(publish: Bool, holdWebhooks: Bool) -> JSON {
+    ["publishAgentActivity": .bool(publish), "holdWebhooksWhileOffline": .bool(holdWebhooks)]
+  }
+
   /// A code that links another environment to the one it is asked of.
   public static func linkPairing(access: String) -> JSON { ["access": .string(access), "purpose": "peer-link"] }
 
@@ -91,6 +102,8 @@ public enum AccessPayload {
       ("/api/auth/pairing-token", pairing(label: " iPad ", scopes: PairingScopes.standard)),
       ("/api/auth/pairing-token", pairing(label: "", scopes: Set(PairingScopes.options.map(\.id)))),
       ("/api/auth/pairing-token", linkPairing(access: "approval-required")),
+      ("/api/auth/connect-devices/revoke", revokeDevice("thumbprint")), ("/api/auth/clients/revoke", revokeSession("session-1")),
+      ("/api/connect/preferences", connectPreferences(publish: false, holdWebhooks: true)),
       ("peerLinks.list", [:]), ("peerLinks.unlink", unlink("env-1")),
       ("peerLinks.link", link(urls: ["http://10.0.0.2:3773"], code: "ABCD", access: "read-only", expected: nil)),
       ("peerLinks.link", link(urls: ["https://a", "http://b"], code: "ABCD", access: "full-access", expected: ("env-1", "Studio"))),

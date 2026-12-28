@@ -8,17 +8,37 @@ struct SettingsSection<Header: View, Content: View>: View {
   let description: String?
   let header: Header
   let content: Content
+  private var icon: AnyView?
+  private var titleAction: AnyView?
 
   /// `header` sits at the right of the title.
   init(_ title: String, description: String? = nil, @ViewBuilder header: () -> Header, @ViewBuilder content: () -> Content) {
     (self.title, self.description, self.header, self.content) = (title, description, header(), content())
   }
 
+  /// Something before the title.
+  func titleIcon(_ view: some View) -> Self {
+    var section = self
+    section.icon = AnyView(view)
+    return section
+  }
+
+  /// Something right after the title.
+  func titleAction(_ view: some View) -> Self {
+    var section = self
+    section.titleAction = AnyView(view)
+    return section
+  }
+
   var body: some View {
     VStack(alignment: .leading, spacing: Zoom.px(10)) {
       VStack(alignment: .leading, spacing: Zoom.px(4)) {
         HStack(spacing: Zoom.px(16)) {
-          Text(title).textStyle(.base, .semibold).foregroundStyle(Theme.foreground).accessibilityAddTraits(.isHeader)
+          HStack(spacing: Zoom.px(8)) {
+            icon
+            Text(title).textStyle(.base, .semibold).foregroundStyle(Theme.foreground).accessibilityAddTraits(.isHeader)
+            titleAction
+          }
           Spacer(minLength: 0)
           HStack(spacing: Zoom.px(8)) { header }
         }

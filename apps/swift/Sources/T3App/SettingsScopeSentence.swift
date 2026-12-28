@@ -44,21 +44,7 @@ struct SettingsScopeSentence: View {
     let listed = scope.state.environments.filter { model in
       scope.project?.members.contains { $0.environment == model.key } ?? true
     }
-    return ScopeMenu(
-      label: picked.map(scope.state.label) ?? "All environments", icon: picked.map { AnyView(machine($0)) }, name: "Environment scope",
-      search: "Search environments", selection: picked?.key ?? "",
-      all: single ? nil : .init(id: "", title: "All environments", icon: AnyView(Icon(.layers, size: 14).foregroundStyle(Theme.mutedForeground)))
-    ) {
-      listed.map { model in
-        .init(
-          id: model.key, title: model.label, detail: scope.state.environments.count > 1 ? scope.state.address(model) : "",
-          icon: AnyView(machine(model)), offline: model.phase != .live)
-      }
-    } pick: { id in settings.machine = id.isEmpty ? nil : id }
-  }
-
-  private func machine(_ model: AppModel) -> some View {
-    MachineIcon(kind: model.machineKind, size: 14).foregroundStyle(Theme.mutedForeground)
+    return SettingsEnvironmentMenu(state: scope.state, environments: listed, picked: picked, all: !single)
   }
 
   private func root(_ section: ProjectSection) -> String? {
@@ -66,6 +52,32 @@ struct SettingsScopeSentence: View {
   }
 
   private func favicon(_ section: ProjectSection) -> some View { SettingsProjectIcon(state: scope.state, section: section, size: 14) }
+}
+
+/// Picks the environment a page is about (`EnvironmentScopeMenu`).
+struct SettingsEnvironmentMenu: View {
+  let state: AppState
+  let environments: [AppModel]
+  let picked: AppModel?
+  let all: Bool
+
+  var body: some View {
+    ScopeMenu(
+      label: picked.map(state.label) ?? "All environments", icon: picked.map { AnyView(machine($0)) }, name: "Environment scope",
+      search: "Search environments", selection: picked?.key ?? "",
+      all: all ? .init(id: "", title: "All environments", icon: AnyView(Icon(.layers, size: 14).foregroundStyle(Theme.mutedForeground))) : nil
+    ) {
+      environments.map { model in
+        .init(
+          id: model.key, title: model.label, detail: state.environments.count > 1 ? state.address(model) : "",
+          icon: AnyView(machine(model)), offline: model.phase != .live)
+      }
+    } pick: { id in SettingsModel.shared.machine = id.isEmpty ? nil : id }
+  }
+
+  private func machine(_ model: AppModel) -> some View {
+    MachineIcon(kind: model.machineKind, size: 14).foregroundStyle(Theme.mutedForeground)
+  }
 }
 
 /// A project's icon from its server.

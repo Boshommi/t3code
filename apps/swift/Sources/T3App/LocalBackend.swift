@@ -44,6 +44,10 @@ final class LocalBackend {
   /// The desktop app's primary log path, so existing habits and scripts still find it.
   var logPath: String { (home as NSString).appendingPathComponent("userdata/logs/server-child.log") }
 
+  typealias Exposure = (host: String, tailscale: Bool, tailscalePort: Int)
+  /// How the last launch let others reach the server.
+  private(set) var exposure: Exposure = ("127.0.0.1", false, 443)
+
   /// Runs on every readiness with a fresh bootstrap credential for `server`.
   @ObservationIgnored var onReady: ((ServerAddress, String) -> Void)?
   /// The bearer `AppState` holds for this server, and the T3 home it was issued by.
@@ -160,7 +164,7 @@ final class LocalBackend {
     var ends: [Int32] = [0, 0]
     guard pipe(&ends) == 0 else { throw LocalBackendError("Cannot create the bootstrap pipe.") }
     defer { close(ends[0]) }
-    let exposure = readExposure()
+    exposure = readExposure()
     // PATH stays unprepared here, so the envelope omits `shellEnvironmentPrepared`
     // and the server reads it from the login shell.
     let readiness = (0..<32).map { _ in String(format: "%02x", UInt8.random(in: 0...255)) }.joined()
@@ -414,9 +418,30 @@ final class LocalBackend {
   }
 
   /// Network access and Tailscale Serve, as the desktop app saved them for this T3 home.
-  private func readExposure() -> (host: String, tailscale: Bool, tailscalePort: Int) {
-    let path = (home as NSString).appendingPathComponent("userdata/desktop-settings.json")
-    let settings = (try? Data(contentsOf: URL(fileURLWithPath: path)))
+  private var desktopSettings: URL { URL(fileURLWithPath: (home as NSString).appendingPathComponent("userdata/desktop-settings.json")) }
+
+  /// Saves how others reach the server, keeping the file's other settings, and restarts it.
+  func apply(_ change: [String: Any], failure: String) {
+    do {
+      let settings: [String: Any]
+      if FileManager.default.fileExists(atPath: desktopSettings.path) {
+        guard let saved = try JSONSerialization.jsonObject(with: Data(contentsOf: desktopSettings)) as? [String: Any] else {
+          throw LocalBackendError("Cannot read \(desktopSettings.path).")
+        }
+        settings = saved
+      } else {
+        settings = [:]
+      }
+      let next = settings.merging(change) { $1 }
+      try JSONSerialization.data(withJSONObject: next, options: [.prettyPrinted, .sortedKeys]).write(to: desktopSettings, options: .atomic)
+      restart()
+    } catch {
+      WebToasts.show(.error, failure, description: "\(error)")
+    }
+  }
+
+  private func readExposure() -> Exposure {
+    let settings = (try? Data(contentsOf: desktopSettings))
       .flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] } ?? [:]
     let network = settings["serverExposureMode"] as? String == "network-accessible"
     return (

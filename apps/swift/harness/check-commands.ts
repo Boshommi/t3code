@@ -184,15 +184,24 @@ for (const update of updates) {
 console.log(`${updates.length - updateFailures}/${updates.length} settings updates decode`);
 
 // Provider sign-in, install and ACP Registry inputs, decoded with each RPC's payload schema.
-import { AuthCreatePairingCredentialInput } from "@t3tools/contracts/auth";
+import {
+  AuthCreatePairingCredentialInput,
+  AuthRevokeClientSessionInput,
+  AuthRevokeConnectDeviceInput,
+} from "@t3tools/contracts/auth";
+import { EnvironmentCloudPreferencesRequest } from "@t3tools/contracts/environmentHttp";
 import { WsRpcGroup } from "@t3tools/contracts/rpc";
+const httpInputs: Record<string, unknown> = {
+  "/api/auth/pairing-token": AuthCreatePairingCredentialInput,
+  "/api/auth/clients/revoke": AuthRevokeClientSessionInput,
+  "/api/auth/connect-devices/revoke": AuthRevokeConnectDeviceInput,
+  "/api/connect/preferences": EnvironmentCloudPreferencesRequest,
+};
 const providerPayloads = runParity("provider-payloads");
 let providerFailures = 0;
 for (const { method, payload } of providerPayloads) {
   try {
-    const schema = method.startsWith("/api/auth/pairing-token")
-      ? AuthCreatePairingCredentialInput
-      : WsRpcGroup.requests.get(method)?.payloadSchema;
+    const schema = httpInputs[method] ?? WsRpcGroup.requests.get(method)?.payloadSchema;
     if (schema === undefined) throw new Error("unknown RPC method");
     Schema.decodeUnknownSync(Schema.toCodecJson(schema as Schema.Codec<unknown>), {
       onExcessProperty: "error",
