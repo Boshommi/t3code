@@ -6,8 +6,7 @@ import T3Net
 /// agents; the templates, labels and people come from the same RPCs they use.
 struct NewIssueView: View {
   let model: IssuesModel
-  /// The issue filed, or nil when cancelled.
-  let done: (_ environment: String, _ ref: IssueRef?) -> Void
+  let filed: (_ environment: String, _ ref: IssueRef) -> Void
   @State private var project = ""
   @State private var scopes: [(scope: IssueScope, capabilities: JSON)] = []
   @State private var scope: IssueScope?
@@ -18,15 +17,11 @@ struct NewIssueView: View {
   /// Lowercased logins.
   @State private var assignees: Set<String> = []
   @State private var candidates = IssueCandidates()
-  @State private var picking: Pick?
+  @State private var query = ""
+  @Environment(\.webDismiss) private var dismiss
   @State private var loading = false
   @State private var saving = false
   @State private var error: String?
-
-  private enum Pick: Identifiable {
-    case labels, assignees
-    var id: Self { self }
-  }
 
   private var chosen: (environment: AppModel, id: String, title: String)? {
     model.projects.first { "\($0.environment.key)|\($0.id)" == project }
@@ -41,49 +36,33 @@ struct NewIssueView: View {
   }
 
   var body: some View {
-    VStack(alignment: .leading, spacing: Zoom.px(12)) {
-      Text("New issue").font(.ui(.title3).bold())
-      Form {
-        Picker("Project", selection: $project) {
-          ForEach(model.projects, id: \.id) { Text($0.title).tag("\($0.environment.key)|\($0.id)") }
-        }
-        if scopes.count > 1 {
-          Picker("Where", selection: $scope) {
-            ForEach(scopes, id: \.scope) { Text("\(IssueText.trackerName($0.scope.tracker)) · \($0.scope.scope)").tag(Optional($0.scope)) }
-          }
-        } else if let scope {
-          LabeledContent("Where", value: "\(IssueText.trackerName(scope.tracker)) · \(scope.scope)")
+    WebDialog("New issue") {
+      field("Project") {
+        WebSelect(
+          "Project", selection: $project, options: model.projects.map { .init("\($0.environment.key)|\($0.id)", $0.title) }, fill: true)
+      }
+      if scopes.count > 1 {
+        field("Where") {
+          WebSelect(
+            "Where", selection: $scope,
+            options: scopes.map { .init(Optional($0.scope), "\(IssueText.trackerName($0.scope.tracker)) · \($0.scope.scope)") }, fill: true)
         }
       }
-      if loading { ProgressView().controlSize(.small) }
       templateRow
-      TextField("Title", text: $title).textFieldStyle(.roundedBorder)
-      TextEditor(text: $text).font(Theme.Text.sm).frame(minHeight: Zoom.px(180)).issueFieldStyle().accessibilityLabel("Description")
+      field("Title") { WebInput("Title", text: $title).accessibilityLabel("Title") }
+      field("Description") { WebTextArea("", text: $text, rows: 8).accessibilityLabel("Description") }
       HStack(spacing: Zoom.px(8)) {
-        if capabilities["labels"]?.bool == true {
-          Button(labels.isEmpty ? "Labels…" : "Labels: \(labels.sorted().joined(separator: ", "))") { picking = .labels }
-        }
-        if capabilities["assignees"]?.bool == true {
-          Button(assignees.isEmpty ? "Assignees…" : "Assignees: \(assignees.sorted().joined(separator: ", "))") { picking = .assignees }
-        }
+        if capabilities["labels"]?.bool == true { picker(.labels) }
+        if capabilities["assignees"]?.bool == true { picker(.assignees) }
       }
-      .lineLimit(1)
-      .popover(item: $picking, arrowEdge: .bottom) { checklist($0) }
       if let problem = error ?? (canWrite ? nil : "Writing to this tracker needs the source-control write scope.") {
-        Text(problem).font(Theme.Text.xs).foregroundStyle(Theme.error).textSelection(.enabled)
+        Text(problem).textStyle(.sm).foregroundStyle(Theme.destructiveForeground).textSelection(.enabled)
       }
-      HStack {
-        Spacer()
-        Button("Cancel") { done("", nil) }.keyboardShortcut(.cancelAction)
-        Button("Create Issue") { Task { await create() } }
-          .keyboardShortcut(.defaultAction)
-          .disabled(
-            saving || !canWrite || scope == nil || needsTemplate || title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-      }
+    } footer: {
+      WebDialogClose()
+      WebButton("Create issue", loading: loading || saving) { Task { await create() } }
+        .disabled(saving || !canWrite || scope == nil || needsTemplate || title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
     }
-    .font(Theme.Text.sm)
-    .padding(Zoom.px(20))
-    .frame(width: Zoom.px(560))
     .onAppear {
       if project.isEmpty, let first = model.projects.first(where: { !model.isHidden($0.id, in: $0.environment) }) ?? model.projects.first {
         project = "\(first.environment.key)|\(first.id)"
@@ -93,25 +72,34 @@ struct NewIssueView: View {
     .task(id: scope) { await loadTemplates() }
   }
 
+  private func field(_ title: String, @ViewBuilder content: () -> some View) -> some View {
+    VStack(alignment: .leading, spacing: Zoom.px(8)) {
+      WebLabel(title)
+      content()
+    }
+  }
+
   @ViewBuilder private var templateRow: some View {
     let own = templates["templates"]?.array ?? []
     let external = templates["externalTemplates"]?.array ?? []
     if !own.isEmpty || !external.isEmpty {
-      Menu("Use a Template") {
-        ForEach(own.indices, id: \.self) { index in
-          Button(own[index]["name"]?.string ?? "") { apply(own[index]) }.help(own[index]["about"]?.string ?? "")
+      WebMenu(align: .start) {
+        for template in own {
+          WebMenuItem(template["name"]?.string ?? "", description: template["about"]?.string) { apply(template) }
         }
         // Forms only the tracker's own site can render.
-        ForEach(external.indices, id: \.self) { index in
-          if let url = external[index]["url"]?.string.flatMap(URL.init(string:)), url.scheme == "https" {
-            Link("\(external[index]["name"]?.string ?? "") (in the browser)", destination: url)
+        for template in external {
+          if let url = IssueDetailView.url(template) {
+            WebMenuItem(template["name"]?.string ?? "", icon: .externalLink) { NSWorkspace.shared.open(url) }
           }
         }
+      } label: {
+        WebButtonLabel(title: "Use a template", trailingIcon: .chevronDown, size: .sm)
       }
-      .fixedSize()
+      .buttonStyle(.web(.outline, size: .sm))
     }
     if needsTemplate {
-      Text("This tracker only takes issues filed from its own forms.").font(Theme.Text.xs).foregroundStyle(Theme.mutedForeground)
+      Text("This tracker only takes issues filed from its own forms.").textStyle(.xs).foregroundStyle(Theme.mutedForeground)
     }
   }
 
@@ -122,18 +110,34 @@ struct NewIssueView: View {
     assignees = Set((template["assignees"]?.array ?? []).compactMap { $0.string?.lowercased() })
   }
 
-  private func checklist(_ pick: Pick) -> some View {
-    IssueChecklist(
-      placeholder: pick == .labels ? "Filter labels" : "Filter people",
-      options: pick == .labels ? candidates.labels.map(IssueCandidates.labelOption) : candidates.people.map(IssueCandidates.personOption),
-      loading: candidates.loading, error: candidates.error,
-      isPicked: { pick == .labels ? labels.contains($0) : assignees.contains($0) },
-      toggle: { id in
-        if pick == .labels { labels.formSymmetricDifference([id]) } else { assignees.formSymmetricDifference([id]) }
-      },
-      search: { if pick == .assignees { await candidates.search($0) } }
-    )
-    .task { await loadCandidates() }
+  private func picker(_ kind: IssuePicker.Kind) -> some View {
+    let picked = kind == .labels ? labels : assignees
+    let name = kind == .labels ? "Labels" : "Assignees"
+    return WebCombobox(
+      search: kind == .labels ? "Search labels" : "Search people", query: $query, busy: candidates.loading, width: 288
+    ) {
+      let held = picked.map { [kind == .labels ? "name" : "login": .string($0)] as JSON }
+      for option in IssuePickerOption.shown(
+        kind == .labels ? candidates.labels : candidates.people, held: held, query: query, kind: kind)
+      {
+        option.entry(picked: picked.contains(option.id)) {
+          if kind == .labels { labels.formSymmetricDifference([option.id]) } else { assignees.formSymmetricDifference([option.id]) }
+        }
+      }
+    } label: {
+      WebButtonLabel(
+        title: picked.isEmpty ? name : picked.sorted().joined(separator: ", "), icon: kind == .labels ? .tag : .userPlus, size: .sm)
+        .lineLimit(1)
+        .task(id: scope) { await loadCandidates() }
+    }
+    .buttonStyle(.web(.outline, size: .sm))
+    .accessibilityLabel(name)
+    .task(id: query) {
+      let needle = query.trimmingCharacters(in: .whitespaces)
+      guard kind == .assignees, !needle.isEmpty else { return }
+      try? await Task.sleep(for: .milliseconds(250))
+      if !Task.isCancelled { await candidates.search(needle) }
+    }
   }
 
   private func loadCandidates() async {
@@ -193,10 +197,12 @@ struct NewIssueView: View {
         "issues.create",
         payload: scope.create(
           title: title.trimmingCharacters(in: .whitespacesAndNewlines), body: text, labels: labels.sorted(), assignees: ids))
-      let key = answer["key"]?.string
-      done(
-        chosen.environment.key,
-        key.map { IssueRef(projectId: scope.projectId, tracker: scope.tracker, host: scope.host, scope: scope.scope, key: $0) })
+      dismiss()
+      if let key = answer["key"]?.string {
+        filed(
+          chosen.environment.key,
+          IssueRef(projectId: scope.projectId, tracker: scope.tracker, host: scope.host, scope: scope.scope, key: key))
+      }
     } catch {
       self.error = IssueFailure.describe(error)
     }

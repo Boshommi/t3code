@@ -206,33 +206,3 @@ private struct IssueTrackerCredentialForm: View {
     Task { if await connect(sent, extra) { token = "" } }
   }
 }
-
-/// The same section over the issues page, for each server that serves issues.
-struct IssueTrackersSheet: View {
-  let state: AppState
-  let done: () -> Void
-
-  var body: some View {
-    VStack(spacing: 0) {
-      ScrollView {
-        VStack(alignment: .leading, spacing: 24) {
-          ForEach(state.environments.filter { $0.servesIssues && $0.phase == .live }, id: \.key) { environment in
-            if state.environments.count > 1 { Text(state.label(environment)).font(.ui(.title3)).padding(.horizontal, 16) }
-            IssueTrackerSettingsSection(model: environment)
-          }
-          Text("GitHub, GitLab and other git hosts use the account set up under Settings → Source Control.")
-            .font(Theme.Text.xs).foregroundStyle(Theme.mutedForeground).padding(.horizontal, 16)
-        }
-        .padding(20)
-      }
-      Divider()
-      HStack {
-        Spacer()
-        Button("Done", action: done).keyboardShortcut(.cancelAction)
-      }
-      .padding(12)
-    }
-    .frame(width: Zoom.px(680), height: Zoom.px(520))
-    .background(Theme.background)
-  }
-}

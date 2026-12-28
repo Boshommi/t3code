@@ -25,6 +25,8 @@ final class IssuesModel {
   private(set) var loaded = false
   /// Environments whose list could not be read.
   private(set) var failures: [(environment: String, message: String)] = []
+  /// The search the rows shown answer.
+  private(set) var answeredQuery = ""
   private(set) var loadingMore: Set<String> = []
   let candidates = IssueCandidates()
   @ObservationIgnored private var pages: [String: IssueListPage] = [:]
@@ -113,6 +115,7 @@ final class IssuesModel {
     guard asked == generation, !Task.isCancelled else { return }
     failures = failed
     loaded = true
+    answeredQuery = IssueListFilters.searchText(filters.query)
     regroup()
   }
 
@@ -200,25 +203,51 @@ final class IssuesModel {
 
   // MARK: Saved views
 
-  var currentView: IssueSavedView? { views.first { $0.filters.isSame(as: filters) } }
+  /// The view picked last; the first that matches stands in for it.
+  private var pickedView: UUID?
+
+  /// savedViews.ts `savedViewSelection`.
+  var currentView: (view: IssueSavedView, modified: Bool)? {
+    if let view = views.first(where: { $0.id == pickedView }) { return (view, !view.filters.isSame(as: filters)) }
+    return views.first { $0.filters.isSame(as: filters) }.map { ($0, false) }
+  }
+
+  func apply(_ view: IssueSavedView) {
+    pickedView = view.id
+    filters = view.filters
+  }
 
   /// savedViews.ts `savedViewNameError`.
-  func nameProblem(_ name: String) -> String? {
+  func nameProblem(_ name: String, editing: UUID? = nil) -> String? {
     let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
     if trimmed.isEmpty { return "Enter a name for this view." }
     if trimmed.count > 80 { return "Use 80 characters or fewer." }
-    return views.contains { $0.name.lowercased() == trimmed.lowercased() } ? "A view with this name already exists." : nil
+    return views.contains { $0.id != editing && $0.name.lowercased() == trimmed.lowercased() }
+      ? "A view with this name already exists." : nil
   }
 
-  func saveView(_ name: String) {
-    guard nameProblem(name) == nil else { return }
-    views.append(IssueSavedView(name: name.trimmingCharacters(in: .whitespacesAndNewlines), filters: filters))
+  /// Renames the view, or saves the filters as a new one.
+  func saveView(_ name: String, editing: UUID? = nil) {
+    guard nameProblem(name, editing: editing) == nil else { return }
+    let name = name.trimmingCharacters(in: .whitespacesAndNewlines)
+    if let index = views.firstIndex(where: { $0.id == editing }) {
+      views[index].name = name
+      pickedView = editing
+    } else {
+      let view = IssueSavedView(name: name, filters: filters)
+      views.append(view)
+      pickedView = view.id
+    }
   }
 
   func overwrite(_ view: IssueSavedView) {
     guard let index = views.firstIndex(where: { $0.id == view.id }) else { return }
     views[index].filters = filters
+    pickedView = view.id
   }
 
-  func delete(_ view: IssueSavedView) { views.removeAll { $0.id == view.id } }
+  func delete(_ view: IssueSavedView) {
+    views.removeAll { $0.id == view.id }
+    pickedView = nil
+  }
 }

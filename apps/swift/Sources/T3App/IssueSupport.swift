@@ -46,23 +46,73 @@ enum IssueFailure {
   }
 }
 
-/// Whether the window shows the issues page, and which issue it opens on.
+/// Whether the window shows the issues page, and the issues open beside its list (the web's right panel store).
 @MainActor @Observable
 final class IssuesPresenter {
+  struct Tab: Identifiable, Equatable {
+    let environment: String
+    let ref: IssueRef
+    /// Shown until the issue is read: its list row, or what its last read said.
+    var entry: JSON?
+    var id: String { Self.id(environment, ref) }
+
+    static func id(_ environment: String, _ ref: IssueRef) -> String {
+      [environment, ref.tracker, ref.host ?? "", ref.scope, ref.key].joined(separator: "|").lowercased()
+    }
+
+    static func == (left: Tab, right: Tab) -> Bool { left.id == right.id && left.entry == right.entry }
+  }
+
   static let shared = IssuesPresenter()
   private(set) var isOpen = false
-  /// Taken by the page once it shows.
-  var target: (environment: String, ref: IssueRef)?
+  private(set) var tabs: [Tab] = []
+  private(set) var selected: String?
+  var showsPanel = false
+  /// Asks the page for its new-issue dialog.
+  var creating = false
+  /// Kept while the tab is open, so switching back shows it at once.
+  @ObservationIgnored private var models: [String: IssueModel] = [:]
   @ObservationIgnored private var before: (tag: String?, environment: String?, draft: String?)?
 
+  var tab: Tab? { tabs.first { $0.id == selected } }
+
   func open(_ state: AppState, target: (environment: String, ref: IssueRef)? = nil) {
-    if target != nil { self.target = target }
+    if let target { show(Tab(environment: target.environment, ref: target.ref)) }
     guard !isOpen else { return }
     before = (state.selectionTag, state.selectedKey, state.current?.draftProjectId)
     // Nothing stays selected behind the page, so picking the same thread again leaves it.
     state.current?.open(threadId: nil)
     state.current?.draftProjectId = nil
     isOpen = true
+  }
+
+  func show(_ tab: Tab) {
+    if let index = tabs.firstIndex(where: { $0.id == tab.id }) {
+      if let entry = tab.entry { tabs[index].entry = entry }
+    } else {
+      tabs.append(tab)
+    }
+    selected = tab.id
+    showsPanel = true
+  }
+
+  /// The tab at the same place takes over from a closed one that was in front.
+  func close(_ ids: Set<String>) {
+    let index = tabs.firstIndex { $0.id == selected } ?? 0
+    tabs.removeAll { ids.contains($0.id) }
+    ids.forEach { models[$0] = nil }
+    if selected.map(ids.contains) == true { selected = tabs.isEmpty ? nil : tabs[min(index, tabs.count - 1)].id }
+    if tabs.isEmpty { showsPanel = false }
+  }
+
+  func model(_ tab: Tab, environment: AppModel, changed: @escaping (JSON) -> Void) -> IssueModel {
+    if let model = models[tab.id], model.environment === environment { return model }
+    let model = IssueModel(environment: environment, ref: tab.ref) { [weak self] detail in
+      if let self, let index = tabs.firstIndex(where: { $0.id == tab.id }) { tabs[index].entry = detail }
+      changed(detail)
+    }
+    models[tab.id] = model
+    return model
   }
 
   /// Back to what was open before.
@@ -87,6 +137,8 @@ final class IssuesPresenter {
 
 extension Notification.Name {
   static let showIssues = Notification.Name("T3ShowIssues")
+  /// Opens the issues page with the new-issue dialog over it.
+  static let newIssue = Notification.Name("T3NewIssue")
   /// A page in Settings opened a thread.
   static let closeSettings = Notification.Name("T3CloseSettings")
   /// Asks the open thread which issue to link.
@@ -107,6 +159,10 @@ struct IssuesEntry: ViewModifier {
   func body(content: Content) -> some View {
     content
       .onReceive(NotificationCenter.default.publisher(for: .showIssues)) { _ in IssuesPresenter.shared.open(state) }
+      .onReceive(NotificationCenter.default.publisher(for: .newIssue)) { _ in
+        IssuesPresenter.shared.creating = true
+        NotificationCenter.default.post(name: .showIssues, object: nil)
+      }
       .task(id: model.phase == .live) {
         guard !scripted, model.phase == .live else { return }
         scripted = true
@@ -123,41 +179,65 @@ struct IssuesEntry: ViewModifier {
 }
 
 /// issuePresentation.tsx `issueStatePresentation`: work that stopped must not look finished.
-struct IssueStateGlyph: View {
-  let state: JSON
+struct IssueStateLook {
+  let icon: Lucide
+  let color: Color
+  let name: String
 
-  var body: some View {
-    Icon(icon, size: 16).foregroundStyle(color)
-      .help(name).accessibilityLabel(name)
+  init(_ state: JSON?) {
+    name = state?["name"]?.string ?? "Unknown state"
+    if state?["category"]?.string == "open" {
+      (icon, color) = (.circleDot, .tw("emerald-600", dark: "emerald-300/90"))
+    } else if state?["closeReason"]?.string.map({ $0 != "completed" }) ?? false {
+      (icon, color) = (.circleSlash, .tw("zinc-500", dark: "zinc-400/80"))
+    } else {
+      (icon, color) = (.circleCheck, .tw("violet-600", dark: "violet-300/90"))
+    }
   }
-
-  private var name: String { state["name"]?.string ?? "Unknown state" }
-  private var icon: Lucide {
-    if state["category"]?.string == "open" { return .circleDot }
-    return stopped ? .circleSlash : .circleCheck
-  }
-  private var color: Color {
-    if state["category"]?.string == "open" { return Theme.success }
-    return stopped ? Theme.mutedForeground : .purple
-  }
-  private var stopped: Bool { state["closeReason"]?.string.map { $0 != "completed" } ?? false }
 }
 
-struct IssueLabelChip: View {
-  let label: JSON
+struct IssueStateGlyph: View {
+  let state: JSON
+  var size: CGFloat = 16
 
   var body: some View {
-    HStack(spacing: Zoom.px(4)) {
-      Circle().fill(Self.color(label["color"]?.string) ?? Theme.mutedForeground).frame(width: Zoom.px(7), height: Zoom.px(7))
-      Text(label["name"]?.string ?? "").lineLimit(1)
-    }
-    .font(Theme.Text.xs2)
-    .padding(.horizontal, Zoom.px(6)).padding(.vertical, Zoom.px(2))
-    .overlay { Capsule().strokeBorder(Theme.border) }
+    let look = IssueStateLook(state)
+    Icon(look.icon, size: size).foregroundStyle(look.color).webTooltip(look.name).accessibilityLabel(look.name)
+  }
+}
+
+/// `PullRequestLabelChip`.
+struct IssueLabelChip: View {
+  let label: JSON
+  var size = WebBadge.Size.sm
+  var maxWidth: CGFloat = 160
+  /// "+2" for the labels left out after this one.
+  var more = 0
+
+  var body: some View {
+    let name = label["name"]?.string ?? ""
+    let chip = WebBadge(
+      name, variant: Self.color(label["color"]?.string).map(WebBadge.Variant.label) ?? .secondary, size: size, maxWidth: maxWidth,
+      trailing: more > 0 ? "+\(more)" : nil)
+    if let about = label["description"]?.string, !about.isEmpty { chip.webTooltip(about) } else { chip }
   }
 
   static func color(_ hex: String?) -> Color? {
     hex.map { $0.hasPrefix("#") ? String($0.dropFirst()) : $0 }.flatMap { $0.count == 6 ? UInt32($0, radix: 16) : nil }.map(Color.init(hex:))
+  }
+}
+
+/// `issueTrackerPresentation`: a git host's own mark, a standalone tracker's, or a ticket.
+struct IssueTrackerIcon: View {
+  let kind: String
+  var size: CGFloat = 16
+
+  var body: some View {
+    let brands: [String: Brand] = [
+      "github": .hostGithub, "gitlab": .hostGitlab, "forgejo": .hostForgejo, "azure-devops": .hostAzureDevops,
+      "bitbucket": .hostBitbucket, "linear": .linear, "jira": .jira,
+    ]
+    if let brand = brands[kind] { BrandIcon(brand, size: size) } else { Icon(.ticket, size: size) }
   }
 }
 
@@ -176,87 +256,10 @@ enum IssueText {
     iso.flatMap(Sidebar.parse).map { ClientSettings.formatDateTime(Date(timeIntervalSince1970: $0 / 1000)) } ?? ""
   }
 
-  /// "now", or "3d ago".
+  /// "just now", or "3d ago".
   static func ago(_ iso: String?, now: Date = .now) -> String {
     let label = RowTime.label(iso.flatMap(Sidebar.parse), now: now)
-    return label.isEmpty || label == "now" ? label : "\(label) ago"
-  }
-}
-
-/// A searchable checklist in a popover, for labels, people, projects and threads.
-struct IssueChecklist: View {
-  struct Option: Identifiable {
-    let id: String
-    let title: String
-    var detail: String?
-    var color: Color?
-  }
-
-  let placeholder: String
-  let options: [Option]
-  var loading = false
-  var error: String?
-  var empty = "Nothing to pick."
-  let isPicked: (String) -> Bool
-  let toggle: (String) -> Void
-  /// Trackers that load only some people search the rest themselves.
-  var search: ((String) async -> Void)?
-  @State private var query = ""
-  @FocusState private var focused: Bool
-
-  private var shown: [Option] {
-    let needle = query.trimmingCharacters(in: .whitespaces)
-    guard !needle.isEmpty else { return options }
-    return options.filter { "\($0.title) \($0.detail ?? "")".localizedStandardContains(needle) }
-  }
-
-  var body: some View {
-    let shown = shown
-    VStack(spacing: Zoom.px(8)) {
-      TextField(placeholder, text: $query).textFieldStyle(.roundedBorder).focused($focused)
-        .onSubmit { if let first = shown.first { toggle(first.id) } }
-      if let error { Text(error).font(Theme.Text.xs).foregroundStyle(Theme.error).frame(maxWidth: .infinity, alignment: .leading) }
-      if shown.isEmpty {
-        Group {
-          if loading { ProgressView().controlSize(.small) } else if error == nil { Text(options.isEmpty ? empty : "Nothing matches that.") }
-        }
-        .font(Theme.Text.xs).foregroundStyle(Theme.mutedForeground).frame(maxWidth: .infinity, minHeight: Zoom.px(60))
-      } else {
-        ScrollView {
-          LazyVStack(alignment: .leading, spacing: 0) {
-            ForEach(shown) { option in
-              Button { toggle(option.id) } label: {
-                HStack(spacing: Zoom.px(8)) {
-                  Icon(.check, size: 14).opacity(isPicked(option.id) ? 1 : 0)
-                  if let color = option.color { Circle().fill(color).frame(width: Zoom.px(8), height: Zoom.px(8)) }
-                  VStack(alignment: .leading, spacing: 0) {
-                    Text(option.title).lineLimit(1)
-                    if let detail = option.detail, !detail.isEmpty {
-                      Text(detail).font(Theme.Text.xs2).foregroundStyle(Theme.mutedForeground).lineLimit(1)
-                    }
-                  }
-                  Spacer(minLength: 0)
-                }
-                .padding(.vertical, Zoom.px(4))
-                .contentShape(Rectangle())
-              }
-              .buttonStyle(.plain)
-              .accessibilityAddTraits(isPicked(option.id) ? .isSelected : [])
-            }
-          }
-        }
-        .frame(maxHeight: Zoom.px(280))
-      }
-    }
-    .font(Theme.Text.sm)
-    .padding(Zoom.px(12))
-    .frame(width: Zoom.px(280))
-    .onAppear { focused = true }
-    .task(id: query) {
-      guard let search, !query.trimmingCharacters(in: .whitespaces).isEmpty else { return }
-      try? await Task.sleep(for: .milliseconds(300))
-      if !Task.isCancelled { await search(query.trimmingCharacters(in: .whitespaces)) }
-    }
+    return label.isEmpty ? "" : label == "now" ? "just now" : "\(label) ago"
   }
 }
 
@@ -267,6 +270,8 @@ final class IssueCandidates {
   private(set) var people: [JSON] = []
   private(set) var loading = false
   private(set) var error: String?
+  /// More exist than the tracker listed.
+  private(set) var truncated = false
   /// The tracker searches past the people it loaded.
   private(set) var searchesPeople = false
   @ObservationIgnored private var loaded: [(connection: RpcConnection, scope: IssueScope)] = []
@@ -274,7 +279,7 @@ final class IssueCandidates {
   func load(_ scopes: [(connection: RpcConnection, scope: IssueScope)]) async {
     guard loaded.map(\.scope) != scopes.map(\.scope) || error != nil else { return }
     loaded = scopes
-    (labels, people, error, searchesPeople, loading) = ([], [], nil, false, true)
+    (labels, people, error, searchesPeople, truncated, loading) = ([], [], nil, false, false, true)
     await read(query: nil)
     loading = false
   }
@@ -301,6 +306,7 @@ final class IssueCandidates {
         switch result {
         case .success(let answer):
           searchesPeople = searchesPeople || answer["assigneeSearch"]?.bool == true
+          if query == nil, answer["truncated"]?.bool == true { truncated = true }
           if query == nil { labels = Self.merged(labels, answer["labels"]?.array ?? [], by: "name") }
           people = Self.merged(people, answer["assignees"]?.array ?? [], by: "login")
         case .failure(let failure):
@@ -317,16 +323,5 @@ final class IssueCandidates {
     return added.isEmpty ? held : (held + added).sorted {
       ($0[field]?.string ?? "").localizedStandardCompare($1[field]?.string ?? "") == .orderedAscending
     }
-  }
-
-  static func labelOption(_ label: JSON) -> IssueChecklist.Option {
-    .init(
-      id: label["name"]?.string ?? "", title: label["name"]?.string ?? "", detail: label["description"]?.string,
-      color: IssueLabelChip.color(label["color"]?.string) ?? Theme.mutedForeground)
-  }
-
-  static func personOption(_ person: JSON) -> IssueChecklist.Option {
-    let login = person["login"]?.string ?? ""
-    return .init(id: login.lowercased(), title: login, detail: person["name"]?.string)
   }
 }

@@ -51,7 +51,7 @@ struct ScheduledTaskForm: View {
             }
           }
           LabeledContent("Prompt") {
-            TextEditor(text: $draft.prompt).font(Theme.Text.sm).frame(height: 110).issueFieldStyle()
+            TextEditor(text: $draft.prompt).font(Theme.Text.sm).frame(height: 110)
               .accessibilityLabel("Prompt")
           }
         }
@@ -248,15 +248,7 @@ struct ScheduledTaskForm: View {
     }
   }
 
-  private var threadPicker: some View {
-    IssueChecklist(
-      placeholder: "Find a thread", options: threads.compactMap { thread in thread.id.map { .init(id: $0, title: thread["title"]?.string ?? "Untitled") } },
-      empty: "No threads in this project.", isPicked: { $0 == draft.threadId },
-      toggle: {
-        draft.threadId = $0
-        choosingThread = false
-      })
-  }
+  private var threadPicker: some View { EmptyView() }
 
   // A bound thread already has its folder.
   @ViewBuilder private var workspace: some View {

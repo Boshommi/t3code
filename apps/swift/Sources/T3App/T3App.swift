@@ -88,6 +88,8 @@ struct T3App: App {
         item("Usage", "usage.open")
         Button("Issues") { NotificationCenter.default.post(name: .showIssues, object: nil) }
           .disabled(!state.environments.contains(where: \.servesIssues))
+        Button("New Issue…") { NotificationCenter.default.post(name: .newIssue, object: nil) }
+          .disabled(!state.environments.contains(where: \.servesIssues))
         item("Cycle Appearance", "appearance.cycle")
         item("Themes…", "theme.select")
         Divider()
