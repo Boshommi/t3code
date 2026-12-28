@@ -28,7 +28,9 @@ struct SidebarThreadRow: View, Equatable {
   let renaming: Bool
   let jump: String?
   let state: AppState
-  @State private var hovered = false
+  @State private var pointed = false
+  @State private var menuOpen = false
+  private var hovered: Bool { pointed || menuOpen }
 
   nonisolated static func == (a: Self, b: Self) -> Bool {
     a.thread == b.thread && a.section == b.section && a.style == b.style && a.context == b.context && a.layout == b.layout
@@ -42,9 +44,9 @@ struct SidebarThreadRow: View, Equatable {
 
   var body: some View {
     surface
-      .contentShape(RoundedRectangle(cornerRadius: Theme.Radius.md))
-      .onHover { hovered = $0 }
-      .onAppear { if Debug.environment["T3_HOVER_ROW"] == thread.title { hovered = true } }
+      .contentShape(rounded(Theme.Radius.md))
+      .onHover { pointed = $0 }
+      .onAppear { if Debug.environment["T3_HOVER_ROW"] == thread.title { pointed = true } }
       .accessibilityElement(children: .combine)
       .accessibilityLabel([thread.title, badge?.label ?? time, context.project.title].joined(separator: ", "))
       .accessibilityAddTraits(active ? [.isButton, .isSelected] : .isButton)
@@ -213,7 +215,7 @@ struct SidebarThreadRow: View, Equatable {
       case .settled: RowButton(label: "Un-settle thread", icon: .undo2, size: 14, pad: 6) { run(.unsettle) }
       case .snoozed: RowButton(label: "Wake thread now", icon: .alarmClockOff, size: 12, pad: 6) { run(.unsnooze) }
       default:
-        if canSnooze { SnoozeButton(thread: thread, state: state) }
+        if canSnooze { SnoozeButton(thread: thread, state: state, isOpen: $menuOpen) }
         RowButton(label: "Settle thread", icon: .check, text: style == .card ? "Settle" : nil, size: 14, pad: 6) { run(.settle) }
       }
     }
@@ -303,7 +305,7 @@ private struct RowSurface: ViewModifier {
   let focused: Bool
 
   func body(content: Content) -> some View {
-    let shape = RoundedRectangle(cornerRadius: Theme.Radius.md)
+    let shape = rounded(Theme.Radius.md)
     content
       .background(picked ? Theme.InSidebar.sidebarRowSelected : hovered ? Theme.InSidebar.sidebarRowHover : .clear, in: shape)
       .overlay { if focused { shape.strokeBorder(Theme.InSidebar.primary, lineWidth: 2) } }
@@ -419,26 +421,29 @@ struct RowButton: View {
 private struct SnoozeButton: View {
   let thread: ThreadRow
   let state: AppState
+  /// The row keeps its actions while the menu is open.
+  @Binding var isOpen: Bool
   @State private var hovered = false
 
   var body: some View {
-    Menu {
+    WebMenu(align: .end, isOpen: $isOpen) {
       if thread.woke {
-        Button("Dismiss Woke notification") { ThreadOrganiser.shared.run(.visit, [thread], state: state) }
-        Divider()
+        WebMenuItem("Dismiss Woke notification") { ThreadOrganiser.shared.run(.visit, [thread], state: state) }
+        WebMenuDivider()
       }
       if let model = state.environment(thread.environment) {
-        ThreadMenu {
-          [ThreadActions.snoozeItems(model) { ThreadOrganiser.shared.run(.snooze(until: $0), [thread], state: state) } custom: {
-            ThreadOrganiser.shared.sheet = .snooze([thread], title: thread.title)
-          }]
+        for preset in SnoozePreset.all(model.serverSettings["snoozePresets"], now: Date(), time: ClientSettings.formatTime) {
+          WebMenuItem(preset.label, detail: preset.when.isEmpty ? nil : preset.when) {
+            ThreadOrganiser.shared.run(.snooze(until: preset.picked(at: Date())), [thread], state: state)
+          }
         }
+        WebMenuItem("Custom…") { ThreadOrganiser.shared.sheet = .snooze([thread], title: thread.title) }
       }
     } label: {
-      Icon(.clock, size: 12).foregroundStyle(hovered ? Theme.InSidebar.foreground : Theme.InSidebar.mutedForeground)
+      Icon(.clock, size: 12).foregroundStyle(hovered || isOpen ? Theme.InSidebar.foreground : Theme.InSidebar.mutedForeground)
         .frame(width: Zoom.px(24), height: Zoom.px(20)).contentShape(Rectangle())
     }
-    .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden)
+    .buttonStyle(.webBare)
     .onHover { hovered = $0 }
     .fixedSize()
     .help("Snooze thread")
@@ -453,7 +458,7 @@ private struct JumpHint: View {
   var body: some View {
     Text(label).textStyle(.xs, .medium).foregroundStyle(Theme.InSidebar.mutedForeground)
       .padding(.horizontal, Zoom.px(4)).frame(minWidth: Zoom.px(20)).frame(height: Zoom.px(20))
-      .background(Theme.InSidebar.foreground.opacity(0.07), in: RoundedRectangle(cornerRadius: Zoom.px(4)))
+      .background(Theme.InSidebar.foreground.opacity(0.07), in: rounded(Zoom.px(4)))
       .fixedSize()
   }
 }

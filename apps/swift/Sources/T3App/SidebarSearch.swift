@@ -103,9 +103,9 @@ struct SidebarSearchField: View {
     .padding(.horizontal, Zoom.px(8))
     .frame(height: Zoom.px(32))
     .frame(maxWidth: .infinity)
-    .background(hovered || focused.wrappedValue ? Theme.InSidebar.sidebarRowHover : .clear, in: RoundedRectangle(cornerRadius: Theme.Radius.md))
+    .background(hovered || focused.wrappedValue ? Theme.InSidebar.sidebarRowHover : .clear, in: rounded(Theme.Radius.md))
     .overlay {
-      if focused.wrappedValue { RoundedRectangle(cornerRadius: Theme.Radius.md).strokeBorder(Theme.InSidebar.primary.opacity(0.7)) }
+      if focused.wrappedValue { rounded(Theme.Radius.md).strokeBorder(Theme.InSidebar.primary.opacity(0.7)) }
     }
     .contentShape(Rectangle())
     .onHover { hovered = $0 }
@@ -167,7 +167,7 @@ struct SidebarSearchResults: View {
               }
               .onDisappear { hoverCard.leave(result.id) }
               .onDrag { ThreadDrag.provider(result.row) }
-              .contextMenu { ThreadMenu { ThreadActions(state: state, row: result.row).groups } }
+              .webContextMenu { ThreadActions(state: state, row: result.row).groups }
             }
             if let note {
               Text(note).font(.scaled(12)).foregroundStyle(Theme.InSidebar.mutedForeground.opacity(0.6))
@@ -202,7 +202,7 @@ private struct ResultRow: View, Equatable {
   let open: Bool
 
   var body: some View {
-    let shape = RoundedRectangle(cornerRadius: Theme.Radius.md)
+    let shape = rounded(Theme.Radius.md)
     HStack(spacing: Zoom.px(10)) {
       ProjectIconView(info: project).saturation(quiet ? 0 : 1).opacity(quiet ? 0.4 : 1)
       VStack(alignment: .leading, spacing: 0) {
@@ -283,7 +283,7 @@ struct RecentSearchList: View {
       }
       .foregroundStyle(highlighted || hovered ? Theme.InSidebar.foreground : Theme.InSidebar.mutedForeground)
       .padding(.horizontal, Zoom.px(8)).frame(height: Zoom.px(32))
-      .background(highlighted || hovered ? Theme.InSidebar.sidebarRowHover : .clear, in: RoundedRectangle(cornerRadius: Theme.Radius.md))
+      .background(highlighted || hovered ? Theme.InSidebar.sidebarRowHover : .clear, in: rounded(Theme.Radius.md))
       .contentShape(Rectangle())
       .onHover {
         hovered = $0

@@ -63,7 +63,7 @@ struct SidebarScopeMenu: View {
       }
       .padding(1)
       .frame(width: Zoom.px(286) + 2)
-      .modifier(PopoverSurface())
+      .clipShape(rounded(Theme.Radius.lg)).glass(.dropdown, radius: Theme.Radius.lg).boxShadow(.lg.opacity(0.05), radius: Theme.Radius.lg)
       .offset(x: origin, y: Zoom.px(94))
     }
     .onAppear { focused = true }
@@ -147,11 +147,11 @@ struct SidebarScopeMenu: View {
     .font(.scaled(14)).foregroundStyle(Theme.foreground)
     .padding(.leading, Zoom.px(8)).padding(.trailing, Zoom.px(4))
     .frame(height: Zoom.px(32))
-    .background(highlighted ? Theme.foreground.opacity(0.09) : .clear, in: RoundedRectangle(cornerRadius: Zoom.px(4)))
+    .background(highlighted ? Theme.foreground.opacity(0.09) : .clear, in: rounded(Zoom.px(4)))
     .contentShape(Rectangle())
     .onHover { if $0 { highlight = index } }
     .onTapGesture { choose(entry) }
-    .contextMenu { if case .project = entry { Button("Project settings", action: settings) } }
+    .webContextMenu { if case .project = entry { WebMenuItem("Project settings", action: settings) } }
     .accessibilityElement(children: .combine).accessibilityAddTraits(.isButton)
   }
 
@@ -206,7 +206,7 @@ private struct MenuLine<Leading: View, Trailing: View>: View {
       }
       .font(.scaled(14)).foregroundStyle(Theme.foreground)
       .padding(.horizontal, Zoom.px(8)).frame(height: Zoom.px(28))
-      .background(hovered ? Theme.foreground.opacity(0.09) : .clear, in: RoundedRectangle(cornerRadius: Zoom.px(4)))
+      .background(hovered ? Theme.foreground.opacity(0.09) : .clear, in: rounded(Zoom.px(4)))
       .contentShape(Rectangle())
     }
     .buttonStyle(.plain)
@@ -219,7 +219,7 @@ private struct CheckMark: View {
   let some: Bool
 
   var body: some View {
-    let shape = RoundedRectangle(cornerRadius: Zoom.px(4))
+    let shape = rounded(Zoom.px(4))
     shape.fill(on || some ? Theme.primary : .clear).overlay { if !on, !some { shape.strokeBorder(Theme.input) } }
       .overlay { if on { Icon(.check, size: 12, strokeWidth: 3).foregroundStyle(.white) } else if some { Icon(.minus, size: 12, strokeWidth: 3).foregroundStyle(.white) } }
       .frame(width: Zoom.px(16), height: Zoom.px(16))
@@ -235,14 +235,5 @@ private struct ChosenMark: View {
       .background { Circle().fill(Theme.card).padding(-2) }
       .offset(x: Zoom.px(4), y: Zoom.px(4))
       .accessibilityLabel("Shown")
-  }
-}
-
-/// `ComboboxPopup`: an opaque card with a hairline and a soft shadow.
-struct PopoverSurface: ViewModifier {
-  func body(content: Content) -> some View {
-    let shape = RoundedRectangle(cornerRadius: Theme.Radius.lg)
-    content.clipShape(shape).background(Theme.popover, in: shape).overlay { shape.strokeBorder(Theme.foreground.opacity(0.1)) }
-      .shadow(color: .black.opacity(0.1), radius: 8, y: 4)
   }
 }

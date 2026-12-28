@@ -54,7 +54,7 @@ private struct BackRow: View {
       }
       .foregroundStyle(hovered ? Theme.InSidebar.foreground : SidebarTone.control)
       .padding(.horizontal, Zoom.px(8)).frame(height: Zoom.px(32))
-      .background(hovered ? Theme.InSidebar.sidebarRowHover : .clear, in: RoundedRectangle(cornerRadius: Theme.Radius.md))
+      .background(hovered ? Theme.InSidebar.sidebarRowHover : .clear, in: rounded(Theme.Radius.md))
       .contentShape(Rectangle())
     }
     .buttonStyle(.plain)

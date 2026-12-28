@@ -48,6 +48,7 @@ struct ThreadGroupHeading: View {
   let state: AppState
   let toggle: () -> Void
   @State private var hovered = false
+  @State private var menuOpen = false
 
   private var actions: GroupActions { GroupActions(state: state, group: group, section: section, rows: members) }
 
@@ -58,12 +59,12 @@ struct ThreadGroupHeading: View {
       Text(group.name).lineLimit(1).textStyle(.sm, .medium)
         .foregroundStyle(Theme.InSidebar.foreground.opacity(active || hovered ? 1 : 0.75))
         .frame(maxWidth: .infinity, alignment: .leading)
-      if hovered {
-        Menu { ThreadMenu { actions.groups } } label: {
+      if hovered || menuOpen {
+        WebMenu(align: .end, isOpen: $menuOpen) { actions.groups } label: {
           Icon(.ellipsis, size: 14).foregroundStyle(Theme.InSidebar.mutedForeground)
             .frame(width: Zoom.px(24), height: Zoom.px(24)).contentShape(Rectangle())
         }
-        .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
+        .buttonStyle(.webBare).fixedSize()
         .help("Group actions for \(group.name)").accessibilityLabel("Group actions for \(group.name)")
       } else {
         HStack(spacing: Zoom.px(6)) {
@@ -78,12 +79,12 @@ struct ThreadGroupHeading: View {
     }
     .padding(.leading, Zoom.px(6)).padding(.trailing, Zoom.px(10))
     .frame(maxHeight: .infinity)
-    .background(hovered ? Theme.InSidebar.sidebarRowHover : .clear, in: RoundedRectangle(cornerRadius: Theme.Radius.md))
+    .background(hovered ? Theme.InSidebar.sidebarRowHover : .clear, in: rounded(Theme.Radius.md))
     .contentShape(Rectangle())
     .padding(.top, Zoom.px(4))
     .onHover { hovered = $0 }
     .onTapGesture(perform: toggle)
-    .contextMenu { ThreadMenu { actions.groups } }
+    .webContextMenu { actions.groups }
     .accessibilityElement(children: .combine)
     .accessibilityAddTraits(.isButton)
     .accessibilityLabel("\(group.name), \(members.count) threads")
@@ -363,7 +364,7 @@ private struct GroupIconEditor: View {
             Button { draft.symbol = chosen ? nil : name } label: {
               Icon(GroupIcon.glyph(name), size: 16).foregroundStyle(GroupIcon.color(draft.color))
                 .frame(width: Zoom.px(28), height: Zoom.px(28))
-                .background(chosen ? GroupIcon.color(draft.color).opacity(0.2) : .clear, in: RoundedRectangle(cornerRadius: Zoom.px(6)))
+                .background(chosen ? GroupIcon.color(draft.color).opacity(0.2) : .clear, in: rounded(Zoom.px(6)))
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain).help(name).accessibilityLabel(name)

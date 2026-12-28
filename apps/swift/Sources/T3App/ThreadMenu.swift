@@ -229,30 +229,18 @@ struct ThreadMenuItem: Identifiable {
   }
 }
 
-/// A native menu of `ThreadMenuItem`s; built when the menu opens.
-struct ThreadMenu: View {
-  let items: () -> [[ThreadMenuItem]]
-
-  var body: some View {
-    let groups = items()
-    ForEach(groups.indices, id: \.self) { index in
-      if index > 0 { Divider() }
-      ForEach(groups[index]) { ThreadMenuRow(item: $0) }
+extension WebMenuBuilder {
+  /// `ThreadMenuItem` groups, with a line between them.
+  static func buildExpression(_ groups: [[ThreadMenuItem]]) -> [WebMenuEntry] {
+    groups.enumerated().flatMap { index, group in
+      (index > 0 ? WebMenuDivider().entries : []) + group.flatMap(entry)
     }
   }
-}
 
-private struct ThreadMenuRow: View {
-  let item: ThreadMenuItem
-
-  var body: some View {
-    if item.children.isEmpty {
-      Button(role: item.destructive ? .destructive : nil, action: item.run) {
-        if item.icon == "checkmark" { Label(item.title, systemImage: "checkmark") } else { Text(item.title) }
-      }
-      .disabled(item.disabled && item.icon != "checkmark")
-    } else {
-      Menu(item.title) { ForEach(item.children) { ThreadMenuRow(item: $0) } }
+  private static func entry(_ item: ThreadMenuItem) -> [WebMenuEntry] {
+    if !item.children.isEmpty {
+      return WebMenuSub(item.title, disabled: item.disabled) { item.children.flatMap(entry) }.entries
     }
+    return WebMenuItem(item.title, role: item.destructive ? .destructive : nil, disabled: item.disabled) { item.run() }.entries
   }
 }

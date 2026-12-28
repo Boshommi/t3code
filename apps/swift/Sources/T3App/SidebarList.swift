@@ -121,7 +121,7 @@ struct SidebarThreadList: View {
     .onTapGesture { model.click(thread, state: state) }
     .simultaneousGesture(TapGesture(count: 2).onEnded { if NSEvent.modifierFlags.isDisjoint(with: [.command, .shift]) { model.renaming = thread.id } })
     .onDrag { ThreadDrag.provider(thread) }
-    .contextMenu { ThreadMenu { menu(thread) } }
+    .webContextMenu { menu(thread) }
     .onContinuousHover { phase in
       switch phase {
       case .active(let location):
@@ -285,14 +285,14 @@ private struct SidebarDraftRow: View {
     }
     .padding(.horizontal, Zoom.px(10)).padding(.vertical, Zoom.px(8))
     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
-    .background(Theme.InSidebar.warning.opacity(hovered ? 0.08 : 0.04), in: RoundedRectangle(cornerRadius: Theme.Radius.md))
+    .background(Theme.InSidebar.warning.opacity(hovered ? 0.08 : 0.04), in: rounded(Theme.Radius.md))
     .contentShape(Rectangle())
     .onHover { hovered = $0 }
     .onTapGesture {
       SidebarModel.shared.sheet = false
       state.environment(draft.environment)?.startDraft(projectId: draft.projectId)
     }
-    .contextMenu { Button("Discard draft", role: .destructive) { ComposerDrafts.discard(draft.id) } }
+    .webContextMenu { WebMenuItem("Discard draft", role: .destructive) { ComposerDrafts.discard(draft.id) } }
     .padding(.vertical, Zoom.px(2))
     .accessibilityElement(children: .combine).accessibilityAddTraits(.isButton)
     .accessibilityLabel("Draft in \(project.title), \(draft.preview)")
@@ -378,6 +378,6 @@ private struct LoadingRows: View {
   }
 
   private func bar(_ width: CGFloat, _ height: CGFloat) -> some View {
-    RoundedRectangle(cornerRadius: Zoom.px(4)).fill(Theme.InSidebar.foreground.opacity(0.06)).frame(width: Zoom.px(width), height: Zoom.px(height))
+    rounded(Zoom.px(4)).fill(Theme.InSidebar.foreground.opacity(0.06)).frame(width: Zoom.px(width), height: Zoom.px(height))
   }
 }

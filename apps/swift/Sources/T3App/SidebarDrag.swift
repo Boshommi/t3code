@@ -167,7 +167,7 @@ struct DropLine: View {
   var body: some View {
     ZStack(alignment: .trailing) {
       if hint.height > 0 {
-        RoundedRectangle(cornerRadius: Theme.Radius.md).fill(Theme.primary.opacity(0.05))
+        rounded(Theme.Radius.md).fill(Theme.primary.opacity(0.05))
           .strokeBorder(Theme.primary.opacity(0.4), style: StrokeStyle(lineWidth: 1, dash: [4, 3]))
           .frame(height: hint.height)
       } else {
@@ -180,9 +180,9 @@ struct DropLine: View {
         }
         .font(.scaled(11, weight: .medium)).foregroundStyle(Theme.primary)
         .padding(.horizontal, Zoom.px(6)).frame(height: Zoom.px(20))
-        .background(Theme.sidebar, in: RoundedRectangle(cornerRadius: Zoom.px(4)))
-        .background(Theme.primary.opacity(0.1), in: RoundedRectangle(cornerRadius: Zoom.px(4)))
-        .overlay { RoundedRectangle(cornerRadius: Zoom.px(4)).strokeBorder(Theme.primary.opacity(0.4)) }
+        .background(Theme.sidebar, in: rounded(Zoom.px(4)))
+        .background(Theme.primary.opacity(0.1), in: rounded(Zoom.px(4)))
+        .overlay { rounded(Zoom.px(4)).strokeBorder(Theme.primary.opacity(0.4)) }
         .padding(.trailing, Zoom.px(4))
       }
     }

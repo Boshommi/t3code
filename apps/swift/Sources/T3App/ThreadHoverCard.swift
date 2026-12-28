@@ -70,7 +70,7 @@ struct ThreadHoverCardView: View {
     }
     .foregroundStyle(Theme.mutedForeground)
     .padding(.horizontal, Zoom.px(12) + 1).padding(.vertical, Zoom.px(12) + 1)
-    .background(Theme.popover, in: shape).overlay { shape.strokeBorder(Theme.foreground.opacity(0.1)) }
+    .glass(.dropdown, radius: Theme.Radius.md)
   }
 
   @ViewBuilder private var lines: some View {
@@ -100,8 +100,6 @@ struct ThreadHoverCardView: View {
     }
   }
 
-  private var shape: RoundedRectangle { RoundedRectangle(cornerRadius: Theme.Radius.md) }
-
   /// The web's `max-w-80`: the card fits its content up to this width.
   static var maxWidth: CGFloat { Zoom.px(320) }
   private static let previewLimit = 8
@@ -128,7 +126,7 @@ struct ThreadHoverCardView: View {
           }
           .padding(.vertical, Zoom.px(4))
           .overlay {
-            RoundedRectangle(cornerRadius: Theme.Radius.md).stroke(Theme.border.opacity(0.6)).padding(.horizontal, -Zoom.px(6))
+            rounded(Theme.Radius.md).stroke(Theme.border.opacity(0.6)).padding(.horizontal, -Zoom.px(6))
           }
         } else {
           rows(chain)

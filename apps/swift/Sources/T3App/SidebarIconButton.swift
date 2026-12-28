@@ -17,7 +17,7 @@ struct SidebarIconButton: View {
       }
         .foregroundStyle(hovered ? Theme.InSidebar.foreground : SidebarTone.control)
         .frame(width: Zoom.px(size), height: Zoom.px(size))
-        .background(hovered ? Theme.InSidebar.sidebarRowHover : .clear, in: RoundedRectangle(cornerRadius: Zoom.px(8)))
+        .background(hovered ? Theme.InSidebar.sidebarRowHover : .clear, in: rounded(Zoom.px(8)))
         .contentShape(Rectangle())
     }
     .buttonStyle(BareButtonStyle())
