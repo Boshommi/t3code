@@ -19,7 +19,29 @@ console.log(
 );
 
 // Pull request RPC inputs, by the method they are sent to.
-import { PullRequestActionInput, PullRequestCommentInput, PullRequestDiffInput, PullRequestListInput, PullRequestRef, PullRequestSubmitReviewInput } from "@t3tools/contracts/pullRequest";
+import {
+  PullRequestActionInput,
+  PullRequestArtifactsInput,
+  PullRequestCommentInput,
+  PullRequestCommentUpdateInput,
+  PullRequestDiffInput,
+  PullRequestFilterOptionsInput,
+  PullRequestInvalidateInput,
+  PullRequestLabelChangeInput,
+  PullRequestListInput,
+  PullRequestListStatsInput,
+  PullRequestReactionInput,
+  PullRequestRef,
+  PullRequestReviewerCandidatesInput,
+  PullRequestReviewerRequestInput,
+  PullRequestSetFilesViewedInput,
+  PullRequestSubmitReviewInput,
+  PullRequestThreadCommentsInput,
+  PullRequestThreadReplyInput,
+  PullRequestThreadResolutionInput,
+  PullRequestUpdateInput,
+} from "@t3tools/contracts/pullRequest";
+import { ReviewBranchCommitsInput, ReviewDiffPreviewInput } from "@t3tools/contracts/review";
 const inputs: Record<string, Schema.Top> = {
   "pullRequests.list": PullRequestListInput,
   "pullRequests.detail": PullRequestRef,
@@ -27,12 +49,37 @@ const inputs: Record<string, Schema.Top> = {
   "pullRequests.comment": PullRequestCommentInput,
   "pullRequests.submitReview": PullRequestSubmitReviewInput,
   "pullRequests.runAction": PullRequestActionInput,
+  "pullRequests.listStats": PullRequestListStatsInput,
+  "pullRequests.filterOptions": PullRequestFilterOptionsInput,
+  "pullRequests.activity": PullRequestRef,
+  "pullRequests.checks": PullRequestRef,
+  "pullRequests.stack": PullRequestRef,
+  "pullRequests.filesViewed": PullRequestRef,
+  "pullRequests.labelCandidates": PullRequestRef,
+  "pullRequests.reviewGuide": PullRequestRef,
+  "pullRequests.generateReviewGuide": PullRequestRef,
+  "pullRequests.update": PullRequestUpdateInput,
+  "pullRequests.updateComment": PullRequestCommentUpdateInput,
+  "pullRequests.threadComments": PullRequestThreadCommentsInput,
+  "pullRequests.replyToThread": PullRequestThreadReplyInput,
+  "pullRequests.setThreadResolution": PullRequestThreadResolutionInput,
+  "pullRequests.setReaction": PullRequestReactionInput,
+  "pullRequests.reviewerCandidates": PullRequestReviewerCandidatesInput,
+  "pullRequests.requestReviewers": PullRequestReviewerRequestInput,
+  "pullRequests.setLabels": PullRequestLabelChangeInput,
+  "pullRequests.setFilesViewed": PullRequestSetFilesViewedInput,
+  "pullRequests.artifacts": PullRequestArtifactsInput,
+  "pullRequests.invalidate": PullRequestInvalidateInput,
+  "review.getDiffPreview": ReviewDiffPreviewInput,
+  "review.getBranchCommits": ReviewBranchCommitsInput,
 };
 const payloads = runParity("pr-payloads");
 let payloadFailures = 0;
 for (const { method, payload } of payloads) {
   try {
-    Schema.decodeUnknownSync(Schema.toCodecJson(inputs[method] as never))(payload);
+    Schema.decodeUnknownSync(Schema.toCodecJson(inputs[method] as never), {
+      onExcessProperty: "error",
+    })(payload);
   } catch (error: any) {
     payloadFailures += 1;
     console.log(`FAIL ${method}: ${String(error.message).split("\n").slice(0, 2).join(" ")}`);

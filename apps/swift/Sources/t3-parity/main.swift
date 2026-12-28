@@ -370,6 +370,13 @@ if arguments.first == "pr-payloads" {
   exit(0)
 }
 
+// `t3-parity pr-logic <cases.json>` runs T3Core's pull request rules (harness/check-pull-request-logic.ts).
+if arguments.first == "pr-logic" {
+  let cases = try JSON.parse(Data(contentsOf: URL(fileURLWithPath: arguments[1]))).array ?? []
+  print(JSON.array(cases.map(pullRequestLogicCase)).serialized())
+  exit(0)
+}
+
 // `t3-parity preview-payloads` prints every preview RPC input, for schema checks.
 if arguments.first == "preview-payloads" {
   print(JSON.array(Preview.catalog.map { ["method": .string($0.method), "payload": $0.payload] }).serialized())
