@@ -470,6 +470,7 @@ enum Debug {
 
   /// Renders the key window into a PNG after `delay`, without screen-recording access.
   @MainActor static func scheduleSnapshot() {
+    FoundationSamples.open()
     guard let path = environment["T3_SNAPSHOT_PATH"] else { return }
     // A comma list of delays writes one snapshot per delay, suffixed -1, -2, …
     let delays = (environment["T3_SNAPSHOT_DELAY"] ?? "6").split(separator: ",").compactMap { Double($0) }
