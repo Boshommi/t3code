@@ -45,4 +45,34 @@ describe("getProviderSummary", () => {
       detail: "Run codex login.",
     });
   });
+
+  it("shows Claude OAuth Token in the provider summary for authenticated and rejected tokens", () => {
+    const claudeOAuthProvider: ServerProvider = {
+      ...provider,
+      instanceId: ProviderInstanceId.make("claude_will"),
+      driver: ProviderDriverKind.make("claudeAgent"),
+      auth: {
+        status: "authenticated",
+        type: "oauthToken",
+        label: "Claude OAuth Token",
+        workspaceId: "org-will",
+      },
+    };
+    expect(getProviderSummary(claudeOAuthProvider)).toEqual({
+      headline: "Signed in · Claude OAuth Token",
+      detail: null,
+      account: "Claude OAuth Token",
+    });
+    expect(
+      getProviderSummary({
+        ...claudeOAuthProvider,
+        status: "error",
+        auth: { status: "unauthenticated", type: "oauthToken", label: "Claude OAuth Token" },
+        message: "Claude rejected the configured OAuth token.",
+      }),
+    ).toEqual({
+      headline: "Not signed in · Claude OAuth Token",
+      detail: "Claude rejected the configured OAuth token.",
+    });
+  });
 });

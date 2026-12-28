@@ -1,6 +1,9 @@
 import { resolveProviderProbeTimeoutMs } from "@t3tools/provider-core/server/snapshotProbe";
 import type { ModelCapabilities } from "@t3tools/contracts/model";
-import type { ServerProviderResetCredits } from "@t3tools/contracts/providerUsageLimits";
+import type {
+  ServerProviderResetCredits,
+  ServerProviderUsageLimits,
+} from "@t3tools/contracts/providerUsageLimits";
 import type {
   ServerProvider,
   ServerProviderModel,
@@ -164,10 +167,13 @@ function normalizeClaudeAuthMethod(authMethod: string | undefined): string | und
   ) {
     return "apiKey";
   }
+  if (normalized === "oauthtoken" || normalized === "claudecodeoauthtoken") {
+    return "oauthToken";
+  }
   return undefined;
 }
 
-function formatClaudeSubscriptionAuthLabel(subscriptionType: string): string {
+export function formatClaudeSubscriptionAuthLabel(subscriptionType: string): string {
   const subscriptionLabel =
     claudeSubscriptionLabel(subscriptionType) ?? toTitleCaseWords(subscriptionType);
   const normalized = subscriptionLabel.toLowerCase().replace(/[\s_-]+/g, "");
@@ -188,10 +194,11 @@ function hasApiKey(apiKeySource: string | undefined): boolean {
   return Boolean(apiKeySource) && apiKeySource !== "none";
 }
 
-function claudeAuthMetadata(input: {
+export function claudeAuthMetadata(input: {
   readonly subscriptionType: string | undefined;
   readonly authMethod: string | undefined;
   readonly apiKeySource: string | undefined;
+  readonly usesOAuthToken?: boolean | undefined;
 }): { readonly type: string; readonly label: string } | undefined {
   if (normalizeClaudeAuthMethod(input.authMethod) === "apiKey" || hasApiKey(input.apiKeySource)) {
     return {
@@ -204,6 +211,13 @@ function claudeAuthMetadata(input: {
     return {
       type: input.subscriptionType,
       label: formatClaudeSubscriptionAuthLabel(input.subscriptionType),
+    };
+  }
+
+  if (input.usesOAuthToken || normalizeClaudeAuthMethod(input.authMethod) === "oauthToken") {
+    return {
+      type: "oauthToken",
+      label: "Claude OAuth Token",
     };
   }
 
@@ -351,6 +365,12 @@ export type ClaudeCapabilitiesProbe = {
   /** Undefined means get_usage failed; absent windows on success mean no subscription windows, as with API keys. */
   readonly usage?: Pick<SDKControlGetUsageResponse, "rate_limits_available" | "rate_limits">;
   readonly usageCheckedAt?: string;
+  /** Usage limits resolved directly for a `CLAUDE_CODE_OAUTH_TOKEN` account (including header fallback). */
+  readonly oauthTokenUsageLimits?: ServerProviderUsageLimits | undefined;
+  /** Stable SHA-256 fingerprint of the configured `CLAUDE_CODE_OAUTH_TOKEN` for usage-tab account identity. */
+  readonly oauthTokenFingerprint?: string | undefined;
+  /** True when Anthropic returned HTTP 401 for the configured `CLAUDE_CODE_OAUTH_TOKEN`. */
+  readonly oauthTokenRejected?: boolean | undefined;
   /** Each settings source's `maxEffortLevel` caps; Claude Code clamps every higher effort. */
   readonly effortCapSources?: ReadonlyArray<ClaudeEffortCapSource>;
   /** `ANTHROPIC_BASE_URL` in Claude Code's merged settings (or the launch --settings one when unavailable), so launch and managed settings rank as the CLI ranks them. */
@@ -843,6 +863,7 @@ export const checkClaudeProviderStatus = Effect.fn("checkClaudeProviderStatus")(
   ChildProcessSpawner.ChildProcessSpawner | FileSystem.FileSystem | Path.Path | Scope.Scope
 > {
   const resolvedEnvironment = environment ?? process.env;
+  const usesOAuthToken = Boolean(resolvedEnvironment.CLAUDE_CODE_OAUTH_TOKEN?.trim());
   const checkedAt = DateTime.formatIso(yield* DateTime.now);
   const allModels = claudeProviderModels(
     modelCatalog.models.map((entry) => entry.model),
@@ -1021,6 +1042,29 @@ export const checkClaudeProviderStatus = Effect.fn("checkClaudeProviderStatus")(
     resolvedEnvironment.ANTHROPIC_BASE_URL;
   const customApiEndpoint = customClaudeApiEndpointHost(baseUrl) !== undefined;
   const endpoint = customApiEndpoint ? URL.parse(baseUrl?.trim() ?? "")?.origin : undefined;
+  if (!customApiEndpoint && capabilities.oauthTokenRejected === true) {
+    return buildServerProvider({
+      presentation: CLAUDE_PRESENTATION,
+      enabled: claudeSettings.enabled,
+      checkedAt,
+      models,
+      updateRequiredModels,
+      slashCommands: dedupedSlashCommands,
+      skills,
+      probe: {
+        installed: true,
+        version: parsedVersion,
+        status: "error",
+        auth: {
+          status: "unauthenticated",
+          type: "oauthToken",
+          label: "Claude OAuth Token",
+        },
+        message:
+          "Claude rejected the configured OAuth token. Check the token or run `claude setup-token` to create a new one, then try again.",
+      },
+    });
+  }
   if (!customApiEndpoint && claudeAuthStatus(capabilities) === "unauthenticated") {
     const path = yield* Path.Path;
     const configDir = (yield* makeClaudeEnvironment(claudeSettings, resolvedEnvironment))
@@ -1059,19 +1103,28 @@ export const checkClaudeProviderStatus = Effect.fn("checkClaudeProviderStatus")(
       subscriptionType: capabilities.subscriptionType,
       authMethod: capabilities.tokenSource,
       apiKeySource: capabilities.apiKeySource,
+      usesOAuthToken,
     });
   const usageCheckedAt = capabilities.usageCheckedAt ?? checkedAt;
-  const usageLimits = !capabilities.usage
-    ? makeUnavailableUsageLimits({ checkedAt, reason: "probeFailed" })
-    : scopedLimitNames
-      ? yield* recordClaudeUsageResponse(scopedLimitNames, {
-          response: capabilities.usage,
-          checkedAt: usageCheckedAt,
-        })
-      : claudeUsageResponseToLimits({
-          response: capabilities.usage,
-          checkedAt: usageCheckedAt,
-        }).limits;
+  const baseUsageLimits = capabilities.oauthTokenUsageLimits
+    ? capabilities.oauthTokenUsageLimits
+    : !capabilities.usage
+      ? makeUnavailableUsageLimits({ checkedAt, reason: "probeFailed" })
+      : scopedLimitNames
+        ? yield* recordClaudeUsageResponse(scopedLimitNames, {
+            response: capabilities.usage,
+            checkedAt: usageCheckedAt,
+          })
+        : claudeUsageResponseToLimits({
+            response: capabilities.usage,
+            checkedAt: usageCheckedAt,
+          }).limits;
+  const usageLimits =
+    capabilities.oauthTokenFingerprint &&
+    !baseUsageLimits.unavailable &&
+    !baseUsageLimits.credentialFingerprint
+      ? { ...baseUsageLimits, credentialFingerprint: capabilities.oauthTokenFingerprint }
+      : baseUsageLimits;
   const resetCredits =
     resolveResetCredits &&
     capabilities.subscriptionType &&

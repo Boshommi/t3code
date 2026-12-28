@@ -140,11 +140,19 @@ const PACKAGE_FIELD_TEXT: ReadonlyMap<string, string | Msg> = new Map([
   ["Needs Kiro Pro or higher.", msg("Needs Kiro Pro or higher.")],
   ["Use API key", msg("Use API key")],
   ["Use GitHub token", msg("Use GitHub token")],
+  ["Use OAuth token", msg("Use OAuth token")],
   ["Sign in, or use an API key.", msg("Sign in, or use an API key.")],
   ["Sign in, or use a GitHub token.", msg("Sign in, or use a GitHub token.")],
+  ["Sign in, or use an OAuth token.", msg("Sign in, or use an OAuth token.")],
   ["Paste API key", msg("Paste API key")],
   ["GitHub token", msg("GitHub token")],
+  ["OAuth token", msg("OAuth token")],
   ["Paste token", msg("Paste token")],
+  ["Paste OAuth token", msg("Paste OAuth token")],
+  [
+    "From claude setup-token. Used in place of browser sign-in.",
+    msg("From claude setup-token. Used in place of browser sign-in."),
+  ],
   [
     "Scoped to one repository, project, or workspace. Create it in that item's Bitbucket settings.",
     msg(

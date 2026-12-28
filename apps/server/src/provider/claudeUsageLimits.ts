@@ -52,6 +52,7 @@ function scopedWindow(
   displayName: string,
   usedPercent: number,
   resetsAt: string | undefined,
+  overageAllowed?: boolean,
 ): ServerProviderUsageWindow {
   return {
     id: claudeScopedWindowId(displayName),
@@ -60,6 +61,7 @@ function scopedWindow(
     windowDurationMins: WEEK_MINS,
     usedPercent: clampPercent(usedPercent),
     ...(resetsAt ? { resetsAt } : {}),
+    ...(overageAllowed ? { overageAllowed: true } : {}),
   };
 }
 
@@ -134,10 +136,22 @@ function isoFromString(value: string | null | undefined): string | undefined {
   return Option.isSome(dt) ? DateTime.formatIso(dt.value) : undefined;
 }
 
+function isoFromUnknownReset(value: unknown): string | undefined {
+  if (typeof value === "number") return isoFromEpochSeconds(value);
+  if (typeof value !== "string") return undefined;
+  const trimmed = value.trim();
+  if (!trimmed) return undefined;
+  if (/^\d+(?:\.\d+)?$/.test(trimmed)) {
+    return isoFromEpochSeconds(Number(trimmed));
+  }
+  return isoFromString(trimmed);
+}
+
 function makeWindow(
   id: keyof typeof WINDOWS & string,
   usedPercent: number,
   resetsAt: string | undefined,
+  overageAllowed?: boolean,
 ): ServerProviderUsageWindow {
   const window = WINDOWS[id]!;
   return {
@@ -145,6 +159,7 @@ function makeWindow(
     ...window,
     usedPercent: clampPercent(usedPercent),
     ...(resetsAt ? { resetsAt } : {}),
+    ...(overageAllowed ? { overageAllowed: true } : {}),
   };
 }
 
@@ -224,3 +239,221 @@ export const recordClaudeUsageResponse = (
   const { limits, names } = claudeUsageResponseToLimits(input);
   return Ref.set(namesRef, names).pipe(Effect.as(limits));
 };
+
+const OPAQUE_HEX_SCOPE_ID = /^[0-9a-f]{8,}$/iu;
+
+function readHeader(
+  headers: Readonly<Record<string, string | undefined>>,
+  name: string,
+): string | undefined {
+  const direct = headers[name];
+  if (typeof direct === "string") {
+    const trimmed = direct.trim();
+    return trimmed.length > 0 ? trimmed : undefined;
+  }
+  const lower = name.toLowerCase();
+  for (const [key, value] of Object.entries(headers)) {
+    if (key.toLowerCase() === lower && typeof value === "string") {
+      const trimmed = value.trim();
+      return trimmed.length > 0 ? trimmed : undefined;
+    }
+  }
+  return undefined;
+}
+
+function parseUtilizationRatio(value: unknown, rejected: boolean): number | undefined {
+  if (typeof value === "number" && Number.isFinite(value) && value >= 0) {
+    return clampPercent(value * 100);
+  }
+  if (typeof value === "string") {
+    const trimmed = value.trim();
+    if (trimmed.length > 0) {
+      const parsed = Number(trimmed);
+      if (Number.isFinite(parsed) && parsed >= 0) {
+        return clampPercent(parsed * 100);
+      }
+    }
+  }
+  return rejected ? 100 : undefined;
+}
+
+function formatReadableScopeKey(key: string): string {
+  const stripped = key.replace(/^seven_day_/iu, "");
+  return stripped
+    .split(/[\s_-]+/u)
+    .filter((part) => part.length > 0)
+    .map((part) => part[0]!.toUpperCase() + part.slice(1).toLowerCase())
+    .join(" ");
+}
+
+interface ParsedUnifiedScopeEntry {
+  readonly key: string;
+  readonly displayName: string | undefined;
+  readonly usedPercent: number;
+  readonly resetsAt: string | undefined;
+}
+
+function parseUnifiedUsageScopesHeader(
+  raw: string | undefined,
+): ReadonlyArray<ParsedUnifiedScopeEntry> {
+  if (!raw) return [];
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(raw);
+  } catch {
+    return [];
+  }
+  if (typeof parsed !== "object" || parsed === null) return [];
+
+  const entries: Array<ParsedUnifiedScopeEntry> = [];
+  const collectMap = (record: Record<string, unknown>) => {
+    for (const [key, value] of Object.entries(record)) {
+      if (typeof value !== "object" || value === null) continue;
+      const item = value as {
+        readonly utilization?: unknown;
+        readonly resets_at?: unknown;
+        readonly at_limit?: unknown;
+        readonly display_name?: unknown;
+        readonly name?: unknown;
+      };
+      const usedPercent = parseUtilizationRatio(item.utilization, item.at_limit === true);
+      if (usedPercent === undefined) continue;
+      const explicitName =
+        typeof item.display_name === "string" && item.display_name.trim().length > 0
+          ? item.display_name.trim()
+          : typeof item.name === "string" && item.name.trim().length > 0
+            ? item.name.trim()
+            : undefined;
+      entries.push({
+        key,
+        displayName: explicitName,
+        usedPercent,
+        resetsAt: isoFromUnknownReset(item.resets_at),
+      });
+    }
+  };
+
+  const root = parsed as Record<string, unknown>;
+  if (typeof root.others === "object" && root.others !== null && !Array.isArray(root.others)) {
+    collectMap(root.others as Record<string, unknown>);
+  } else if (!Array.isArray(root)) {
+    collectMap(root);
+  }
+  return entries;
+}
+
+export interface ParsedClaudeUnifiedRateLimitHeaders {
+  readonly limits: ServerProviderUsageLimits | undefined;
+  readonly names: ClaudeScopedLimitNames;
+  readonly organizationId: string | undefined;
+  readonly workspaceId: string | undefined;
+}
+
+/**
+ * Parses Anthropic's `anthropic-ratelimit-unified-*` response headers returned on `/v1/messages`
+ * responses (used for `user:inference`-only `CLAUDE_CODE_OAUTH_TOKEN` accounts where
+ * `/api/oauth/usage` returns 403 `oauth_scope_insufficient`).
+ */
+export function parseClaudeUnifiedRateLimitHeaders(input: {
+  readonly headers: Readonly<Record<string, string | undefined>>;
+  readonly checkedAt: string;
+  readonly existingNames?: ClaudeScopedLimitNames | undefined;
+}): ParsedClaudeUnifiedRateLimitHeaders {
+  const { headers, checkedAt, existingNames } = input;
+  const organizationId = readHeader(headers, "anthropic-organization-id");
+  const workspaceId = readHeader(headers, "anthropic-workspace-id");
+  const overageStatus = readHeader(headers, "anthropic-ratelimit-unified-overage-status");
+  const overageAllowed =
+    overageStatus === "allowed" || overageStatus === "allowed_warning" ? true : undefined;
+
+  const windows: ServerProviderUsageWindow[] = [];
+  const seenIds = new Set<string>();
+
+  const tryUnifiedWindow = (id: "five_hour" | "seven_day", prefix: "5h" | "7d") => {
+    const status = readHeader(headers, `anthropic-ratelimit-unified-${prefix}-status`);
+    const usedPercent = parseUtilizationRatio(
+      readHeader(headers, `anthropic-ratelimit-unified-${prefix}-utilization`),
+      status === "rejected",
+    );
+    if (usedPercent === undefined) return;
+    const resetsAt = isoFromUnknownReset(
+      readHeader(headers, `anthropic-ratelimit-unified-${prefix}-reset`),
+    );
+    windows.push(makeWindow(id, usedPercent, resetsAt, overageAllowed));
+    seenIds.add(id);
+  };
+
+  tryUnifiedWindow("five_hour", "5h");
+  tryUnifiedWindow("seven_day", "7d");
+
+  const representativeClaim = readHeader(
+    headers,
+    "anthropic-ratelimit-unified-representative-claim",
+  );
+  if (
+    (representativeClaim === "five_hour" || representativeClaim === "seven_day") &&
+    !seenIds.has(representativeClaim)
+  ) {
+    const status = readHeader(headers, "anthropic-ratelimit-unified-status");
+    const usedPercent = parseUtilizationRatio(
+      readHeader(headers, "anthropic-ratelimit-unified-utilization"),
+      status === "rejected",
+    );
+    if (usedPercent !== undefined) {
+      const resetsAt = isoFromUnknownReset(
+        readHeader(headers, "anthropic-ratelimit-unified-reset"),
+      );
+      windows.push(makeWindow(representativeClaim, usedPercent, resetsAt, overageAllowed));
+      seenIds.add(representativeClaim);
+    }
+  }
+
+  let overageIncluded = existingNames?.overageIncluded;
+  const scopeEntries = parseUnifiedUsageScopesHeader(
+    readHeader(headers, "anthropic-ratelimit-unified-usage-scopes"),
+  );
+  const opaqueEntries = scopeEntries.filter(
+    (entry) => entry.displayName === undefined && OPAQUE_HEX_SCOPE_ID.test(entry.key),
+  );
+  for (const entry of scopeEntries) {
+    let displayName = entry.displayName;
+    if (displayName === undefined) {
+      if (OPAQUE_HEX_SCOPE_ID.test(entry.key)) {
+        if (opaqueEntries.length === 1) {
+          displayName = existingNames?.overageIncluded ?? "Model allowance";
+        } else {
+          displayName = `Model allowance ${entry.key.slice(0, 6)}`;
+        }
+      } else {
+        displayName = formatReadableScopeKey(entry.key);
+      }
+    }
+    if (!displayName) continue;
+    const window = scopedWindow(displayName, entry.usedPercent, entry.resetsAt, overageAllowed);
+    if (seenIds.has(window.id)) continue;
+    windows.push(window);
+    seenIds.add(window.id);
+    overageIncluded ??= displayName;
+  }
+
+  return {
+    limits: windows.length > 0 ? makeUsageLimits({ checkedAt, windows }) : undefined,
+    names: { overageIncluded },
+    organizationId,
+    workspaceId,
+  };
+}
+
+export const recordClaudeUnifiedRateLimitHeaders = Effect.fn(
+  "claudeUsageLimits.recordClaudeUnifiedRateLimitHeaders",
+)(function* (
+  namesRef: Ref.Ref<ClaudeScopedLimitNames>,
+  input: Omit<Parameters<typeof parseClaudeUnifiedRateLimitHeaders>[0], "existingNames">,
+) {
+  const existingNames = yield* Ref.get(namesRef);
+  const parsed = parseClaudeUnifiedRateLimitHeaders({ ...input, existingNames });
+  if (parsed.names.overageIncluded !== undefined) {
+    yield* Ref.set(namesRef, parsed.names);
+  }
+  return parsed;
+});

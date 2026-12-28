@@ -168,6 +168,7 @@ vi.mock(import("../ProviderUpdatesAction"), async (original) => ({
 import { appAtomRegistry } from "~/rpc/atomRegistry";
 import { providerManualRefreshStampAtom } from "../../state/server";
 import { EnvironmentProviderSettings } from "./ProviderSettingsPanel";
+import { ProviderWizardAuthenticationStep } from "./ProviderWizardAuthenticationStep";
 
 const environmentId = EnvironmentId.make("remote-device");
 const codexId = ProviderInstanceId.make("codex");
@@ -514,5 +515,315 @@ describe("EnvironmentProviderSettings instance removal", () => {
         () => appAtomRegistry.get(providerManualRefreshStampAtom(environmentId))?.serverCheckedAt,
       )
       .toBe(concurrentCheckedAt);
+  });
+
+  it("offers OAuth token login alongside browser sign-in for Claude and saves it as sensitive", async () => {
+    await setup();
+    const claudeDriver = ProviderDriverKind.make("claudeAgent");
+    const claudeId = ProviderInstanceId.make("claude_will");
+    state.settings = {
+      ...DEFAULT_UNIFIED_SETTINGS,
+      providerInstances: {
+        [claudeId]: {
+          driver: claudeDriver,
+          enabled: true,
+          displayName: "claude [will]",
+        },
+      },
+    };
+    state.providerAuth = {
+      instanceId: claudeId,
+      phase: "idle",
+      flowId: null,
+      authorizationUrl: null,
+      expiresAt: null,
+      message: null,
+      methods: [{ id: "browser", name: "Sign in", description: null, type: "agent" }],
+    };
+    await setProviders([
+      {
+        ...provider(),
+        instanceId: claudeId,
+        driver: claudeDriver,
+        displayName: "claude [will]",
+        auth: { status: "unauthenticated" },
+        setup: { canAuthenticate: true, canInstall: false },
+      },
+    ]);
+
+    await using _screen = await render(panel({ openInstanceId: claudeId }));
+    await expect.element(page.getByRole("button", { name: "Sign in" })).toBeVisible();
+    await userEvent.click(page.getByRole("button", { name: "Use OAuth token" }));
+
+    const tokenInput = page.getByLabelText("OAuth token");
+    await expect.element(tokenInput).toBeVisible();
+
+    await userEvent.fill(tokenInput, "sk-ant-oat01-test-token");
+    await userEvent.keyboard("{Enter}");
+
+    await vi.waitFor(() =>
+      expect(state.mutateProviderInstance).toHaveBeenCalledWith(
+        {
+          operation: "upsert",
+          instanceId: claudeId,
+          instance: {
+            driver: claudeDriver,
+            enabled: true,
+            displayName: "claude [will]",
+            environment: [
+              {
+                name: "CLAUDE_CODE_OAUTH_TOKEN",
+                value: "sk-ant-oat01-test-token",
+                sensitive: true,
+              },
+            ],
+          },
+        },
+        {},
+      ),
+    );
+  });
+
+  it("shows Claude OAuth Token status and lets a saved token be cleared", async () => {
+    await setup();
+    const claudeDriver = ProviderDriverKind.make("claudeAgent");
+    const claudeId = ProviderInstanceId.make("claude_will");
+    state.settings = {
+      ...DEFAULT_UNIFIED_SETTINGS,
+      providerInstances: {
+        [claudeId]: {
+          driver: claudeDriver,
+          enabled: true,
+          displayName: "claude [will]",
+          environment: [
+            {
+              name: "CLAUDE_CODE_OAUTH_TOKEN",
+              value: "",
+              sensitive: true,
+              valueRedacted: true,
+            },
+          ],
+        },
+      },
+    };
+    await setProviders([
+      {
+        ...provider(),
+        instanceId: claudeId,
+        driver: claudeDriver,
+        displayName: "claude [will]",
+        auth: {
+          status: "authenticated",
+          type: "oauthToken",
+          label: "Claude OAuth Token",
+          workspaceId: "org-will",
+        },
+        setup: { canAuthenticate: false, canInstall: false },
+      },
+    ]);
+
+    await using _screen = await render(panel({ openInstanceId: claudeId }));
+    await expect.element(page.getByText("Signed in · Claude OAuth Token").last()).toBeVisible();
+    await userEvent.click(page.getByRole("button", { name: "Clear OAuth token" }));
+
+    await vi.waitFor(() =>
+      expect(state.mutateProviderInstance).toHaveBeenCalledWith(
+        {
+          operation: "upsert",
+          instanceId: claudeId,
+          instance: {
+            driver: claudeDriver,
+            enabled: true,
+            displayName: "claude [will]",
+          },
+        },
+        {},
+      ),
+    );
+  });
+
+  it("explains host-level CLAUDE_CODE_OAUTH_TOKEN when browser sign-in is disabled", async () => {
+    await setup();
+    const claudeDriver = ProviderDriverKind.make("claudeAgent");
+    const claudeId = ProviderInstanceId.make("claudeAgent");
+    state.settings = {
+      ...DEFAULT_UNIFIED_SETTINGS,
+      providerInstances: {
+        [claudeId]: { driver: claudeDriver, enabled: true },
+      },
+    };
+    await setProviders([
+      {
+        ...provider(),
+        instanceId: claudeId,
+        driver: claudeDriver,
+        auth: {
+          status: "authenticated",
+          type: "oauthToken",
+          label: "Claude OAuth Token",
+        },
+        setup: { canAuthenticate: false, canInstall: false },
+      },
+    ]);
+
+    await using _screen = await render(panel({ openInstanceId: claudeId }));
+    await vi.waitFor(() =>
+      expect(document.body.textContent).toContain(
+        "Uses the CLAUDE_CODE_OAUTH_TOKEN set on Remote device.",
+      ),
+    );
+    await expect.element(page.getByRole("button", { name: "Use OAuth token" })).toBeVisible();
+  });
+});
+
+describe("ProviderWizardAuthenticationStep OAuth token flow", () => {
+  const claudeDriver = ProviderDriverKind.make("claudeAgent");
+  const claudeId = ProviderInstanceId.make("claude_will");
+
+  const renderWizardStep = () =>
+    render(
+      <RegistryContext.Provider value={appAtomRegistry}>
+        <ProviderWizardAuthenticationStep
+          environmentId={environmentId}
+          environmentLabel="Remote device"
+          instanceId={claudeId}
+          onFinish={vi.fn()}
+        />
+      </RegistryContext.Provider>,
+    );
+
+  it("offers OAuth token entry alongside browser sign-in, saves as sensitive, and shows authenticated status", async () => {
+    await setup();
+    state.settings = {
+      ...DEFAULT_UNIFIED_SETTINGS,
+      providerInstances: {
+        [claudeId]: { driver: claudeDriver, enabled: true, displayName: "claude [will]" },
+      },
+    };
+    state.providerAuth = {
+      instanceId: claudeId,
+      phase: "idle",
+      flowId: null,
+      authorizationUrl: null,
+      expiresAt: null,
+      message: null,
+      methods: [{ id: "browser", name: "Sign in", description: null, type: "agent" }],
+    };
+    await setProviders([
+      {
+        ...provider(),
+        instanceId: claudeId,
+        driver: claudeDriver,
+        displayName: "claude [will]",
+        auth: { status: "unauthenticated" },
+        setup: { canAuthenticate: true, canInstall: false },
+      },
+    ]);
+
+    await using _screen = await renderWizardStep();
+    await expect.element(page.getByRole("button", { name: "Sign in" })).toBeVisible();
+    await expect.element(page.getByRole("button", { name: "Skip for now" })).toBeVisible();
+    await userEvent.click(page.getByRole("button", { name: "Use OAuth token" }));
+
+    const input = page.getByLabelText("OAuth token");
+    await expect.element(input).toBeVisible();
+    await userEvent.fill(input, "sk-ant-oat01-wizard-token");
+    await userEvent.keyboard("{Enter}");
+
+    await vi.waitFor(() =>
+      expect(state.mutateProviderInstance).toHaveBeenCalledWith({
+        operation: "upsert",
+        instanceId: claudeId,
+        instance: {
+          driver: claudeDriver,
+          enabled: true,
+          displayName: "claude [will]",
+          environment: [
+            {
+              name: "CLAUDE_CODE_OAUTH_TOKEN",
+              value: "sk-ant-oat01-wizard-token",
+              sensitive: true,
+            },
+          ],
+        },
+      }),
+    );
+
+    state.settings = {
+      ...DEFAULT_UNIFIED_SETTINGS,
+      providerInstances: {
+        [claudeId]: {
+          driver: claudeDriver,
+          enabled: true,
+          displayName: "claude [will]",
+          environment: [
+            {
+              name: "CLAUDE_CODE_OAUTH_TOKEN",
+              value: "",
+              sensitive: true,
+              valueRedacted: true,
+            },
+          ],
+        },
+      },
+    };
+    await setProviders([
+      {
+        ...provider(),
+        instanceId: claudeId,
+        driver: claudeDriver,
+        displayName: "claude [will]",
+        auth: {
+          status: "authenticated",
+          type: "oauthToken",
+          label: "Claude OAuth Token",
+          workspaceId: "org-will",
+        },
+        setup: { canAuthenticate: false, canInstall: false },
+      },
+    ]);
+
+    await expect.element(page.getByText(/Signed in · Claude OAuth Token/)).toBeVisible();
+    await expect.element(page.getByRole("button", { name: "Done" })).toBeVisible();
+  });
+
+  it("shows an actionable error alert when a saved OAuth token is rejected", async () => {
+    await setup();
+    state.settings = {
+      ...DEFAULT_UNIFIED_SETTINGS,
+      providerInstances: {
+        [claudeId]: {
+          driver: claudeDriver,
+          enabled: true,
+          displayName: "claude [will]",
+          environment: [
+            {
+              name: "CLAUDE_CODE_OAUTH_TOKEN",
+              value: "",
+              sensitive: true,
+              valueRedacted: true,
+            },
+          ],
+        },
+      },
+    };
+    await setProviders([
+      {
+        ...provider(),
+        instanceId: claudeId,
+        driver: claudeDriver,
+        displayName: "claude [will]",
+        status: "error",
+        auth: { status: "unauthenticated", type: "oauthToken", label: "Claude OAuth Token" },
+        message: "Claude rejected the configured OAuth token.",
+        setup: { canAuthenticate: false, canInstall: false },
+      },
+    ]);
+
+    await using _screen = await renderWizardStep();
+    await expect
+      .element(page.getByText("Claude rejected the configured OAuth token."))
+      .toBeVisible();
+    await expect.element(page.getByRole("button", { name: "Skip for now" })).toBeVisible();
   });
 });

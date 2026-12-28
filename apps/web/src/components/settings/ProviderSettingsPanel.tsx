@@ -1120,9 +1120,11 @@ function ProviderInstanceEntry({
         description={
           driver === "cursor" && liveProvider?.setup?.canAuthenticate === false
             ? gt`Uses the CURSOR_API_KEY set on ${{ environment: environmentLabel }}.`
-            : liveProvider && !liveProvider.enabled
-              ? providerAccountStatus(liveProvider, null, { discovering: false }, m)
-              : undefined
+            : driver === "claudeAgent" && liveProvider?.setup?.canAuthenticate === false
+              ? gt`Uses the CLAUDE_CODE_OAUTH_TOKEN set on ${{ environment: environmentLabel }}.`
+              : liveProvider && !liveProvider.enabled
+                ? providerAccountStatus(liveProvider, null, { discovering: false }, m)
+                : undefined
         }
         control={
           <Button size="sm" variant="outline" onClick={signInKey.onUse}>

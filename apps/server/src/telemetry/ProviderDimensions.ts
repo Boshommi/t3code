@@ -89,6 +89,7 @@ export function providerAuthKind({
 }: Pick<ServerProvider, "driver" | "auth">): string | undefined {
   if (driver === "claudeAgent" && auth.type !== undefined) {
     return auth.type === "apiKey" ||
+      auth.type === "oauthToken" ||
       auth.type === "customEndpoint" ||
       CLAUDE_INDIRECT_AUTH.has(auth.type)
       ? auth.type

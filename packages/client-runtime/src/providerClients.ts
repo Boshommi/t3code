@@ -57,6 +57,17 @@ export const providerClients = makeProviderClientRegistry([
     modelFamilies: ["Claude "],
     acpRegistryAgentIds: ["claude-acp"],
     settingsSchema: ClaudeSettings,
+    signInKey: {
+      name: "CLAUDE_CODE_OAUTH_TOKEN",
+      // oxlint-disable-next-line t3code/no-untranslated-copy -- translated via PACKAGE_FIELD_TEXT in signInKeyText
+      label: "OAuth token",
+      // oxlint-disable-next-line t3code/no-untranslated-copy -- translated via PACKAGE_FIELD_TEXT in signInKeyText
+      description: "From claude setup-token. Used in place of browser sign-in.",
+      // oxlint-disable-next-line t3code/no-untranslated-copy -- translated via PACKAGE_FIELD_TEXT in signInKeyText
+      placeholder: "Paste OAuth token",
+      action: "Use OAuth token",
+      choice: "Sign in, or use an OAuth token.",
+    },
   },
   cursorClient,
   fxClient,
