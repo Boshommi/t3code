@@ -32,6 +32,13 @@ public enum ProviderSetupPayload {
     ["instanceId": .string(instanceId), "operationId": .string(operationId)]
   }
 
+  /// A provider instance's banked reset, or a hub account's, which names its credit.
+  public static func consumeResetCredit(instanceId: String?, sourceId: String?, accountId: String?, creditId: String?) -> JSON? {
+    if let instanceId { return JSON.object(["instanceId": .string(instanceId)]).setting("creditId", creditId.map(JSON.string)) }
+    guard let sourceId, let accountId, let creditId else { return nil }
+    return ["sourceId": .string(sourceId), "accountId": .string(accountId), "creditId": .string(creditId)]
+  }
+
   /// An empty query lists the whole registry, as AcpRegistrySearchStep.tsx does.
   public static func searchAcpRegistry(_ query: String, maxAgents: Int) -> JSON {
     query.isEmpty
@@ -59,9 +66,13 @@ public enum ProviderSetupPayload {
       ("provider.install.subscribe", instance("codex")),
       ("provider.install.start", instance("codex")),
       ("provider.install.cancel", installCancel(instanceId: "codex", operationId: "op-1")),
+      ("provider.consumeResetCredit", consumeResetCredit(instanceId: "codex", sourceId: nil, accountId: nil, creditId: nil) ?? .null),
+      ("provider.consumeResetCredit", consumeResetCredit(instanceId: nil, sourceId: "hub", accountId: "a.json", creditId: "c1") ?? .null),
+      ("provider.install.remove", instance("antigravity")),
+      ("server.checkSecretSource", ["source": ["provider": "work", "reference": "op://Private/OpenAI/key"]]),
       ("server.searchAcpRegistry", searchAcpRegistry("", maxAgents: 512)),
       ("server.searchAcpRegistry", searchAcpRegistry("gemini", maxAgents: 512)),
       ("server.prepareAcpRegistryAgent", prepareAcpRegistryAgent("gemini")),
-    ]
+    ] + McpGatewayPayload.catalog
   }
 }

@@ -18,6 +18,8 @@ struct UsageView: View {
   @AppStorage("usage.days") private var days = 7
   /// Comma-separated `UsageProvider` kinds the provider filter hides.
   @AppStorage("usage.hiddenProviders") private var hiddenProviders = ""
+  /// `provider\nmodel` keys left out of the totals.
+  @State private var hiddenModels: Set<String> = []
   /// `nil` is every environment.
   @State private var environmentKey: String?
   @State private var summaries: [String: JSON] = [:]
@@ -40,13 +42,21 @@ struct UsageView: View {
       if selected.isEmpty {
         Text("Connect an environment to see \(metric == .limits ? "limits" : "usage").")
           .font(Theme.Text.sm).foregroundStyle(Theme.mutedForeground)
+      } else if !prompts.isEmpty {
+        UsageAccessQuestion(prompts: prompts) {
+          Task {
+            await load()
+            await refreshLimits(automatic: false)
+          }
+        }
       } else if metric == .limits {
+        ResetCreditsSection(models: selected.map { ($0, state.label($0)) }, hiddenDrivers: Set(hidden.map(UsageProvider.driver)))
         UsageLimitsSection(
           presentations: selected.map { LimitPresentation(id: $0.key, label: state.label($0), config: $0.config) },
           hiddenDrivers: Set(hidden.map(UsageProvider.driver)), now: limitsNow)
       } else if let shown {
         UsageOverview(
-          usage: shown.usage, window: shown.window, metric: metric,
+          usage: shown.usage, window: shown.window, metric: metric, filtersModels: !hiddenModels.isEmpty,
           messages: sourceMessages + selected.compactMap { model in errors[model.key].map { "\(state.label(model)): \($0)" } })
         .opacity(loading ? 0.5 : 1)
       } else if !errors.isEmpty {
@@ -65,7 +75,9 @@ struct UsageView: View {
       limitsNow = Date()
       await refreshLimits(automatic: true)
     }
+    .task(id: state.environments.count) { for model in state.environments { await SessionAccess.shared.load(model) } }
     .onChange(of: hiddenProviders) { remerge() }
+    .onChange(of: hiddenModels) { remerge() }
     .shortcutHandlers(
       Dictionary(uniqueKeysWithValues: UsageMetric.allCases.map { option in
         ("usage.\(option.rawValue)", { () -> Bool in
@@ -118,6 +130,25 @@ struct UsageView: View {
           filterLabel(providerFilterLabel)
         }
         .usageMenuStyle()
+        if metric != .limits, let known = shown?.usage.knownModels, !known.isEmpty {
+          separator
+          Menu {
+            Button("All models") { hiddenModels = [] }
+            ForEach(UsageProvider.order.filter { provider in known.contains { $0.hasPrefix("\(provider)\n") } }, id: \.self) { provider in
+              Section(UsageProvider.label(provider)) {
+                ForEach(known.filter { $0.hasPrefix("\(provider)\n") }.sorted(), id: \.self) { key in
+                  Toggle(String(key.dropFirst(provider.count + 1)), isOn: Binding(
+                    get: { !hiddenModels.contains(key) },
+                    set: { on in if on { hiddenModels.remove(key) } else { hiddenModels.insert(key) } }))
+                }
+              }
+            }
+          } label: {
+            let visible = known.subtracting(hiddenModels).count
+            filterLabel(visible == known.count ? "All models" : visible == 1 ? "1 model" : "\(visible) models")
+          }
+          .usageMenuStyle()
+        }
       }
       .font(.scaled(14))
       .lineLimit(1)
@@ -143,6 +174,10 @@ struct UsageView: View {
       .disabled(refreshing)
       .help(metric == .limits ? "Refresh limits" : "Refresh usage")
     }
+  }
+
+  private var prompts: [UsageAccess.Prompt] {
+    selected.flatMap { UsageAccess.prompts($0, label: state.label($0), summary: summaries[$0.key]) }
   }
 
   private var separator: some View { Text("/").foregroundStyle(Theme.mutedForeground.opacity(0.6)) }
@@ -218,7 +253,7 @@ struct UsageView: View {
       summaries[model.key].map { UsageEnvironment(id: model.key, label: state.label(model), summary: $0) }
     }
     guard !environments.isEmpty || errors.isEmpty else { return }
-    shown = (window, MergedUsage(environments, hiding: hidden))
+    shown = (window, MergedUsage(environments, hiding: hidden, models: hiddenModels))
   }
 
   private func refresh() async {
@@ -265,6 +300,8 @@ private struct UsageOverview: View {
   let usage: MergedUsage
   let window: UsageWindow
   let metric: UsageMetric
+  /// Session counts cover whole agents, so a model filter leaves them out.
+  let filtersModels: Bool
   let messages: [String]
   @State private var byModel = true
 
@@ -338,7 +375,8 @@ private struct UsageOverview: View {
           .font(.scaled(36, weight: .semibold)).monospacedDigit().foregroundStyle(Theme.foreground)
           .lineLimit(1).minimumScaleFactor(0.6)
         HStack(spacing: Zoom.px(4)) {
-          Text("\(UsageFormat.count(usage.sessions)) sessions" + (tokens ? "" : " · API estimate"))
+          Text([filtersModels ? nil : "\(UsageFormat.count(usage.sessions)) sessions", tokens ? nil : "API estimate"]
+            .compactMap { $0 }.joined(separator: " · "))
           if !tokens && usage.unpricedShare > 0 {
             Image(systemName: "info.circle")
               .help("API estimate excludes \(UsageFormat.percent(usage.unpricedShare)) unpriced records.")
@@ -355,7 +393,7 @@ private struct UsageOverview: View {
             ProviderMarkView(driver: UsageProvider.driver(provider)).frame(width: Zoom.px(15), height: Zoom.px(15))
               .alignmentGuide(.firstTextBaseline) { $0[VerticalAlignment.center] + Zoom.px(4) }
             Text(UsageProvider.label(provider)).font(Theme.Text.sm).foregroundStyle(Theme.foreground)
-            Text("\(UsageFormat.count(totals.sessions)) \(totals.sessions == 1 ? "session" : "sessions")")
+            Text(filtersModels ? "" : "\(UsageFormat.count(totals.sessions)) \(totals.sessions == 1 ? "session" : "sessions")")
               .font(Theme.Text.xxs).foregroundStyle(Theme.mutedForeground).monospacedDigit()
             Spacer(minLength: Zoom.px(8))
             Text(amount(totals.cost, totals.tokens))

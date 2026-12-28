@@ -6,12 +6,12 @@ import T3Core
 // plus the provider presentation from apps/web/src/components/usage/usageProviders.ts.
 
 enum UsageProvider {
-  static let order = ["codex", "claude", "grok", "cursor", "opencode", "antigravity", "pi"]
+  static let order = ["codex", "claude", "grok", "cursor", "opencode", "antigravity", "pi", "githubCopilot", "muse"]
 
   static func label(_ provider: String) -> String {
     [
-      "codex": "Codex", "claude": "Claude Code", "grok": "Grok Build", "cursor": "Cursor", "opencode": "OpenCode",
-      "antigravity": "Antigravity", "pi": "Pi",
+      "codex": "Codex", "claude": "Claude Code", "grok": "Grok", "cursor": "Grok Build", "opencode": "OpenCode",
+      "antigravity": "Antigravity", "pi": "Pi", "githubCopilot": "GitHub Copilot", "muse": "Muse Code",
     ][provider] ?? provider
   }
 
@@ -26,6 +26,8 @@ enum UsageProvider {
     case "opencode": Color(hex: 0x5B9BBD)
     case "antigravity": Color(hex: 0x8C7BD1)
     case "pi": Color(hex: 0x4D9F8A)
+    case "githubCopilot": Color(hex: 0xBE62BB)
+    case "muse": Color(hex: 0x0866FF)
     default: Theme.foreground
     }
   }
@@ -231,6 +233,8 @@ struct MergedUsage: Equatable {
   var speedCost = UsageSpeedCost()
   var duplicateSources: [String] = []
   var excluded: [String] = []
+  /// `provider\nmodel` for every counted model, hidden or not.
+  var knownModels: Set<String> = []
 
   var unpricedShare: Double { records == 0 ? 0 : unpricedRecords / records }
 
@@ -250,7 +254,7 @@ struct UsageEnvironment {
 extension MergedUsage {
   /// `mergeUsage`: each transcript directory counts once even when several
   /// environments read it; the newest complete scan owns it.
-  init(_ environments: [UsageEnvironment], hiding hidden: Set<String>) {
+  init(_ environments: [UsageEnvironment], hiding hidden: Set<String>, models hiddenModels: Set<String> = []) {
     // USAGE_MERGE_COMPATIBLE_SINCE ... USAGE_CONTRACT_VERSION.
     let current = environments.filter { (4...6).contains($0.summary["contractVersion"]?.int ?? 0) }
     excluded = environments.filter { env in !current.contains { $0.id == env.id } }.map(\.label)
@@ -323,6 +327,9 @@ extension MergedUsage {
         let owned = supplemental[env.id]?.contains(index) == true
           || (bucket["sourcePath"]?.string.map { ownedSources.contains(provider + "\u{0}" + $0) } ?? ownedProviders.contains(provider))
         guard owned else { continue }
+        let model = bucket["model"]?.string ?? ""
+        knownModels.insert("\(provider)\n\(model)")
+        guard !hiddenModels.contains("\(provider)\n\(model)") else { continue }
         let totals = bucket["totals"] ?? .null
         let number = { (key: String) in totals[key]?.number ?? 0 }
         // reasoningTokens is a subset of outputTokens and is not added again.
@@ -353,7 +360,6 @@ extension MergedUsage {
         providerTotals[provider, default: UsageProviderTotals(id: provider)].cost += cost
         providerTotals[provider, default: UsageProviderTotals(id: provider)].tokens += tokens
 
-        let model = bucket["model"]?.string ?? ""
         var modelEntry = modelTotals["\(provider) \(model)"] ?? UsageModelTotals(model: model, provider: provider)
         modelEntry.cost += cost
         modelEntry.tokens += tokens
@@ -545,9 +551,9 @@ struct LimitPresentation {
 
 enum UsageLimits {
   static let cursorWindows: [(id: String, label: String, description: String)] = [
-    ("totalPercentUsed", "Overall", "Combined usage across both allowances, not a third quota."),
-    ("autoPercentUsed", "Cursor Models", "Grok and Composer use this first. Auto can use either pool."),
-    ("apiPercentUsed", "Other Models", "Claude, GPT, and Gemini use this pool. Grok and Composer fall back here."),
+    ("totalPercentUsed", "Overall", "All usage on your plan this billing cycle."),
+    ("autoPercentUsed", "Cursor Models", "Grok, Composer, and Auto use this allowance."),
+    ("apiPercentUsed", "Other Models", "Usage allowance for third-party models such as Claude, GPT, and Gemini."),
   ]
 
   static func providersWithLimits(_ config: JSON) -> [JSON] {
@@ -558,6 +564,7 @@ enum UsageLimits {
   }
 
   static func notice(_ limits: JSON) -> String? {
+    if limits["needsUsageAccess"]?.bool == true { return "Allow usage access to show this agent's limits." }
     switch limits["unavailable"]?["reason"]?.string {
     case "unsupported": return limits["unavailable"]?["message"]?.string ?? "This account has no subscription limits."
     case "probeFailed": return limits["unavailable"]?["message"]?.string ?? "Could not read limits."

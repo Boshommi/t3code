@@ -2,125 +2,22 @@ import AppKit
 import SwiftUI
 import T3Core
 
-/// What each driver's settings schema shows in the Runtime card
-/// (packages/contracts/src/settings.ts, packages/provider-*/src/settings.ts).
+/// The driver facts Settings shows, from the generated `ProviderDefinition`s.
 enum ProviderDriver {
-  struct Field: Identifiable {
-    let key: String
-    let title: String
-    var description: String?
-    var placeholder = ""
-    /// `clearWhenEmpty: "persist"` keeps an empty string instead of removing the key.
-    var persistEmpty = false
-    var secret = false
-    var options: [(value: String, label: String)] = []
-    var id: String { key }
-  }
+  typealias Field = ProviderDefinition.Field
 
-  /// providerDriverMeta.ts order.
-  static let order = ["codex", "claudeAgent", "cursor", "grok", "opencode", "antigravity", "muse", "pi", "acpRegistry"]
+  static let order = ProviderDefinition.all.map(\.driver)
 
-  static func label(_ driver: String) -> String? {
-    [
-      "codex": "Codex", "claudeAgent": "Claude", "cursor": "Cursor", "grok": "Grok", "opencode": "OpenCode",
-      "antigravity": "Antigravity", "muse": "Muse Code", "pi": "Pi", "acpRegistry": "ACP Registry",
-    ][driver]
-  }
+  static func label(_ driver: String) -> String? { ProviderDefinition.find(driver)?.label }
+  static func badge(_ driver: String) -> String? { ProviderDefinition.find(driver)?.badge }
 
-  static func badge(_ driver: String) -> String? { driver == "muse" ? "Beta" : nil }
-
-  /// `DEFAULT_DISABLED_PROVIDER_DRIVERS`.
+  /// `DEFAULT_DISABLED_PROVIDER_DRIVERS`; the retired Grok CLI is off too.
   static func enabledByDefault(_ driver: String) -> Bool {
-    !["cursor", "grok", "muse", "pi", "opencode", "antigravity"].contains(driver)
-  }
-
-  /// Environment variables with their own Setup row (`environmentFields`).
-  static func environmentFields(_ driver: String) -> [Field] {
-    driver == "cursor"
-      ? [Field(key: "CURSOR_API_KEY", title: "Cursor API key", description: "Optional. Overrides browser sign-in for this provider.", placeholder: "Paste API key", secret: true)]
-      : []
+    ProviderDefinition.find(driver)?.enabledByDefault ?? (driver != "grok")
   }
 
   static func fields(_ driver: String, config: JSON?) -> [Field] {
-    let binary = { (description: String, placeholder: String) in
-      Field(key: "binaryPath", title: "Binary path", description: description, placeholder: placeholder)
-    }
-    switch driver {
-    case "codex":
-      return [
-        binary("Path to the Codex binary used by this instance.", "codex"),
-        Field(key: "homePath", title: "CODEX_HOME path", description: "Custom Codex home and config directory.", placeholder: "~/.codex"),
-        Field(
-          key: "shadowHomePath", title: "Shadow home path",
-          description: "Account-specific Codex home. Keeps auth.json separate while sharing state from CODEX_HOME.",
-          placeholder: "~/.codex-t3/personal"),
-        Field(key: "launchArgs", title: "Launch arguments", description: "Additional CLI arguments passed to codex app-server on session start."),
-      ]
-    case "claudeAgent":
-      return [
-        binary("Path to the Claude binary used by this instance.", "claude"),
-        Field(
-          key: "homePath", title: "CLAUDE_CONFIG_DIR path",
-          description: "Custom Claude home and config directory. Keeps .claude.json and .claude separate.", placeholder: "~/.claude"),
-        Field(
-          key: "shadowHomePath", title: "Account directory",
-          description: "Account-specific Claude config directory. Keeps this login separate while sharing conversations and settings from the CLAUDE_CONFIG_DIR path.",
-          placeholder: "~/.claude-t3/personal"),
-        Field(
-          key: "autoCompactWindow", title: "Auto-compact after",
-          description: "Compact after 100,000 to 1,000,000 tokens. Leave empty to use Claude's default.", placeholder: "e.g. 300000"),
-        Field(key: "launchArgs", title: "Launch arguments", description: "Additional CLI arguments passed on session start.", placeholder: "e.g. --chrome"),
-      ]
-    case "grok": return [binary("Path to the Grok CLI binary.", "grok")]
-    case "muse": return [binary("Path to the Muse Code binary on this environment. Sign in with muse login on that host.", "muse")]
-    case "pi":
-      return [
-        binary("Path to the Pi coding agent binary.", "pi"),
-        Field(key: "launchArgs", title: "Launch arguments", description: "Additional CLI arguments passed to pi --mode rpc on session start."),
-      ]
-    case "opencode":
-      return [
-        binary("Path to the OpenCode binary.", "opencode"),
-        Field(key: "serverUrl", title: "Server URL", description: "Leave blank to let T3 Code spawn the server when needed.", placeholder: "http://127.0.0.1:4096"),
-        Field(key: "serverPassword", title: "Server password", description: "Stored separately on the host.", placeholder: "Optional", secret: true),
-      ]
-    case "antigravity":
-      return [
-        Field(
-          key: "authMethod", title: "Sign-in method", description: "Google accounts use your subscription; API keys and Agent Platform bill usage.",
-          options: [
-            ("oauth-personal", "Google account"), ("oauth-business", "Gemini Enterprise"), ("gemini-api-key", "Gemini API key"),
-            ("agent-platform", "Agent Platform (Vertex AI)"),
-          ]),
-        Field(key: "apiKey", title: "API key", description: "Gemini or Vertex AI express key. Stored separately on the host.", placeholder: "Optional", secret: true),
-        Field(
-          key: "gcpProject", title: "GCP project", description: "Required for Gemini Enterprise. Agent Platform uses it when no API key is set.",
-          placeholder: "my-project-id"),
-        Field(key: "gcpLocation", title: "GCP location", description: "Region for Gemini Enterprise or Agent Platform.", placeholder: "us-central1"),
-        Field(
-          key: "binaryPath", title: "Binary path", description: "Custom ACP executable. Leave empty to select automatically.",
-          placeholder: "Automatic", persistEmpty: true),
-      ]
-    case "acpRegistry":
-      let source = Field(key: "source", title: "ACP source", options: [("registry", "ACP Registry"), ("local", "Local command")])
-      if config?["source"]?.string == "local" {
-        return [source, Field(key: "commandPath", title: "Executable", description: "Executable name or path on this environment.", placeholder: "e.g. dsh")]
-      }
-      return [
-        source,
-        Field(
-          key: "agentId", title: "Registry agent ID", description: "Agent identifier from the official ACP Registry, for example 'devin'.",
-          placeholder: "devin", persistEmpty: true),
-        Field(
-          key: "commandPath", title: "Executable override",
-          description: "Executable on this environment. For registry agents, this overrides the distribution executable while keeping its arguments and environment.",
-          placeholder: "Registry default"),
-        Field(
-          key: "authMethodId", title: "Authentication method",
-          description: "Optional ACP authentication method ID. By default, the first agent-managed method is selected.", placeholder: "auto"),
-      ]
-    default: return []
-    }
+    ProviderDefinition.find(driver)?.visibleFields(config) ?? []
   }
 
   /// ProviderSettingsForm.tsx `nextProviderConfigWithFieldValue`.
@@ -162,6 +59,7 @@ struct ProviderInstanceRow: Identifiable {
     // Settings arrive as an unordered map; the server's provider order is stable.
     let rank = Dictionary(live.enumerated().compactMap { i, p in p["instanceId"]?.string.map { ($0, i) } }, uniquingKeysWith: { a, _ in a })
     let sorted = instances.sorted { (rank[$0.key] ?? .max, $0.key) < (rank[$1.key] ?? .max, $1.key) }
+    // Older servers may not offer Grok Build; a slot nobody reports has nothing to show.
     let visible = ProviderDriver.order.filter { $0 != "cursor" || liveById["cursor"] != nil }
     var rows: [ProviderInstanceRow] = []
     for driver in visible {
@@ -197,10 +95,12 @@ enum ProviderStatus {
   static func key(_ p: JSON?, enabled: Bool) -> Key {
     guard enabled else { return .disabled }
     guard let p else { return .warning }
-    if signInUnchecked(p) { return .neutral }
+    if p["availability"]?.string == "unavailable" { return .error }
+    if signInUnchecked(p) || (p["driver"]?.string != "acpRegistry" && checkPending(p)) { return .neutral }
     switch p["status"]?.string {
     case "ready": return .ready
-    case "error": return .error
+    // Not set up yet is a step to take, not a failure.
+    case "error": return p["installed"]?.bool != true || p["auth"]?["status"]?.string == "unauthenticated" ? .warning : .error
     case "disabled": return .disabled
     default: return .warning
     }
@@ -214,29 +114,44 @@ enum ProviderStatus {
     }
   }
 
+  /// Still being looked at: nothing found yet, and nothing said about the account.
+  static func checkPending(_ p: JSON) -> Bool {
+    p["installed"]?.bool != true && p["status"]?.string == "warning" && p["auth"]?["status"]?.string == "unknown"
+  }
+
+  /// "ChatGPT Pro 200 Subscription" names a plan without its last word.
+  static func authLabel(_ p: JSON) -> String? {
+    let auth = p["auth"]
+    if auth?["type"]?.string == "customEndpoint" { return "Custom API endpoint" }
+    let label = auth?["label"]?.string
+    if let label, label == "\(ProviderDriver.label(p["driver"]?.string ?? "") ?? "") account" { return nil }
+    return label?.replacing(/^(\S+ \S.*) Subscription$/) { String($0.1) } ?? auth?["type"]?.string
+  }
+
+  /// providerStatus.ts `getProviderSummary`.
   static func summary(_ p: JSON?, enabled: Bool) -> (headline: String, detail: String?) {
-    guard enabled else { return ("Disabled", nil) }
+    guard enabled else { return ("Off", nil) }
     guard let p else {
       return ("Checking provider status", "Waiting for the server to report installation and authentication details.")
     }
     let message = p["message"]?.string
-    let authLabel = p["auth"]?["label"]?.string ?? p["auth"]?["type"]?.string
-    if p["status"]?.string == "disabled" {
-      return ("Disabled", message ?? "This provider is installed but disabled for new sessions in T3 Code.")
-    }
-    if p["installed"]?.bool == false { return ("Not found", message ?? "CLI not detected on PATH.") }
+    if p["availability"]?.string == "unavailable" { return ("Unavailable", p["unavailableReason"]?.string ?? message) }
+    // Off on the device, but on for the selected project: nothing has checked it.
+    if p["status"]?.string == "disabled" { return ("Not checked yet", nil) }
+    if p["driver"]?.string != "acpRegistry", checkPending(p) { return ("Checking provider status", message) }
+    if p["installed"]?.bool == false { return ("Not installed", message ?? "This provider's command-line tool wasn't found.") }
     if p["auth"]?["status"]?.string == "unauthenticated" {
-      return (authLabel.map { "Not authenticated · \($0)" } ?? "Not authenticated", message)
+      return (authLabel(p).map { "Not signed in · \($0)" } ?? "Not signed in", message)
     }
-    if signInUnchecked(p) { return ("Installed · Sign-in not checked", message) }
+    if signInUnchecked(p) { return ("Sign-in not checked", message) }
     if p["status"]?.string == "warning" {
       return ("Needs attention", message ?? "The provider is installed, but the server could not fully verify it.")
     }
     if p["status"]?.string == "error" { return ("Unavailable", message ?? "The provider failed its startup checks.") }
     if p["auth"]?["status"]?.string == "authenticated" {
-      return (authLabel.map { "Authenticated · \($0)" } ?? "Authenticated", message)
+      return (authLabel(p).map { "Signed in · \($0)" } ?? "Signed in", message)
     }
-    return ("Available", message)
+    return ("Ready", message)
   }
 
   static func versionLabel(_ version: String?) -> String? {
@@ -375,6 +290,8 @@ struct ProvidersSettingsView: View {
       .settingsCardStyle()
       SettingsErrorRow(model: model)
       UsageProvidersSection(model: model)
+        .padding(.top, 22)
+      SecretProvidersSection(model: model)
         .padding(.top, 22)
       SettingsSection("Advanced") {
         SettingsRow("Health check interval", description: "Refresh provider status, versions, and models in the background. Set to 0 to disable.") {
@@ -663,6 +580,7 @@ struct ProviderInstanceEditor: View {
   let row: ProviderInstanceRow
   let updating: Bool
   let runUpdate: (String?) -> Void
+  @State private var enteringKey = false
 
   /// `DEFAULT_UNIFIED_SETTINGS.textGenerationModelSelection`.
   static let defaultTextGeneration: JSON = [
@@ -673,8 +591,8 @@ struct ProviderInstanceEditor: View {
     let instance = row.instance
     let enabled = row.enabled
     let fields = ProviderDriver.fields(row.driver, config: instance["config"])
-    let environmentFields = ProviderDriver.environmentFields(row.driver)
-    let dedicated = Set(environmentFields.map(\.key))
+    let signInKey = ProviderDefinition.find(row.driver)?.signInKey
+    let dedicated = Set([signInKey?.name].compactMap { $0 })
     let environment = instance["environment"]?.array ?? []
     VStack(alignment: .leading, spacing: 24) {
       VStack(alignment: .leading, spacing: 10) {
@@ -715,32 +633,43 @@ struct ProviderInstanceEditor: View {
           }
         }
       }
-      if hasSetup || !environmentFields.isEmpty {
-        SettingsSection("Setup") {
-          setup
-          ForEach(environmentFields) { field in
-            let variable = environment.first { $0["name"]?.string == field.key }
-            SettingsRow(field.title, description: field.description, stacked: true) {
-              SecretFieldControl(field: field, configured: variable != nil) { value in
-                var next = environment.filter { $0["name"]?.string != field.key }
-                let trimmed = value.trimmingCharacters(in: .whitespacesAndNewlines)
-                if !trimmed.isEmpty { next.append(["name": .string(field.key), "value": .string(trimmed), "sensitive": true]) }
-                await upsert(instance.setting("environment", next.isEmpty ? nil : .array(next)))
-              }
+      if hasSetup || signInKey != nil || usageAccessSentence != nil {
+        SettingsSection("Account") {
+          if needsInstallRow, let live = row.live {
+            ProviderInstallSection(
+              model: model, instanceId: row.id, provider: live, enabled: enabled,
+              customBinary: !(instance["config"]?["binaryPath"]?.string ?? "").trimmingCharacters(in: .whitespaces).isEmpty)
+          }
+          if let signInKey, enteringKey || environment.contains(where: { $0["name"]?.string == signInKey.name }) {
+            ProviderSignInKeyRow(
+              model: model, key: signInKey, environment: environment,
+              onChange: { await upsert(instance.setting("environment", $0.isEmpty ? nil : .array($0))) }, onClose: { enteringKey = false })
+          } else {
+            setup
+            if let signInKey, row.live?["auth"]?["status"]?.string != "authenticated" {
+              SettingsRow(signInKey.label, description: signInKey.choice) { Button(signInKey.action) { enteringKey = true } }
             }
+          }
+          if let usageAccessSentence {
+            SettingsToggleRow("Show in Usage", description: usageAccessSentence, isOn: Binding(
+              get: { instance["usageAccess"]?.string == "allowed" },
+              set: { on in Task { await upsert(instance.setting("usageAccess", on ? "allowed" : "denied")) } }))
           }
         }
       }
       if !row.known {
         SettingsSection("Runtime") {
-          SettingsRow("Driver", description: "This instance uses \(row.driver), which is not available in this build. Its configuration is preserved.")
+          SettingsRow(
+            "Not supported",
+            description: (row.driver == "grok" ? row.live?["unavailableReason"]?.string : nil)
+              ?? "This provider uses \(row.driver), which this version of T3 Code doesn't include. Its settings are kept.")
         }
       } else if codexManaged {
         FoldedSection(title: "Runtime") {
           CodexManagedRuntimeFields(model: model, instanceId: row.id, provider: row.live)
         }
       } else if !fields.isEmpty {
-        SettingsSection("Runtime") {
+        SettingsSection("Launch settings") {
           ForEach(fields) { field in runtimeRow(field, config: instance["config"]) }
           if row.driver == "acpRegistry", instance["config"]?["source"]?.string == "local" {
             CommandArgumentsEditor(args: (instance["config"]?["commandArgs"]?.array ?? []).compactMap(\.string)) { args in
@@ -751,7 +680,7 @@ struct ProviderInstanceEditor: View {
         }
       }
       SettingsSection("Environment") {
-        ProviderEnvironmentEditor(environment: environment.filter { !dedicated.contains($0["name"]?.string ?? "") }) { generic in
+        ProviderEnvironmentEditor(model: model, environment: environment.filter { !dedicated.contains($0["name"]?.string ?? "") }) { generic in
           let next = environment.filter { dedicated.contains($0["name"]?.string ?? "") } + generic
           await upsert(instance.setting("environment", next.isEmpty ? nil : .array(next)))
         }
@@ -766,30 +695,27 @@ struct ProviderInstanceEditor: View {
 
   private var codexManaged: Bool { row.driver == "codex" && row.instance["config"]?["setupMode"]?.string == "managed" }
 
-  /// ProviderSettingsPanel.tsx `setup`: managed Codex, then in-app sign-in, then
-  /// Cursor's API-key note. Antigravity's installer is not ported.
+  private var needsInstallRow: Bool { !codexManaged && row.live?["setup"] != nil && row.driver != "acpRegistry" }
+
+  /// Managed Codex, then in-app sign-in.
   private var hasSetup: Bool {
-    guard row.driver != "antigravity" else { return false }
-    let setup = row.live?["setup"]
-    return codexManaged || setup?["canAuthenticate"]?.bool == true
+    codexManaged || row.live?["setup"] != nil
       || (row.live?["driver"]?.string == "acpRegistry" && row.live?["installed"]?.bool == true)
-      || (row.driver == "cursor" && setup?["canAuthenticate"]?.bool == false)
   }
+
+  /// usageAccess.ts `usageAccessReadsSentence`; nil for a provider without usage T3 Code can read.
+  private var usageAccessSentence: String? { UsageAccess.sentence(row.driver) }
 
   @ViewBuilder private var setup: some View {
     let live = row.live
-    if row.driver == "antigravity" {
-      EmptyView()
-    } else if codexManaged {
-      if live?["setup"]?["canAuthenticate"]?.bool == true {
+    if codexManaged {
+      if live?["setup"]?["canAuthenticate"]?.bool == true || live?["setup"]?["canInstall"]?.bool == true {
         CodexManagedSetup(model: model, instanceId: row.id, provider: live, enabled: row.enabled)
       } else {
         SettingsRow("ChatGPT account", description: "Preparing sign-in.")
       }
     } else if let live, live["setup"]?["canAuthenticate"]?.bool == true || (live["driver"]?.string == "acpRegistry" && live["installed"]?.bool == true) {
       ProviderAuthSection(model: model, instanceId: row.id, provider: live)
-    } else if row.driver == "cursor", live?["setup"]?["canAuthenticate"]?.bool == false {
-      SettingsRow("Cursor account", description: "Using CURSOR_API_KEY. Remove it from this provider's environment to use browser sign-in.")
     }
   }
 
@@ -800,9 +726,9 @@ struct ProviderInstanceEditor: View {
     HStack(spacing: 6) {
       if let dot { Circle().fill(dot).frame(width: 6, height: 6) }
       if enabled, live?["auth"]?["status"]?.string == "authenticated", let email = live?["auth"]?["email"]?.string, !email.isEmpty {
-        Text("Authenticated as")
+        Text("Signed in as")
         RedactedEmail(value: email)
-        if let label = live?["auth"]?["label"]?.string ?? live?["auth"]?["type"]?.string { Text("· \(label)") }
+        if let live, let label = ProviderStatus.authLabel(live) { Text("· \(label)") }
       } else {
         Text(summary.headline)
       }
@@ -813,7 +739,8 @@ struct ProviderInstanceEditor: View {
 
   @ViewBuilder private func runtimeRow(_ field: ProviderDriver.Field, config: JSON?) -> some View {
     let current = config?[field.key]?.string ?? ""
-    SettingsRow(field.title, description: field.description, stacked: field.options.isEmpty) {
+    let reference = config?[field.key].flatMap { $0["reference"] == nil ? nil : $0 }
+    SettingsRow(field.title, description: field.description, stacked: field.options.isEmpty && !field.short) {
       if !field.options.isEmpty {
         let fallback = field.options.first?.value ?? ""
         Picker(field.title, selection: Binding(
@@ -824,9 +751,12 @@ struct ProviderInstanceEditor: View {
         }
         .settingsPicker()
       } else if field.secret {
-        SecretFieldControl(field: field, configured: !current.isEmpty) { await setConfig(field, $0) }
+        SecretSourceField(
+          model: model, title: field.title, placeholder: field.placeholder, configured: !current.isEmpty, secret: reference,
+          commit: { await setConfig(field, $0) },
+          commitSecret: { await upsert(row.instance.setting("config", (row.instance["config"] ?? [:]).setting(field.key, $0))) })
       } else {
-        SettingsTextField(value: current, placeholder: field.placeholder, width: nil) { await setConfig(field, $0) }
+        SettingsTextField(value: current, placeholder: field.placeholder, width: field.short ? 160 : nil) { await setConfig(field, $0) }
       }
     }
   }
@@ -842,25 +772,9 @@ struct ProviderInstanceEditor: View {
   private func save(_ payload: JSON) { Task { await model.updateSettings(payload) } }
 }
 
-/// SecretInput: a saved value never comes back, so the field stays empty and
-/// shows that one is configured; the clear button removes it.
-private struct SecretFieldControl: View {
-  let field: ProviderDriver.Field
-  let configured: Bool
-  let commit: (String) async -> Void
-
-  var body: some View {
-    HStack(spacing: 6) {
-      SettingsTextField(value: "", placeholder: configured ? "••••••••" : field.placeholder, width: nil, secure: true, commit: commit)
-      if configured {
-        SettingsIconButton(icon: "xmark", label: "Clear \(field.title)", destructive: true) { Task { await commit("") } }
-      }
-    }
-  }
-}
-
 /// ProviderEnvironmentSection: per-instance variables, sensitive by default.
-private struct ProviderEnvironmentEditor: View {
+struct ProviderEnvironmentEditor: View {
+  let model: AppModel
   let environment: [JSON]
   let onChange: ([JSON]) async -> Void
   @State private var rows: [Variable] = []
@@ -871,11 +785,13 @@ private struct ProviderEnvironmentEditor: View {
     var value: String
     var sensitive: Bool
     var redacted: Bool?
+    /// Read from a secret provider: `{provider, reference}`.
+    var secret: JSON?
   }
 
   var body: some View {
     VStack(alignment: .leading, spacing: 0) {
-      SettingsRow("Variables", description: "API keys, base URLs, and other per-instance CLI settings.") {
+      SettingsRow("Environment variables", description: "Set each time this provider starts, for example an API key or a base URL.") {
         Button {
           rows.append(Variable(name: "", value: "", sensitive: true))
         } label: {
@@ -892,18 +808,38 @@ private struct ProviderEnvironmentEditor: View {
                 await publish()
               }
               Text("=").font(Theme.Text.xs).foregroundStyle(Theme.mutedForeground)
-              SettingsTextField(
-                value: variable.redacted == true ? "" : variable.value, placeholder: variable.redacted == true ? "••••••••" : "value",
-                width: nil, mono: true, secure: variable.sensitive
-              ) {
+              let store: (String) async -> Void = {
                 variable.value = $0
                 variable.redacted = false
+                variable.secret = nil
                 await publish()
               }
-              SettingsIconButton(icon: variable.sensitive ? "lock" : "lock.open", label: variable.sensitive ? "Sensitive, stored separately" : "Plain text") {
-                variable.sensitive.toggle()
-                if !variable.sensitive, variable.redacted != nil { variable.redacted = false }
-                Task { await publish() }
+              if variable.sensitive {
+                SecretSourceField(
+                  model: model, title: variable.name.isEmpty ? "Value" : variable.name, placeholder: "value",
+                  configured: variable.redacted == true || !variable.value.isEmpty, secret: variable.secret, mono: true, clearable: false,
+                  commit: store,
+                  commitSecret: {
+                    variable.secret = $0
+                    variable.value = ""
+                    variable.redacted = nil
+                    await publish()
+                  })
+              } else {
+                SettingsTextField(value: variable.value, placeholder: "value", width: nil, mono: true, commit: store)
+              }
+              if variable.secret == nil {
+                SettingsIconButton(
+                  icon: variable.sensitive ? "lock" : "lock.open",
+                  label: variable.redacted == true
+                    ? "Saved as a secret. Enter a new value to make it plain text."
+                    : variable.sensitive ? "Secret. Click to make it plain text that stays visible."
+                    : "Plain text. Click to make it a secret that is hidden once saved."
+                ) {
+                  variable.sensitive.toggle()
+                  Task { await publish() }
+                }
+                .disabled(variable.redacted == true)
               }
               SettingsIconButton(icon: "xmark", label: "Remove environment variable", destructive: true) {
                 let id = variable.id
@@ -912,8 +848,14 @@ private struct ProviderEnvironmentEditor: View {
               }
             }
           }
-          Text("Sensitive values are stored separately and never returned to the app.")
-            .font(Theme.Text.xs).foregroundStyle(Theme.mutedForeground)
+          if let problem = rows.first(where: { !$0.name.isEmpty && !ProviderEnvironment.isName($0.name) }) {
+            Text("\(problem.name) isn't a variable name. Use letters, digits and '_', and don't start with a digit. Changes are saved once it is fixed.")
+              .font(Theme.Text.xs).foregroundStyle(Theme.error)
+          }
+          if rows.contains(where: { $0.redacted == true }) {
+            Text("To rename a saved secret or make it plain text, enter its value again.")
+              .font(Theme.Text.xs).foregroundStyle(Theme.mutedForeground)
+          }
         }
         .padding(.horizontal, 16)
         .padding(.bottom, 12)
@@ -932,7 +874,7 @@ private struct ProviderEnvironmentEditor: View {
       return Variable(
         id: previous.first { !name.isEmpty && $0.name == name }?.id ?? UUID(),
         name: name, value: item["value"]?.string ?? "", sensitive: item["sensitive"]?.bool ?? true,
-        redacted: item["valueRedacted"]?.bool)
+        redacted: item["valueRedacted"]?.bool, secret: item["secret"])
     } + previous.filter { $0.name.isEmpty }
   }
 
@@ -941,10 +883,10 @@ private struct ProviderEnvironmentEditor: View {
     var out: [JSON] = []
     for row in rows {
       if row.name.isEmpty { continue }
-      guard row.name.wholeMatch(of: /[a-zA-Z_][a-zA-Z0-9_]*/) != nil else { return }
-      var entry: [String: JSON] = ["name": .string(row.name), "value": .string(row.value), "sensitive": .bool(row.sensitive)]
-      entry["valueRedacted"] = row.redacted.map(JSON.bool)
-      out.append(.object(entry))
+      guard ProviderEnvironment.isName(row.name) else { return }
+      out.append(
+        row.secret.map { ProviderEnvironment.variable(row.name, secret: $0) }
+          ?? ProviderEnvironment.variable(row.name, value: row.value, sensitive: row.sensitive, redacted: row.redacted))
     }
     await onChange(out)
   }

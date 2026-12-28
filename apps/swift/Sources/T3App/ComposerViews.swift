@@ -1073,6 +1073,7 @@ struct ComposerCircleStyle: ButtonStyle {
 
 struct ProviderMarkView: View {
   let driver: String
+  @Environment(\.colorScheme) private var scheme
 
   var body: some View {
     switch driver {
@@ -1083,7 +1084,11 @@ struct ProviderMarkView: View {
         Image(nsImage: image).renderingMode(.template).resizable().scaledToFit().foregroundStyle(Theme.foreground)
       }
     default:
-      Image(systemName: "cpu")
+      if let image = ProviderMark.image(driver, dark: scheme == .dark) {
+        Image(nsImage: image).resizable().scaledToFit()
+      } else {
+        Image(systemName: "cpu")
+      }
     }
   }
 }

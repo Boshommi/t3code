@@ -6,7 +6,7 @@ import T3Core
 /// routes (SettingsSidebarNav.tsx). Order follows `SETTINGS_SECTION_LABELS`;
 /// Usage, Diagnostics and Server are native pages the web reaches elsewhere.
 enum SettingsPage: String, CaseIterable, Identifiable {
-  case general, appearance, projects, keybindings, providers, integrations, scheduledTasks, sourceControl, storage
+  case general, appearance, projects, keybindings, providers, tools, integrations, scheduledTasks, sourceControl, storage
   case connections, archive, usage, diagnostics, server
 
   var id: String { rawValue }
@@ -18,6 +18,7 @@ enum SettingsPage: String, CaseIterable, Identifiable {
     case .projects: "Projects"
     case .keybindings: "Keybindings"
     case .providers: "Providers"
+    case .tools: "Tools"
     case .integrations: "Integrations"
     case .scheduledTasks: "Scheduled Tasks"
     case .sourceControl: "Source Control"
@@ -37,6 +38,7 @@ enum SettingsPage: String, CaseIterable, Identifiable {
     case .projects: "macwindow"
     case .keybindings: "keyboard"
     case .providers: "cpu"
+    case .tools: "hammer"
     case .integrations: "square.grid.2x2"
     case .scheduledTasks: "calendar.badge.clock"
     case .sourceControl: "arrow.triangle.branch"
@@ -57,6 +59,7 @@ enum SettingsPage: String, CaseIterable, Identifiable {
     case .projects: "name workspace defaults"
     case .keybindings: "shortcuts keys"
     case .providers: "codex claude cursor binary path home launch arguments models environment variables update"
+    case .tools: "mcp servers skills sign in import agents"
     case .integrations: "browser"
     case .scheduledTasks: "schedule webhook cron once workflow runs questions"
     case .sourceControl: "git github token branch commit pull request review issue tracker linear jira"
@@ -194,7 +197,7 @@ struct SettingsDetail: View {
             if page.serverScoped {
               SettingsScopeSentence(
                 state: state, model: model, environmentKey: $environmentKey, projectKey: $projectKey,
-                showsProject: page == .providers && Self.supportsProjectOverrides(model))
+                showsProject: page == .tools || (page == .providers && Self.supportsProjectOverrides(model)))
             }
             content
           }
@@ -207,6 +210,7 @@ struct SettingsDetail: View {
       }
     }
     .background(Theme.background)
+    .task(id: model.key) { await SessionAccess.shared.load(model) }
     .navigationTitle("Settings")
     .workspaceHeader {
       HStack(spacing: Zoom.px(10)) {
@@ -236,6 +240,8 @@ struct SettingsDetail: View {
         model: model,
         projectIds: Self.supportsProjectOverrides(model)
           ? model.sections.first { $0.id == projectKey }?.members.map(\.projectId) ?? [] : [])
+    case .tools:
+      ToolsSettingsView(model: model, projectIds: model.sections.first { $0.id == projectKey }?.members.map(\.projectId) ?? [])
     case .integrations: IntegrationsSettingsView(model: model)
     case .scheduledTasks:
       ScheduledTasksView(model: model)

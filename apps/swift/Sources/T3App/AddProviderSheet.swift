@@ -3,7 +3,7 @@ import SwiftUI
 import T3Core
 
 /// AddProviderInstanceDialog.tsx: choose a provider (or an ACP Registry agent),
-/// name the instance, then configure it. Codex can instead start a managed
+/// then name and configure it. Codex can instead start a managed
 /// ChatGPT account.
 struct AddProviderSheet: View {
   let model: AppModel
@@ -18,6 +18,9 @@ struct AddProviderSheet: View {
   @State private var attempted = false
   @State private var saving = false
   @State private var addingChatGpt = false
+  @State private var showsMore = false
+  /// Variables for the new instance, by driver.
+  @State private var environments: [String: [JSON]] = [:]
 
   struct Identity {
     var label: String
@@ -26,40 +29,24 @@ struct AddProviderSheet: View {
   }
 
   private static let deepSeek = "deepseekHarness"
-  private static let options = ProviderDriver.order.filter { $0 != "acpRegistry" } + [deepSeek]
+  private static let options = ProviderDefinition.all.filter { $0.featured && $0.driver != "acpRegistry" }.map(\.driver) + [deepSeek]
+  private static let moreOptions = ProviderDefinition.all.filter { !$0.featured }.map(\.driver)
 
   private var driver: String { option == Self.deepSeek ? "acpRegistry" : option }
   private var isAcp: Bool { driver == "acpRegistry" }
   private var driverLabel: String { ProviderDriver.label(driver) ?? driver }
-  private var identity: Identity { identities[driver] ?? Identity(label: driverLabel) }
+  private var identity: Identity { identities[driver] ?? Identity(label: NewProvider.defaultName(driver, taken: existing)) }
   private var config: [String: JSON] { configs[driver] ?? [:] }
   private var isLocalAcp: Bool { isAcp && manualAcp && config["source"]?.string == "local" }
   private var localAcpLabel: String { option == Self.deepSeek ? "DeepSeek Harness" : "Local ACP command" }
 
-  /// Codex and Claude run at their default slots before they are configured, so those ids stay reserved.
-  private var existing: Set<String> {
-    Set(["codex", "claudeAgent"]).union((model.serverSettings["providerInstances"]?.object ?? [:]).keys)
-  }
+  private var existing: Set<String> { NewProvider.takenIds(model.serverSettings) }
 
   private var instanceId: String {
-    if let id = identity.idOverride { return id }
-    let label = identity.label
-    if label.trimmingCharacters(in: .whitespaces).isEmpty || label == driverLabel {
-      return Self.available(isAcp ? "\(driver)_custom" : driver, existing)
-    }
-    return Self.available(Self.derive(driver, label), existing)
+    identity.idOverride ?? NewProvider.id(driver: driver, label: identity.label.trimmingCharacters(in: .whitespaces), taken: existing)
   }
 
-  private var instanceIdError: String? {
-    let id = instanceId
-    if id.isEmpty { return "Instance ID is required." }
-    if id.count > 64 { return "Instance ID must be 64 characters or fewer." }
-    if id.wholeMatch(of: /[a-zA-Z][a-zA-Z0-9_-]*/) == nil {
-      return "Instance ID must start with a letter and use only letters, digits, '-', or '_'."
-    }
-    if existing.contains(id) { return "An instance named '\(id)' already exists." }
-    return nil
-  }
+  private var instanceIdError: String? { NewProvider.idProblem(instanceId, taken: existing) }
 
   private var acpSelectionError: String? {
     if isLocalAcp {
@@ -69,9 +56,7 @@ struct AddProviderSheet: View {
     return selectedAcp != nil || (manualAcp && !manualId.isEmpty) ? nil : "Select an ACP or configure one manually."
   }
 
-  private var steps: [String] {
-    isAcp ? (isLocalAcp ? ["Provider", "Identity"] : ["Provider", "Identity", "Sign in"]) : ["Provider", "Identity", "Config"]
-  }
+  private var steps: [String] { ["Provider", "Details"] }
 
   var body: some View {
     if addingChatGpt {
@@ -81,11 +66,7 @@ struct AddProviderSheet: View {
         header
         ScrollView {
           Group {
-            switch step {
-            case 0: providerStep
-            case 1: identityStep
-            default: configStep
-            }
+            if step == 0 { providerStep } else { detailsStep }
           }
           .frame(maxWidth: .infinity, alignment: .leading)
         }
@@ -117,9 +98,16 @@ struct AddProviderSheet: View {
     VStack(alignment: .leading, spacing: 12) {
       Text("Provider").font(Theme.Text.sm.weight(.medium))
       LazyVGrid(columns: [GridItem(.flexible(), spacing: 8), GridItem(.flexible(), spacing: 8)], spacing: 8) {
-        ForEach(Self.options, id: \.self) { candidate in optionCard(candidate) }
+        ForEach(Self.options + (showsMore ? Self.moreOptions : []), id: \.self) { candidate in optionCard(candidate) }
       }
       .disabled(preparing)
+      if !Self.moreOptions.isEmpty {
+        Button(showsMore ? "Fewer providers" : "More providers") {
+          showsMore.toggle()
+          if Self.moreOptions.contains(option) { option = "codex" }
+        }
+        .buttonStyle(.link).font(Theme.Text.xs)
+      }
       HStack(spacing: 12) {
         Rectangle().fill(Theme.border.opacity(0.7)).frame(height: 1)
         Text(isAcp && manualAcp ? "Configuration" : "Or choose from ACP Registry").font(Theme.Text.xs).foregroundStyle(Theme.mutedForeground)
@@ -161,6 +149,9 @@ struct AddProviderSheet: View {
         ProviderMarkView(driver: candidate == Self.deepSeek ? "acpRegistry" : candidate).frame(width: 16, height: 16)
         Text(label).font(Theme.Text.sm.weight(.medium)).foregroundStyle(Theme.foreground).lineLimit(1)
         Spacer(minLength: 0)
+        if configuredDrivers.contains(candidate) {
+          Text("Added").font(Theme.Text.xxs).foregroundStyle(Theme.mutedForeground)
+        }
         if let badge = ProviderDriver.badge(candidate) {
           Text(badge).font(Theme.Text.xxs.weight(.medium)).foregroundStyle(Theme.warning)
             .padding(.horizontal, 6).padding(.vertical, 1).background(Theme.warning.opacity(0.12), in: Capsule())
@@ -224,7 +215,14 @@ struct AddProviderSheet: View {
             }
             .settingsPicker()
           } else {
-            SettingsTextField(value: current, placeholder: field.placeholder, width: nil, secure: field.secret) { setConfig(field, $0) }
+            if field.secret {
+              SecretSourceField(
+                model: model, title: field.title, placeholder: field.placeholder, configured: !current.isEmpty,
+                secret: config[field.key].flatMap { $0["reference"] == nil ? nil : $0 }, commit: { setConfig(field, $0) },
+                commitSecret: { configs[driver, default: [:]][field.key] = $0 })
+            } else {
+              SettingsTextField(value: current, placeholder: field.placeholder, width: nil) { setConfig(field, $0) }
+            }
           }
         }
       }
@@ -234,6 +232,24 @@ struct AddProviderSheet: View {
         }
       }
     }
+  }
+
+  /// The name first; settings follow for a provider that has some, and variables for all of them.
+  @ViewBuilder private var detailsStep: some View {
+    VStack(alignment: .leading, spacing: 16) {
+      identityStep
+      if !isAcp, !ProviderDriver.fields(driver, config: .object(config)).isEmpty { configFields }
+      SettingsCard {
+        ProviderEnvironmentEditor(model: model, environment: environments[driver] ?? []) { environments[driver] = $0 }
+      }
+    }
+  }
+
+  /// Drivers with a configured or running instance.
+  private var configuredDrivers: Set<String> {
+    let configured = (model.serverSettings["providerInstances"]?.object ?? [:]).values.compactMap { $0["driver"]?.string }
+    let live = (model.config["providers"]?.array ?? []).filter { $0["enabled"]?.bool == true }.compactMap { $0["driver"]?.string }
+    return Set(configured + live).subtracting(["acpRegistry"])
   }
 
   @ViewBuilder private var identityStep: some View {
@@ -251,11 +267,11 @@ struct AddProviderSheet: View {
         SettingsHairline()
       }
       SettingsCard {
-        SettingsRow("Label", description: "Shown in the provider list.") {
+        SettingsRow("Name", description: "Shown in the model picker and in threads.") {
           TextField("", text: Binding(get: { identity.label }, set: { value in updateIdentity { $0.label = value } }), prompt: Text("e.g. Work"))
             .textFieldStyle(.roundedBorder).frame(width: 224)
         }
-        SettingsRow("Instance ID", description: "Letters, digits, '-', or '_'.", status: {
+        SettingsRow("ID", description: "Can't be changed later.", status: {
           if attempted, let instanceIdError { Text(instanceIdError).foregroundStyle(Theme.error) }
         }) {
           TextField("", text: Binding(get: { instanceId }, set: { value in updateIdentity { $0.idOverride = value } }), prompt: Text("\(driver)_work"))
@@ -265,14 +281,6 @@ struct AddProviderSheet: View {
           ProviderAccentColorControl(value: identity.accentColor) { hex in updateIdentity { $0.accentColor = hex } }
         }
       }
-    }
-  }
-
-  @ViewBuilder private var configStep: some View {
-    if ProviderDriver.fields(driver, config: .object(config)).isEmpty {
-      Text("This driver has no required configuration. You can add the instance now.").font(Theme.Text.sm).foregroundStyle(Theme.mutedForeground)
-    } else {
-      configFields
     }
   }
 
@@ -288,23 +296,19 @@ struct AddProviderSheet: View {
       if step == 0 && driver == "codex" {
         Button("Configure manually") { next() }
         ChatGptButton { addingChatGpt = true }
-      } else if step < (isAcp ? 1 : 2) {
+      } else if step < 1 {
         Button("Next", action: next).keyboardShortcut(.defaultAction).disabled(preparing)
       } else {
-        Button(saving ? "Adding..." : isAcp && !isLocalAcp ? "Continue to sign-in" : "Add instance") { Task { await save() } }
+        Button(saving ? "Adding…" : isAcp && !isLocalAcp ? "Continue to sign-in" : "Add provider") { Task { await save() } }
           .keyboardShortcut(.defaultAction)
           .disabled(saving)
       }
     }
   }
 
-  /// `resolveWizardNavigation`: the ACP choice gates the Provider step, the id gates Identity.
+  /// The ACP choice gates the Provider step.
   private func next() {
     if step == 0, isAcp, acpSelectionError != nil {
-      attempted = true
-      return
-    }
-    if step == 1, instanceIdError != nil {
       attempted = true
       return
     }
@@ -327,7 +331,7 @@ struct AddProviderSheet: View {
     let name = agent["name"]?.string ?? ""
     selectedAcp = agent
     manualAcp = false
-    identities["acpRegistry"] = Identity(label: name, idOverride: Self.available(Self.derive("acpRegistry", name), existing))
+    identities["acpRegistry"] = Identity(label: name, idOverride: NewProvider.id(driver: "acpRegistry", label: name, taken: existing))
     var config: [String: JSON] = ["agentId": agent["id"] ?? .null, "distribution": "auto"]
     if let icon = AcpRegistrySearch.officialIconURL(agent["icon"]?.string) { config["registryIconUrl"] = .string(icon.absoluteString) }
     configs["acpRegistry"] = config
@@ -359,40 +363,17 @@ struct AddProviderSheet: View {
     guard !saving else { return }
     attempted = true
     guard instanceIdError == nil, !isAcp || acpSelectionError == nil else { return }
-    var config = self.config
-    if driver == "codex" { config["setupMode"] = "existing" }
-    // `withClaudeAccountDirectory`: a new Claude account shares conversations with the default home.
-    let blank = { (key: String) in (config[key]?.string ?? "").trimmingCharacters(in: .whitespaces).isEmpty }
-    if driver == "claudeAgent", blank("homePath"), blank("shadowHomePath") { config["shadowHomePath"] = .string("~/.claude-t3/\(instanceId)") }
-    var instance: [String: JSON] = ["driver": .string(driver), "enabled": true]
-    let label = identity.label.trimmingCharacters(in: .whitespacesAndNewlines)
-    if !label.isEmpty { instance["displayName"] = .string(label) }
-    if let accent = SettingsPatch.normalizedAccentColor(identity.accentColor) { instance["accentColor"] = .string(accent) }
-    if !config.isEmpty { instance["config"] = .object(config) }
+    let instance = NewProvider.instance(
+      driver: driver, id: instanceId, label: identity.label, accentColor: identity.accentColor, config: config,
+      environment: environments[driver] ?? [])
     let id = instanceId
     saving = true
-    await model.updateSettings(SettingsPatch.providerInstance("create", instanceId: id, instance: .object(instance)))
+    await model.updateSettings(SettingsPatch.providerInstance("create", instanceId: id, instance: instance))
     saving = false
     // An ACP agent's sign-in shows in the editor's Account row once it is selected.
     if model.actionError == nil { done(id) }
   }
 
-  /// `deriveInstanceId`: the driver and a 48-character slug of the label.
-  static func derive(_ driver: String, _ label: String) -> String {
-    let slug = label.lowercased().replacing(/[^a-z0-9]+/, with: "_").trimmingCharacters(in: CharacterSet(charactersIn: "_")).prefix(48)
-    return slug.isEmpty ? "" : "\(driver)_\(slug)"
-  }
-
-  /// `deriveAvailableInstanceId`: `_2`, `_3`… until the id is free.
-  static func available(_ base: String, _ existing: Set<String>) -> String {
-    guard !base.isEmpty, existing.contains(base) else { return base }
-    var suffix = 2
-    while true {
-      let candidate = "\(base.prefix(64 - "_\(suffix)".count))_\(suffix)"
-      if !existing.contains(candidate) { return candidate }
-      suffix += 1
-    }
-  }
 }
 
 /// AddCodexAccountDialog.tsx: name a managed Codex instance, then sign in to it.
