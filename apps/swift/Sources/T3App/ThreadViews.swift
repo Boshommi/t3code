@@ -752,27 +752,6 @@ struct TurnFoldRow: View {
   }
 }
 
-/// The header's ghost toggles (PanelLayoutControls): a filled square when on.
-struct PanelToggle: View {
-  let icon: Lucide
-  let on: Bool
-  let action: () -> Void
-  @State private var hovering = false
-
-  var body: some View {
-    Button(action: action) {
-      Icon(icon, size: 16)
-        .foregroundStyle(on ? Theme.foreground : Theme.mutedForeground)
-        .frame(width: Zoom.px(28), height: Zoom.px(28))
-        .background(on || hovering ? Theme.accent : .clear, in: RoundedRectangle(cornerRadius: Zoom.px(6)))
-        .contentShape(Rectangle())
-    }
-    .buttonStyle(.plain)
-    .accessibilityAddTraits(on ? .isSelected : [])
-    .onHover { hovering = $0 }
-  }
-}
-
 struct DraftView: View {
   @Bindable var model: AppModel
   let projectId: String

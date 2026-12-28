@@ -32,7 +32,7 @@ const paths = ["a.ts", "./a.ts", "../b/a.ts", "x/./y/../a.ts", "/etc/hosts"].fla
 );
 // This repository's own files, and names from other languages it has none of.
 const changed = [
-  ...NodeChildProcess.execFileSync("git", ["-C", "../..", "ls-files"], { encoding: "utf8", maxBuffer: 1 << 26 })
+  ...NodeChildProcess.execFileSync("git", ["-C", NodePath.join(import.meta.dirname, "../../.."), "ls-files"], { encoding: "utf8", maxBuffer: 1 << 26 })
     .split("\n")
     .filter((path) => path && !path.startsWith('"')),
   ...["src/FooTest.java", "src/Latest.java", "a/user_spec.rb", "API_SPEC.md", "test_a.py"],
