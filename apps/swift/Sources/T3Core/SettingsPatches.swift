@@ -172,6 +172,7 @@ public enum SettingsPatch {
       set("switchLimitedAccounts", true), set("spreadDelegatedTasks", true), set("compactIdleThreads", true),
       set("sidebarAutoSettleOnMerge", false), autoSettleAfterDays(7), autoSettleAfterDays(500), autoSettleAfterDays(nil),
       set("sidebarAutoSettleKeepPullRequests", true), set("responseStreamingMode", "turn"),
+      set("keepAwakeWhileAgentsWork", false),
       set("enableProviderUpdateChecks", false), set("continueThreadsAfterServerUpdate", false),
       backgroundProfile("battery-saver"), set("newWorktreesStartFromOrigin", false),
       set("addProjectBaseDirectory", "~/code"), textGenerationModel(instanceId: "claudeAgent", model: "claude-haiku"),

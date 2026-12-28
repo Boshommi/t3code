@@ -144,6 +144,14 @@ struct GeneralServerSettingsSections: View {
         }
       }
     }
+    // The server holds the wake lock; one that predates the setting does not report it.
+    if settings["keepAwakeWhileAgentsWork"] != nil {
+      SettingsSection("Sleep") {
+        SettingsToggleRow(
+          "Keep computer awake", description: "Keeps the server’s computer from sleeping while agents work.",
+          isOn: model.settingToggle("keepAwakeWhileAgentsWork"))
+      }
+    }
     SettingsSection("Usage limits") {
       SettingsToggleRow("Spend a banked Codex reset near the limit", isOn: model.settingToggle("autoResetCodexUsage"))
       SettingsToggleRow("Resume limited threads at the reset time", isOn: model.settingToggle("autoResumeLimitedThreads"))

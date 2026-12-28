@@ -907,16 +907,21 @@ struct PreviewHost: ViewModifier {
       show(.browser)
       Task { await model.open(url) }
     }
-    // The chat keeps its minimum width, so a narrow window grows to fit the panel instead of clipping the sidebar.
     .onChange(of: shown) { _, shown in
-      if !shown { maximized = false }
-      guard shown, let window = anchor.window, let screen = window.screen?.visibleFrame, window.frame.width < 1260
-      else { return }
-      var frame = window.frame
-      frame.size.width = min(1260, screen.width)
-      frame.origin.x = max(screen.minX, min(frame.minX, screen.maxX - frame.width))
-      window.setFrame(frame, display: true)
+      if shown { makeRoom() } else { maximized = false }
     }
+    // The viewer is wider than the tree; a drag is the user's own choice.
+    .onChange(of: width) { if shown, liveWidth == nil { makeRoom() } }
+  }
+
+  /// The chat keeps its minimum width, so a narrow window grows to fit the panel instead of clipping the sidebar.
+  private func makeRoom() {
+    let needed = 900 + width
+    guard let window = anchor.window, let screen = window.screen?.visibleFrame, window.frame.width < needed else { return }
+    var frame = window.frame
+    frame.size.width = max(frame.width, min(needed, screen.width))
+    frame.origin.x = max(screen.minX, min(frame.minX, screen.maxX - frame.width))
+    window.setFrame(frame, display: true)
   }
 }
 
