@@ -147,13 +147,13 @@ struct KeybindingsSettingsView: View {
           Text(binding.label).font(Theme.Text.mono)
             .padding(.horizontal, 6).frame(height: 20)
             .overlay(RoundedRectangle(cornerRadius: 4).strokeBorder(Theme.border))
-          SettingsIconButton(icon: "record.circle", label: "Change shortcut") { recording = binding }
+          SettingsIconButton(icon: .circleDot, label: "Change shortcut") { recording = binding }
           if binding.isCustom, let fallback = binding.defaultBinding {
-            SettingsIconButton(icon: "arrow.uturn.backward", label: "Reset to default") {
+            SettingsIconButton(icon: .undo2, label: "Reset to default") {
               Task { await change(binding, to: fallback.key, when: fallback.when) }
             }
           }
-          SettingsIconButton(icon: "trash", label: "Remove", destructive: true) { Task { await remove(binding) } }
+          SettingsIconButton(icon: .trash2, label: "Remove", destructive: true) { Task { await remove(binding) } }
         }
       }
     }

@@ -46,7 +46,7 @@ private struct DetailsDisclosure<Content: View>: View {
         Text(title)
         Spacer(minLength: Zoom.px(8))
         Text(value).foregroundStyle(Theme.mutedForeground).monospacedDigit().lineLimit(1)
-        Image(systemName: open ? "chevron.up" : "chevron.down").font(.scaled(10)).foregroundStyle(Theme.mutedForeground)
+        Icon(open ? .chevronUp : .chevronDown, size: 12).foregroundStyle(Theme.mutedForeground)
       }
       .font(.scaled(13, weight: .medium)).foregroundStyle(Theme.foreground.opacity(0.8))
       .padding(.horizontal, Zoom.px(10)).frame(height: Zoom.px(32)).contentShape(Rectangle())
@@ -76,7 +76,7 @@ struct LineageSection: View {
           DetailsHeading(active.isEmpty ? "Lineage" : "Lineage · \(active.count) running")
           Spacer()
           if !rows.isEmpty {
-            Button { thread.side = .agents } label: { Image(systemName: "sidebar.right").font(.scaled(12)) }
+            Button { thread.side = .agents } label: { Icon(.panelRight, size: 14) }
               .buttonStyle(.plain).foregroundStyle(Theme.mutedForeground).padding(.trailing, Zoom.px(10))
               .help("Open subagents in panel").accessibilityLabel("Open subagents in panel")
           }
@@ -84,7 +84,7 @@ struct LineageSection: View {
         if let parent { parentRow(parent) }
         ForEach(shown.prefix(limit)) { agentRow($0) }
         if shown.count > limit {
-          DetailsRow(icon: "ellipsis", title: "Show \(min(12, shown.count - limit)) more") { limit += 12 }
+          DetailsRow(icon: .ellipsis, title: "Show \(min(12, shown.count - limit)) more") { limit += 12 }
         }
         if !previous.isEmpty {
           Button { showingPrevious.toggle() } label: {
@@ -92,7 +92,7 @@ struct LineageSection: View {
               Text("Previous agents (\(previous.count))")
               Rectangle().fill(Theme.border).frame(height: 1)
               if failed > 0 { Text("\(failed) failed").foregroundStyle(Theme.error) }
-              Image(systemName: showingPrevious ? "chevron.up" : "chevron.down").font(.scaled(10))
+              Icon(showingPrevious ? .chevronUp : .chevronDown, size: 12)
             }
             .font(.scaled(12)).foregroundStyle(Theme.mutedForeground)
             .padding(.horizontal, Zoom.px(6)).frame(height: Zoom.px(28)).contentShape(Rectangle())
@@ -108,9 +108,9 @@ struct LineageSection: View {
     let merges = thread.details.mergeTarget == parent
     let ready = thread.details.mergeRunId != nil
     return HStack(spacing: 0) {
-      DetailsRow(icon: "arrow.turn.left.up", title: title) { app.open(threadId: parent) }
+      DetailsRow(icon: .cornerLeftUp, title: title) { app.open(threadId: parent) }
       if merges {
-        PanelToggle(icon: "arrow.triangle.merge", on: false) { Task { await thread.mergeBack() } }
+        PanelToggle(icon: .gitMerge, on: false) { Task { await thread.mergeBack() } }
           .disabled(!ready)
           .help(ready ? "Merge back to \(title)" : "Complete a run in this fork before merging it back")
           .accessibilityLabel("Merge back to \(title)")
@@ -151,9 +151,9 @@ struct SideChatsSection: View {
     if !chats.isEmpty || thread.canSideChat {
       DetailsSection {
         ForEach(chats.prefix(limit), id: \.id) { row($0) }
-        if chats.count > limit { DetailsRow(icon: "ellipsis", title: "Show \(min(12, chats.count - limit)) more") { limit += 12 } }
+        if chats.count > limit { DetailsRow(icon: .ellipsis, title: "Show \(min(12, chats.count - limit)) more") { limit += 12 } }
         if thread.canSideChat {
-          DetailsRow(icon: "plus.bubble", title: "New side chat") {
+          DetailsRow(icon: .messageSquarePlus, title: "New side chat") {
             starting = true
             Task {
               await thread.openSideChat()
@@ -183,11 +183,11 @@ struct SideChatsSection: View {
   private func row(_ chat: JSON) -> some View {
     let status = SubagentOverview.normalize(chat["activityRunStatus"]?.string ?? chat["status"]?.string)
     let used = !(chat["latestUserMessageAt"] ?? .null).isNull
-    return DetailsRow(icon: "bubble.left.and.bubble.right", title: chat["title"]?.string ?? "Side chat") {
+    return DetailsRow(icon: .messagesSquare, title: chat["title"]?.string ?? "Side chat") {
       if let id = chat.id { thread.follow(id) }
     } trailing: {
       if SubagentOverview.active(status) {
-        Image(systemName: "circle.dotted").font(.scaled(11)).foregroundStyle(Theme.info).accessibilityLabel("Running")
+        Icon(.circleDashed, size: 14).foregroundStyle(Theme.info).accessibilityLabel("Running")
       }
     }
     .contextMenu {
@@ -215,7 +215,7 @@ struct ServersSection: View {
       if !servers.isEmpty {
         DetailsSection {
           ForEach(servers.prefix(limit), id: \.self) { row($0) }
-          if servers.count > limit { DetailsRow(icon: "ellipsis", title: "Show \(servers.count - limit) more") { limit += 4 } }
+          if servers.count > limit { DetailsRow(icon: .ellipsis, title: "Show \(servers.count - limit) more") { limit += 4 } }
         }
       } else {
         // Keeps the subscription alive while there is nothing to list.
@@ -241,7 +241,7 @@ struct ServersSection: View {
     let source = [server["agent"]?["threadId"]?.string == thread.threadId ? "Agent" : "Terminal", server["processName"]?.string]
       .compactMap { $0 }.joined(separator: " · ")
     return HStack(spacing: 0) {
-      DetailsRow(icon: "network", title: "\(server["host"]?.string ?? "localhost"):\(String(port))") {
+      DetailsRow(icon: .network, title: "\(server["host"]?.string ?? "localhost"):\(String(port))") {
         if NSEvent.modifierFlags.contains(.command), let url = URL(string: url) {
           NSWorkspace.shared.open(url)
         } else {
@@ -252,7 +252,7 @@ struct ServersSection: View {
       }
       .help("Open \(url). ⌘-click opens your browser.")
       if let pid = server["pid"]?.int, thread.can("localServerStop") {
-        PanelToggle(icon: "stop.circle", on: false) {
+        PanelToggle(icon: .square, on: false) {
           stopping = pid
           Task {
             await thread.rpc("preview.stopLocalServer", ThreadDetailsPayloads.stopLocalServer(pid: pid, port: port))
@@ -278,7 +278,7 @@ struct PinnedSection: View {
       DetailsSection {
         DetailsHeading("Pinned responses")
         ForEach(pins) { pin in
-          DetailsRow(icon: "pin", title: pin.text) { jump(pin.messageId) }
+          DetailsRow(icon: .pin, title: pin.text) { jump(pin.messageId) }
             .contextMenu { Button("Unpin") { PinnedResponses.shared.unpin(pin.messageId, in: key) } }
         }
       }
@@ -298,7 +298,7 @@ struct TasksSection: View {
         DetailsDisclosure(current?.text ?? "All done", value: "\(done)/\(steps.count)", key: "tasks") {
           ForEach(steps) { step in
             HStack(alignment: .firstTextBaseline, spacing: Zoom.px(8)) {
-              Image(systemName: step.status == "completed" ? "checkmark.circle" : step.status == "running" ? "circle.dotted" : "circle")
+              Icon(step.status == "completed" ? .circleCheck : step.status == "running" ? .circleDot : .circle, size: 14)
                 .foregroundStyle(SubagentRowLabel.color(step.status == "pending" ? "idle" : step.status)).accessibilityLabel(step.status)
               Text(step.text).foregroundStyle(step.status == "running" ? Theme.foreground : Theme.mutedForeground)
                 .fixedSize(horizontal: false, vertical: true)

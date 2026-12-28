@@ -39,7 +39,7 @@ struct ToolsSettingsView: View {
         reload: reload, edit: { editing = $0 }
       ) {
         if canManage {
-          SettingsGhostButton(icon: "plus", action: { editing = .add }) { Text("Add server") }
+          SettingsGhostButton(icon: .plus, action: { editing = .add }) { Text("Add server") }
             .disabled(!canWrite || !projectIds.isEmpty)
         }
       }
@@ -107,7 +107,7 @@ private struct McpServerIcon: View {
     {
       Image(nsImage: image).resizable().scaledToFit().frame(width: 16, height: 16)
     } else {
-      Image(systemName: command ? "terminal" : "globe").foregroundStyle(Theme.mutedForeground).frame(width: 16, height: 16)
+      Icon(command ? .terminal : .globe, size: 14).foregroundStyle(Theme.mutedForeground).frame(width: 16, height: 16)
     }
   }
 }
@@ -135,7 +135,7 @@ private struct McpServersSection<Header: View>: View {
     let servers = gateway?["servers"]?.array ?? []
     SettingsSection(title) {
       header
-      if !configs.isEmpty { SettingsIconButton(icon: "arrow.clockwise", label: "Check again") { Task { await load() } } }
+      if !configs.isEmpty { SettingsIconButton(icon: .refreshCw, label: "Check again") { Task { await load() } } }
     } content: {
       if let note { Text(note).font(Theme.Text.xs).foregroundStyle(Theme.mutedForeground).padding(.horizontal, 16).padding(.vertical, 10) }
       if configs.isEmpty {
@@ -196,8 +196,8 @@ private struct McpServersSection<Header: View>: View {
       .disabled(!canEdit)
       .accessibilityLabel("Enable \(name)")
       if canEdit {
-        SettingsIconButton(icon: "pencil", label: "Edit \(name)") { edit(.edit(name: name, config: config, projectId: projectId)) }
-        SettingsIconButton(icon: "trash", label: "Remove \(name) from T3 Code", destructive: true) { removing = name }
+        SettingsIconButton(icon: .pencil, label: "Edit \(name)") { edit(.edit(name: name, config: config, projectId: projectId)) }
+        SettingsIconButton(icon: .trash2, label: "Remove \(name) from T3 Code", destructive: true) { removing = name }
       }
     }
     .padding(.horizontal, 16)
@@ -292,7 +292,7 @@ private struct McpSignInSheet: View {
         .font(Theme.Text.sm).foregroundStyle(Theme.mutedForeground).fixedSize(horizontal: false, vertical: true)
       HStack {
         Button("Open sign-in page") { if let url { openExternal(url) } }.disabled(url == nil)
-        if let url { SettingsIconButton(icon: "doc.on.doc", label: "Copy sign-in link") { copyToPasteboard(url) } }
+        if let url { SettingsIconButton(icon: .copy, label: "Copy sign-in link") { copyToPasteboard(url) } }
       }
       SecureField("", text: $callback, prompt: Text("Paste the address from the sign-in tab")).textFieldStyle(.roundedBorder)
         .accessibilityLabel("Sign-in redirect address")
@@ -584,14 +584,14 @@ struct McpServerSheet: View {
       HStack {
         Text("Arguments").font(Theme.Text.sm.weight(.medium))
         Spacer()
-        Button("Add argument", systemImage: "plus") { draft.arguments.append(.init()) }.controlSize(.small)
+        Button("Add argument", icon: .plus) { draft.arguments.append(.init()) }.controlSize(.small)
       }
       ForEach($draft.arguments) { $argument in
         HStack(spacing: 6) {
           TextField("", text: $argument.value, prompt: Text("One argument")).textFieldStyle(.roundedBorder).font(Theme.Text.mono)
             .accessibilityLabel("Argument")
           let id = argument.id
-          SettingsIconButton(icon: "xmark", label: "Remove argument", destructive: true) { draft.arguments.removeAll { $0.id == id } }
+          SettingsIconButton(icon: .x, label: "Remove argument", destructive: true) { draft.arguments.removeAll { $0.id == id } }
         }
       }
     }
@@ -602,7 +602,7 @@ struct McpServerSheet: View {
       HStack {
         Text(draft.http ? "Headers" : "Environment variables").font(Theme.Text.sm.weight(.medium))
         Spacer()
-        Button(draft.http ? "Add header" : "Add variable", systemImage: "plus") { draft.variables.append(.init()) }.controlSize(.small)
+        Button(draft.http ? "Add header" : "Add variable", icon: .plus) { draft.variables.append(.init()) }.controlSize(.small)
       }
       ForEach($draft.variables) { $variable in
         let id = variable.id
@@ -615,7 +615,7 @@ struct McpServerSheet: View {
           }
           .accessibilityLabel("Value of \(variable.name)")
           Toggle("Secret", isOn: $variable.sensitive).toggleStyle(.checkbox).font(Theme.Text.xs).disabled(variable.savedAs != nil)
-          SettingsIconButton(icon: "xmark", label: draft.http ? "Remove header" : "Remove variable", destructive: true) {
+          SettingsIconButton(icon: .x, label: draft.http ? "Remove header" : "Remove variable", destructive: true) {
             draft.variables.removeAll { $0.id == id }
           }
         }

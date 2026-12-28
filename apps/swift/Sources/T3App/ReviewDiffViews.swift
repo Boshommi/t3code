@@ -65,7 +65,7 @@ struct ReviewDiffList<Lead: View, HeaderEnd: View, RowView: View>: View {
     return HStack(spacing: Zoom.px(6)) {
       Button { folds.set(file.path, folded: !folded) } label: {
         HStack(spacing: Zoom.px(6)) {
-          Image(systemName: folded ? "chevron.right" : "chevron.down").imageScale(.small).frame(width: Zoom.px(12))
+          Icon(folded ? .chevronRight : .chevronDown, size: 12).frame(width: Zoom.px(12))
           Text(file.oldPath.map { "\($0) → \(file.path)" } ?? file.path)
             .font(.scaled(12, weight: .bold, design: .monospaced)).lineLimit(1).truncationMode(.middle)
           DiffCounts(additions: file.additions, deletions: file.deletions)
@@ -153,7 +153,7 @@ struct DiffFileTree: View {
         if let file = node.file {
           Button { select(file.path) } label: {
             HStack(spacing: Zoom.px(5)) {
-              if isViewed(file.path) { Image(systemName: "checkmark").foregroundStyle(.secondary).accessibilityLabel("Viewed") }
+              if isViewed(file.path) { Icon(.check, size: 14).foregroundStyle(.secondary).accessibilityLabel("Viewed") }
               Text(node.name).lineLimit(1).truncationMode(.middle).foregroundStyle(isViewed(file.path) ? .secondary : .primary)
               Spacer(minLength: 0)
               DiffCounts(additions: file.additions, deletions: file.deletions)
@@ -163,7 +163,7 @@ struct DiffFileTree: View {
           .buttonStyle(.plain)
           .help(file.path)
         } else {
-          Label(node.name, systemImage: "folder").lineLimit(1).foregroundStyle(.secondary)
+          Label(node.name, icon: .folder).lineLimit(1).foregroundStyle(.secondary)
         }
       }
     }

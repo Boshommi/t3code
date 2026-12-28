@@ -60,7 +60,7 @@ struct IssuesPage: View {
           .id("\(selection.environment)|\(selection.ref.hashValue)")
           .frame(maxWidth: .infinity, maxHeight: .infinity)
       } else if sideBySide {
-        ContentUnavailableView("No issue selected", systemImage: "smallcircle.filled.circle", description: Text("Pick an issue to read it here."))
+        ContentUnavailableView("No issue selected", icon: .circleDot, description: Text("Pick an issue to read it here."))
           .frame(maxWidth: .infinity, maxHeight: .infinity)
       }
     }
@@ -74,12 +74,12 @@ struct IssuesPage: View {
         if model.loading { ProgressView().controlSize(.small) }
       }
     } trailing: {
-      SidebarIconButton(icon: "plus", label: "New issue") { creating = true }
+      SidebarIconButton(icon: "", label: "New issue", glyph: .plus) { creating = true }
         .disabled(model.environments.isEmpty)
-      SidebarIconButton(icon: "arrow.clockwise", label: "Refresh issues") { Task { await model.reload(refresh: true) } }
+      SidebarIconButton(icon: "", label: "Refresh issues", glyph: .refreshCw) { Task { await model.reload(refresh: true) } }
         .disabled(model.loading)
-      SidebarIconButton(icon: "link", label: "Issue trackers") { connecting = true }
-      SidebarIconButton(icon: "xmark", label: "Close issues") { IssuesPresenter.shared.close(state) }
+      SidebarIconButton(icon: "", label: "Issue trackers", glyph: .link) { connecting = true }
+      SidebarIconButton(icon: "", label: "Close issues", glyph: .x) { IssuesPresenter.shared.close(state) }
     }
     .task(id: reloadKey) {
       let query = reloadKey.filters.query
@@ -125,14 +125,14 @@ struct IssuesPage: View {
     let groups = model.shownGroups
     if model.environments.isEmpty {
       ContentUnavailableView(
-        "Issues unavailable", systemImage: "smallcircle.filled.circle",
+        "Issues unavailable", icon: .circleDot,
         description: Text(
           state.environments.contains { $0.phase == .live }
             ? "Update this environment's T3 Code server to browse issues." : "Not connected to a server."))
         .frame(maxHeight: .infinity)
     } else if model.everyProjectHidden {
       ContentUnavailableView {
-        Label("Every project is hidden", systemImage: "eye.slash")
+        Label("Every project is hidden", icon: .eyeOff)
       } actions: {
         Button("Show all projects") { model.filters.hiddenProjects = [:] }
       }
@@ -140,7 +140,7 @@ struct IssuesPage: View {
     } else if groups.isEmpty, model.failures.isEmpty {
       if model.loaded {
         ContentUnavailableView {
-          Label("No trackers to read", systemImage: "smallcircle.filled.circle")
+          Label("No trackers to read", icon: .circleDot)
         } description: {
           Text("Add a project whose remote is on a supported tracker, or connect Linear or Jira.")
         } actions: {
@@ -225,7 +225,7 @@ private struct IssueListProblem: View {
 
   var body: some View {
     VStack(alignment: .leading, spacing: Zoom.px(2)) {
-      Label(title, systemImage: "exclamationmark.triangle").font(Theme.Text.sm)
+      Label(title, icon: .triangleAlert).font(Theme.Text.sm)
       Text(message).font(Theme.Text.xs).foregroundStyle(Theme.mutedForeground).textSelection(.enabled)
     }
     .padding(.vertical, Zoom.px(2))
@@ -249,7 +249,7 @@ struct IssueRowView: View {
         HStack(spacing: Zoom.px(6)) {
           Text(IssuePresentation.displayKey(entry)).lineLimit(1).truncationMode(.middle)
           Text(IssueText.ago(entry[sort == "created" ? "createdAt" : "updatedAt"]?.string)).fixedSize()
-          if comments > 0 { Label("\(comments)", systemImage: "bubble.left").labelStyle(.titleAndIcon).fixedSize() }
+          if comments > 0 { Label("\(comments)", icon: .messageSquare).labelStyle(.titleAndIcon).fixedSize() }
         }
         .font(Theme.Text.xs).foregroundStyle(.secondary)
         if !labels.isEmpty || !assignees.isEmpty {
@@ -290,11 +290,11 @@ private struct IssueListControls: View {
   var body: some View {
     VStack(alignment: .leading, spacing: Zoom.px(8)) {
       HStack(spacing: Zoom.px(6)) {
-        Image(systemName: "magnifyingglass").foregroundStyle(Theme.mutedForeground).accessibilityHidden(true)
+        Icon(.search, size: 14).foregroundStyle(Theme.mutedForeground).accessibilityHidden(true)
         TextField("Search issues", text: $model.filters.query).textFieldStyle(.plain)
           .onExitCommand { model.filters.query = "" }
         if !model.filters.query.isEmpty {
-          Button("Clear search", systemImage: "xmark.circle.fill") { model.filters.query = "" }
+          Button("Clear search", icon: .circleX) { model.filters.query = "" }
             .labelStyle(.iconOnly).buttonStyle(.plain).foregroundStyle(Theme.mutedForeground)
         }
       }
@@ -341,7 +341,7 @@ private struct IssueListControls: View {
         Menu("Delete View") { ForEach(model.views) { view in Button(view.name, role: .destructive) { model.delete(view) } } }
       }
     } label: {
-      Label(model.currentView?.name ?? "Views", systemImage: "bookmark").lineLimit(1)
+      Label(model.currentView?.name ?? "Views", icon: .bookmark).lineLimit(1)
     }
     .menuStyle(.button).buttonStyle(.borderless).fixedSize()
     .help("Saved views")
@@ -370,7 +370,7 @@ private struct IssueListControls: View {
       Button("Assignee…") { picking = .assignee }
       Button("Projects…") { picking = .projects }
     } label: {
-      Label("Filter", systemImage: "line.3.horizontal.decrease")
+      Label("Filter", icon: .listFilter)
     }
     .menuStyle(.button).buttonStyle(.borderless).fixedSize()
   }
@@ -430,7 +430,7 @@ private struct IssueListControls: View {
     Button(action: remove) {
       HStack(spacing: Zoom.px(4)) {
         Text(text).lineLimit(1)
-        Image(systemName: "xmark").font(.scaled(8, weight: .bold))
+        Icon(.x, size: 10)
       }
       .font(Theme.Text.xs)
       .padding(.horizontal, Zoom.px(8)).padding(.vertical, Zoom.px(3))

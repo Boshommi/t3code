@@ -52,7 +52,7 @@ struct ComposerModelMenu<Footer: View>: View {
       ForEach(providers) { provider in providerMenu(provider) }
       if let onAddProvider {
         Divider()
-        Button("Add Provider…", systemImage: "plus", action: onAddProvider)
+        Button("Add Provider…", icon: .plus, action: onAddProvider)
       }
       footer
     } label: {
@@ -99,7 +99,7 @@ struct ComposerModelMenu<Footer: View>: View {
       Button {
         onModelSelection(settings.switching(to: model, of: provider))
       } label: {
-        if isCurrent(model, provider) { Label(model.name, systemImage: "checkmark") } else { Text(model.name) }
+        if isCurrent(model, provider) { Label(model.name, icon: .check) } else { Text(model.name) }
       }
     }
   }

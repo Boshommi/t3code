@@ -105,7 +105,7 @@ struct ThreadDiffView: View {
       toolbar
       Divider()
       if truncated {
-        Label("This diff is too large to show in full.", systemImage: "exclamationmark.triangle")
+        Label("This diff is too large to show in full.", icon: .triangleAlert)
           .font(.ui(.caption)).foregroundStyle(.secondary).padding(Zoom.px(6))
       }
       content
@@ -130,13 +130,13 @@ struct ThreadDiffView: View {
       }
       if loading { ProgressView().controlSize(.small) }
       Spacer()
-      Toggle("Files", systemImage: "sidebar.left", isOn: $showsTree).help("Show the file tree")
-      Toggle("Hide whitespace", systemImage: "space", isOn: $ignoreWhitespace).help("Hide whitespace changes")
-      Button(folds.all == true ? "Expand all" : "Collapse all", systemImage: folds.all == true ? "arrow.up.and.down" : "arrow.down.and.line.horizontal.and.arrow.up") {
+      Toggle("Files", icon: .folderTree, isOn: $showsTree).help("Show the file tree")
+      Toggle("Hide whitespace", icon: .pilcrow, isOn: $ignoreWhitespace).help("Hide whitespace changes")
+      Button(folds.all == true ? "Expand all" : "Collapse all", icon: folds.all == true ? .chevronsUpDown : .chevronsDownUp) {
         folds.setAll(folded: folds.all != true)
       }
       .help(folds.all == true ? "Expand all files" : "Collapse all files")
-      Button("Refresh", systemImage: "arrow.clockwise") { refresh += 1 }.help("Refresh").disabled(loading)
+      Button("Refresh", icon: .refreshCw) { refresh += 1 }.help("Refresh").disabled(loading)
       Button("Done", action: close).keyboardShortcut(.cancelAction).labelStyle(.titleOnly)
     }
     .toggleStyle(.button).labelStyle(.iconOnly)
@@ -179,7 +179,7 @@ struct ThreadDiffView: View {
   @ViewBuilder private var content: some View {
     if let error {
       ContentUnavailableView {
-        Label("Could not load the diff", systemImage: "exclamationmark.triangle")
+        Label("Could not load the diff", icon: .triangleAlert)
       } description: {
         Text(error).textSelection(.enabled)
       } actions: {
@@ -187,7 +187,7 @@ struct ThreadDiffView: View {
       }
     } else if let files {
       if files.isEmpty {
-        ContentUnavailableView("No changes", systemImage: "checkmark.circle", description: Text(title(scope)))
+        ContentUnavailableView("No changes", icon: .circleCheck, description: Text(title(scope)))
       } else {
         HStack(spacing: 0) {
           if showsTree, files.count > 1 {

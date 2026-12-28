@@ -79,7 +79,7 @@ extension PreviewHost {
       .overlay(alignment: .trailing) {
         Button(
           maximized ? "Restore panel" : "Maximize panel",
-          systemImage: maximized ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right"
+          icon: maximized ? .minimize2 : .maximize2
         ) { maximized.toggle() }
         .labelStyle(.iconOnly).buttonStyle(.borderless)
         .help("\(maximized ? "Restore panel" : "Maximize panel") (\(Shortcuts.shared.label("rightPanel.toggleMaximized") ?? ""))")
@@ -96,7 +96,7 @@ extension PreviewHost {
           .shortcutAnchor("preview")
         case .files:
           if cwd == nil, files?.current == nil {
-            ContentUnavailableView("No folder", systemImage: "folder", description: Text("This thread has no project folder."))
+            ContentUnavailableView("No folder", icon: .folder, description: Text("This thread has no project folder."))
           } else if let files {
             FilesPanel(files: files, find: { _ = find($0) }) { url in
               guard let model else { return }

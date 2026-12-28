@@ -56,10 +56,10 @@ struct HandoffDivider: View {
   var body: some View {
     HStack(spacing: Zoom.px(8)) {
       line
-      Image(systemName: "arrow.left.arrow.right")
+      Icon(.arrowRightLeft, size: 14)
       Text("Context handoff pending").fontWeight(.medium)
       HandoffEndpoint(selection: handoff.from, providers: providers)
-      Image(systemName: "arrow.right").font(.scaled(10))
+      Icon(.arrowRight, size: 12)
       HandoffEndpoint(selection: handoff.to, providers: providers)
       line
     }

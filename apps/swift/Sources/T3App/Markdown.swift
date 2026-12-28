@@ -79,7 +79,7 @@ struct MarkdownView: View {
           HStack(alignment: .firstTextBaseline, spacing: 0) {
             Group {
               if marker == "[ ]" || marker == "[x]" {
-                Image(systemName: marker == "[x]" ? "checkmark.square.fill" : "square")
+                Icon(marker == "[x]" ? Lucide("square-check") : .square, size: 14)
                   .foregroundStyle(marker == "[x]" ? Theme.primary : Theme.mutedForeground)
                   .accessibilityLabel(marker == "[x]" ? "Done" : "Not done")
               } else {

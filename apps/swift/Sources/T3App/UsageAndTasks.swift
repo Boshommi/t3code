@@ -26,7 +26,7 @@ struct ScheduledTasksView: View {
 
   var body: some View {
     SettingsSection("Scheduled tasks") {
-      SettingsGhostButton(icon: "plus", action: { editing = Editing() }) { Text("New task") }.disabled(!canWrite)
+      SettingsGhostButton(icon: .plus, action: { editing = Editing() }) { Text("New task") }.disabled(!canWrite)
     } content: {
       if tasks.isEmpty {
         SettingsRow(
@@ -90,17 +90,17 @@ struct ScheduledTasksView: View {
       }
     } control: {
       if webhook {
-        SettingsIconButton(icon: "tray.and.arrow.down", label: "Deliveries") { reading = Editing(task: task) }.disabled(!canWrite)
+        SettingsIconButton(icon: .inbox, label: "Deliveries") { reading = Editing(task: task) }.disabled(!canWrite)
       } else {
-        SettingsIconButton(icon: "play", label: "Run now") { call("scheduledTasks.runNow", ScheduledTasks.id(id)) }
+        SettingsIconButton(icon: .play, label: "Run now") { call("scheduledTasks.runNow", ScheduledTasks.id(id)) }
           .disabled(!canWrite || task["blockedByPolicy"]?.string != nil)
       }
-      SettingsIconButton(icon: "pencil", label: "Edit") { editing = Editing(task: task) }.disabled(!canWrite)
+      SettingsIconButton(icon: .pencil, label: "Edit") { editing = Editing(task: task) }.disabled(!canWrite)
       Menu {
         if webhook { Button("Rotate Webhook URL…") { rotating = task } }
         Button("Delete…", role: .destructive) { deleting = task }
       } label: {
-        Image(systemName: "ellipsis")
+        Image(lucide: .ellipsis)
       }
       .menuStyle(.button).buttonStyle(.borderless).menuIndicator(.hidden).fixedSize().disabled(!canWrite)
       .accessibilityLabel("More actions")

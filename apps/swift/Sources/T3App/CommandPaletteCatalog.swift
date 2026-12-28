@@ -85,7 +85,7 @@ import T3Core
   }
 
   var newThreadPage: PalettePage {
-    PalettePage(id: "new-thread-in", icon: "square.and.pencil", groups: [PaletteGroup(id: "projects", label: "Projects", items: newThreadItems)])
+    PalettePage(id: "new-thread-in", icon: .squarePen, groups: [PaletteGroup(id: "projects", label: "Projects", items: newThreadItems)])
   }
 
   /// Search results for projects: open the latest thread, else start one.
@@ -144,7 +144,7 @@ import T3Core
       project: projectTitle, environment: location(row.environment).label, branch: row.branch, worktree: worktree,
       current: row.id == currentTag)
     var item = PaletteItem(
-      id: "thread:\(row.id)", title: row.title, subtitle: subtitle, icon: .symbol("message"), searchTerms: terms,
+      id: "thread:\(row.id)", title: row.title, subtitle: subtitle, icon: .symbol(.messageSquare), searchTerms: terms,
       action: .run { perform { state.open(row) } })
     item.timestamp = PaletteSearch.relativeTime(row.activityAt, now: now)
     item.recency = row.activityAt
@@ -176,7 +176,7 @@ import T3Core
   }
 
   private func threadAction(_ item: ThreadMenuItem) -> PaletteItem {
-    let icon = item.icon.isEmpty || item.icon == "checkmark" ? "circle" : item.icon
+    let icon = Lucide(symbol: item.icon == "checkmark" ? "" : item.icon)
     let action: PaletteItem.Action
     if item.children.isEmpty {
       action = .run { perform(item.run) }
@@ -196,7 +196,7 @@ import T3Core
 
   var recentSearches: [PaletteItem] {
     RecentSearches.shared.queries.prefix(3).map { query in
-      PaletteItem(id: "search:\(query)", title: query, icon: .symbol("clock"), searchTerms: [query], action: .search(query))
+      PaletteItem(id: "search:\(query)", title: query, icon: .symbol(.clock), searchTerms: [query], action: .search(query))
     }
   }
 
@@ -211,19 +211,19 @@ import T3Core
         searchTerms: [palette.label, "theme", "appearance"], trailing: store.selectedId == palette.id ? "Current" : nil,
         action: .run { perform { store.select(palette.id) } })
     }
-    return PalettePage(id: "themes", icon: "paintpalette", groups: [PaletteGroup(id: "themes", label: "Change theme", items: items)])
+    return PalettePage(id: "themes", icon: .palette, groups: [PaletteGroup(id: "themes", label: "Change theme", items: items)])
   }
 
   var appearancePage: PalettePage {
     let current = UserDefaults.standard.string(forKey: "appearance") ?? "system"
-    let items = [("system", "System", "desktopcomputer"), ("light", "Light", "sun.max"), ("dark", "Dark", "moon")].map {
+    let items = [("system", "System", Lucide.monitor), ("light", "Light", .sun), ("dark", "Dark", .moon)].map {
       mode, label, icon in
       PaletteItem(
         id: "appearance:\(mode)", title: label, icon: .symbol(icon), searchTerms: [label, "appearance", "mode"],
         trailing: current == mode ? "Current" : nil, action: .run { perform { ThemeStore.shared.setAppearance(mode) } })
     }
     return PalettePage(
-      id: "appearance", icon: "desktopcomputer", groups: [PaletteGroup(id: "appearance", label: "Change appearance", items: items)])
+      id: "appearance", icon: .monitor, groups: [PaletteGroup(id: "appearance", label: "Change appearance", items: items)])
   }
 
   private func settings(_ page: SettingsPage?) {
@@ -237,45 +237,45 @@ import T3Core
       if let active = entries.first(where: \.preferred) {
         items.append(
           PaletteItem(
-            id: "action:new-thread", title: "New thread in", emphasis: active.section.title, icon: .symbol("square.and.pencil"),
+            id: "action:new-thread", title: "New thread in", emphasis: active.section.title, icon: .symbol(.squarePen),
             searchTerms: ["new thread", "chat", "create", "draft"], shortcut: "chat.newLocal",
             action: .run { perform { startThread(in: active) } }))
       }
       items.append(
         PaletteItem(
-          id: "action:new-thread-in", title: "New thread in...", icon: .symbol("square.and.pencil"),
+          id: "action:new-thread-in", title: "New thread in...", icon: .symbol(.squarePen),
           searchTerms: ["new thread", "project", "pick", "choose", "select"], action: .page(newThreadPage)))
     }
     if let model, model.phase == .live, model.config["scratchWorkspaceRoot"]?.string != nil {
       items.append(
         PaletteItem(
-          id: "action:new-thread-no-project", title: "New thread without a project", icon: .symbol("tray"),
+          id: "action:new-thread-no-project", title: "New thread without a project", icon: .symbol(.messageSquareDashed),
           searchTerms: ["new thread", "no project", "scratch", "chat"], shortcut: "chat.newWithoutProject",
           action: .run { perform { Task { await model.startDraftWithoutProject() } } }))
     }
     if let model, let thread = model.thread {
       items.append(
         PaletteItem(
-          id: "find-current-thread", title: "Find in current thread", icon: .symbol("text.magnifyingglass"),
+          id: "find-current-thread", title: "Find in current thread", icon: .symbol(.textSearch),
           searchTerms: ["find", "search", "messages", "plans"], shortcut: "chat.find",
           action: .run { perform { Shortcuts.shared.run("chat.find") } }))
       items += [
         PaletteItem(
-          id: "action:go-to-file", title: "Go to file", icon: .symbol("doc.text.magnifyingglass"),
+          id: "action:go-to-file", title: "Go to file", icon: .symbol(.fileSearch),
           searchTerms: ["go to file", "open file", "file picker", "find file", "quick open"], shortcut: "filePicker.toggle",
           action: .run { perform { Shortcuts.shared.run("filePicker.toggle") } }),
         PaletteItem(
-          id: "action:search-project", title: "Search project contents", icon: .symbol("text.magnifyingglass"),
+          id: "action:search-project", title: "Search project contents", icon: .symbol(.textSearch),
           searchTerms: ["search project", "find in files", "grep", "content search", "text search"], shortcut: "projectSearch.toggle",
           action: .run { perform { Shortcuts.shared.run("projectSearch.toggle") } }),
         PaletteItem(
-          id: "action:toggle-files", title: "Toggle files panel", icon: .symbol("folder"),
+          id: "action:toggle-files", title: "Toggle files panel", icon: .symbol(.folderTree),
           searchTerms: ["files", "file tree", "explorer", "right panel"],
           action: .run { perform { Shortcuts.shared.run("files.toggle") } }),
       ]
       items.append(
         PaletteItem(
-          id: "action:copy-thread-link", title: "Copy link to thread", icon: .symbol("link"),
+          id: "action:copy-thread-link", title: "Copy link to thread", icon: .symbol(.link),
           searchTerms: ["copy", "thread link", "share", "url"],
           action: .run { perform { Shortcuts.shared.run("thread.copyLink") } }))
         // threadReference.ts: the pull request's URL, else the thread ID.
@@ -284,7 +284,7 @@ import T3Core
       items.append(
         PaletteItem(
           id: "action:copy-thread-reference", title: pullRequest == nil ? "Copy thread ID" : "Copy PR link",
-          subtitle: .text(reference), icon: .symbol("link"),
+          subtitle: .text(reference), icon: .symbol(.link),
           searchTerms: ["copy", "pull request", "pr link", "thread id", "reference"], shortcut: "thread.copyReference",
           action: .run {
             NSPasteboard.general.clearContents()
@@ -293,49 +293,49 @@ import T3Core
       if thread.composer.forkRunId != nil {
         items.append(
           PaletteItem(
-            id: "action:fork-last-response", title: "Fork from the last response", icon: .symbol("arrow.triangle.branch"),
+            id: "action:fork-last-response", title: "Fork from the last response", icon: .symbol(.gitFork),
             searchTerms: ["fork", "branch", "copy", "duplicate"], action: .run { perform { Task { await thread.forkLastResponse() } } }))
       }
       if thread.composer.hasMessages, model.capabilities["freshContext"]?.bool == true {
         items.append(
           PaletteItem(
-            id: "action:fresh-session", title: "Start a fresh session in this thread", icon: .symbol("sparkles"),
+            id: "action:fresh-session", title: "Start a fresh session in this thread", icon: .symbol(.rotateCcw),
             searchTerms: ["clear", "fresh", "reset", "context", "session"], action: .run { perform { thread.freshSession = true } }))
       }
     }
     if model?.storesPastedKeys == true, model?.thread != nil || model?.draftProjectId != nil {
       items.append(
         PaletteItem(
-          id: "action:add-secret", title: "Add a secret to the message", icon: .symbol("key"),
+          id: "action:add-secret", title: "Add a secret to the message", icon: .symbol(.keyRound),
           searchTerms: ["secret", "api key", "password", "token"], action: .run { perform { Shortcuts.shared.run("composer.addSecret") } }))
     }
     items += threadActions
     items += sideThreadItems
     items.append(
       PaletteItem(
-        id: "action:add-project", title: "Add project", icon: .symbol("folder.badge.plus"),
+        id: "action:add-project", title: "Add project", icon: .symbol(.folderPlus),
         searchTerms: ["add project", "folder", "directory", "browse", "clone", "remote", "repository", "repo", "git", "url", "environment"],
         action: .run { perform { NotificationCenter.default.post(name: .addProject, object: nil) } }))
     items.append(
       PaletteItem(
-        id: "action:change-theme", title: "Change theme", icon: .symbol("paintpalette"),
+        id: "action:change-theme", title: "Change theme", icon: .symbol(.palette),
         searchTerms: ["change theme", "appearance", "colors", "palette"], shortcut: "theme.select", action: .page(themePage)))
     items.append(
       PaletteItem(
-        id: "action:change-appearance", title: "Change appearance", icon: .symbol("desktopcomputer"),
+        id: "action:change-appearance", title: "Change appearance", icon: .symbol(.monitor),
         searchTerms: ["change appearance", "light", "dark", "system", "mode", "toggle"], shortcut: "appearance.cycle",
         action: .page(appearancePage)))
     if state.environments.contains(where: { $0.capabilities["pullRequests"]?.bool == true }) {
       items.append(
         PaletteItem(
-          id: "action:pull-requests", title: "Open pull requests", icon: .symbol("arrow.triangle.pull"),
+          id: "action:pull-requests", title: "Open pull requests", icon: .symbol(.gitPullRequestArrow),
           searchTerms: ["pull requests", "prs", "pr", "github", "review", "merge", "branch"],
           action: .run { perform { NotificationCenter.default.post(name: .showPullRequests, object: nil) } }))
     }
     if state.environments.contains(where: \.servesIssues) {
       items.append(
         PaletteItem(
-          id: "action:issues", title: "Open issues", icon: .symbol("smallcircle.filled.circle"),
+          id: "action:issues", title: "Open issues", icon: .symbol(.circleDot),
           searchTerms: ["issues", "issue", "bugs", "tracker", "github", "triage"],
           action: .run { perform { NotificationCenter.default.post(name: .showIssues, object: nil) } }))
     }
@@ -343,27 +343,27 @@ import T3Core
       items.append(
         PaletteItem(
           id: "action:link-issue", title: "Link or unlink an issue", subtitle: .text(thread.title),
-          icon: .symbol("link.badge.plus"), searchTerms: ["issue", "link", "unlink", "attach", "tracker", "ticket"],
+          icon: .symbol(.link2), searchTerms: ["issue", "link", "unlink", "attach", "tracker", "ticket"],
           action: .run { perform { NotificationCenter.default.post(name: .linkIssue, object: nil) } }))
     }
     items.append(
       PaletteItem(
-        id: "action:scheduled-tasks", title: "Open scheduled tasks", icon: .symbol("calendar.badge.clock"),
+        id: "action:scheduled-tasks", title: "Open scheduled tasks", icon: .symbol(.calendarClock),
         searchTerms: ["scheduled tasks", "schedule", "cron", "automation", "webhook", "once", "workflows", "runs"],
         action: .run { perform { settings(.scheduledTasks) } }))
     items.append(
       PaletteItem(
-        id: "action:usage", title: "Open usage", icon: .symbol("chart.bar"),
+        id: "action:usage", title: "Open usage", icon: .symbol(.chartNoAxesColumn),
         searchTerms: ["usage", "use", "tokens", "cost", "spend", "limits", "stats", "analytics"], shortcut: "usage.open",
         action: .run { perform { settings(.usage) } }))
     items.append(
       PaletteItem(
-        id: "action:settings", title: "Open settings", icon: .symbol("gearshape"),
+        id: "action:settings", title: "Open settings", icon: .symbol(.settings),
         searchTerms: ["settings", "preferences", "configuration", "keybindings"], action: .run { perform { settings(nil) } }))
     if let group = entries.first(where: \.preferred) ?? entries.first {
       items.append(
         PaletteItem(
-          id: "action:project-settings", title: "Project settings", subtitle: .text(group.section.title), icon: .symbol("folder"),
+          id: "action:project-settings", title: "Project settings", subtitle: .text(group.section.title), icon: .symbol(.folder),
           searchTerms: [
             "project", "settings", "name", "icon", "scripts", "model", "workspace", "grouping", "checkout", "remove", "t3.json",
           ],

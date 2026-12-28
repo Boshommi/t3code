@@ -22,7 +22,7 @@ struct PullRequestChecksTab: View {
       }
       .padding(Zoom.px(12))
       if checks.isEmpty {
-        ContentUnavailableView("No checks", systemImage: "checkmark.seal", description: Text("The host reports none for the latest commit."))
+        ContentUnavailableView("No checks", icon: .circleCheck, description: Text("The host reports none for the latest commit."))
       } else {
         List {
           rows("Needs attention", attention)
@@ -43,7 +43,7 @@ struct PullRequestChecksTab: View {
         ForEach(Array(checks.enumerated()), id: \.offset) { _, check in
           let status = check["status"]?.string
           HStack {
-            Image(systemName: PullRequestDetailView.checkIcon(status)).foregroundStyle(PullRequestDetailView.checkColor(status))
+            Icon(PullRequestDetailView.checkIcon(status), size: 14).foregroundStyle(PullRequestDetailView.checkColor(status))
               .accessibilityLabel(status ?? "unknown")
             Text(check["name"]?.string ?? "check")
             if check["required"]?.bool == true { Text("Required").font(.ui(.caption)).foregroundStyle(.secondary) }
@@ -70,7 +70,7 @@ struct PullRequestArtifactsTab: View {
       VStack(alignment: .leading, spacing: Zoom.px(12)) {
         if let error { Text(error).foregroundStyle(Theme.error).textSelection(.enabled) }
         if let items {
-          if items.isEmpty { ContentUnavailableView("No artifacts", systemImage: "shippingbox") }
+          if items.isEmpty { ContentUnavailableView("No artifacts", icon: .package) }
           ForEach(Array(items.enumerated()), id: \.offset) { _, item in
             GroupBox {
               VStack(alignment: .leading, spacing: Zoom.px(6)) {
@@ -123,13 +123,13 @@ struct PullRequestGuideTab: View {
     ScrollView {
       VStack(alignment: .leading, spacing: Zoom.px(14)) {
         if run["_tag"]?.string == "Running" || model.pending == "guide" {
-          Label("Writing the review guide…", systemImage: "hourglass")
+          Label("Writing the review guide…", icon: .hourglass)
         } else if run["_tag"]?.string == "Failed" {
           Text(run["detail"]?.string ?? "The review guide failed.").foregroundStyle(Theme.error)
         }
         if guide.isNull {
           ContentUnavailableView {
-            Label("No review guide yet", systemImage: "map")
+            Label("No review guide yet", icon: .scrollText)
           } description: {
             Text("A guide walks through the change in a sensible reading order. Writing one runs a model turn.")
           } actions: {
@@ -151,7 +151,7 @@ struct PullRequestGuideTab: View {
     VStack(alignment: .leading, spacing: Zoom.px(6)) {
       Text("\(index + 1). \(stop["title"]?.string ?? "")").font(.ui(.headline))
       if let attention = stop["attention"], !attention.isNull {
-        Label(attention["note"]?.string ?? "", systemImage: "exclamationmark.triangle").foregroundStyle(Theme.warning)
+        Label(attention["note"]?.string ?? "", icon: .triangleAlert).foregroundStyle(Theme.warning)
       }
       MarkdownView(text: stop["summary"]?.string ?? "")
       ForEach(Array((stop["files"]?.array ?? []).enumerated()), id: \.offset) { _, file in
@@ -168,7 +168,7 @@ struct PullRequestGuideTab: View {
         }
       }
       ForEach(Array((stop["questions"]?.array ?? []).enumerated()), id: \.offset) { _, question in
-        Label(question.string ?? "", systemImage: "questionmark.circle")
+        Label(question.string ?? "", icon: .circleHelp)
       }
     }
     .padding(Zoom.px(10))

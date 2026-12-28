@@ -280,7 +280,7 @@ struct PullRequestsView: View {
         }
         .fixedSize()
         viewsMenu
-        Button { Task { await list.refresh() } } label: { Image(systemName: "arrow.clockwise") }
+        Button { Task { await list.refresh() } } label: { Icon(.refreshCw, size: 14) }
           .help("Refresh").accessibilityLabel("Refresh")
         Button("Done", action: close).keyboardShortcut(.cancelAction)
       }
@@ -359,7 +359,7 @@ struct PullRequestsView: View {
           list.preferences = view.preferences
           search = view.preferences.q ?? ""
         } label: {
-          if view.id == current?.id { Label(view.name, systemImage: "checkmark") } else { Text(view.name) }
+          if view.id == current?.id { Label(view.name, icon: .check) } else { Text(view.name) }
         }
       }
       if !list.views.isEmpty { Divider() }
@@ -452,10 +452,10 @@ private struct PullRequestRow: View {
   var checks: String?
   var entry: JSON?
 
-  private var decision: (String, String, Color)? {
+  private var decision: (Lucide, String, Color)? {
     switch entry?["reviewDecision"]?.string {
-    case "approved": ("person.crop.circle.badge.checkmark", "Approved", Theme.success)
-    case "changes-requested": ("person.crop.circle.badge.exclamationmark", "Changes requested", Theme.error)
+    case "approved": (.userCheck, "Approved", Theme.success)
+    case "changes-requested": (.userRoundX, "Changes requested", Theme.error)
     default: nil
     }
   }
@@ -471,15 +471,15 @@ private struct PullRequestRow: View {
       }
       Spacer()
       if entry?["mergeability"]?.string == "conflicting" {
-        Image(systemName: "exclamationmark.triangle").foregroundStyle(Theme.warning).help("Conflicts with its base branch")
+        Icon(.triangleAlert, size: 14).foregroundStyle(Theme.warning).help("Conflicts with its base branch")
           .accessibilityLabel("Conflicts")
       }
       if let entry, let additions = entry["additions"]?.int, let deletions = entry["deletions"]?.int, additions + deletions > 0 {
         DiffCounts(additions: additions, deletions: deletions)
       }
-      if let (icon, label, color) = decision { Image(systemName: icon).foregroundStyle(color).help(label).accessibilityLabel(label) }
+      if let (icon, label, color) = decision { Icon(icon, size: 14).foregroundStyle(color).help(label).accessibilityLabel(label) }
       if let checks {
-        Image(systemName: PullRequestDetailView.checkIcon(checks)).foregroundStyle(PullRequestDetailView.checkColor(checks))
+        Icon(PullRequestDetailView.checkIcon(checks), size: 14).foregroundStyle(PullRequestDetailView.checkColor(checks))
           .help("Checks \(checks)").accessibilityLabel("Checks \(checks)")
       }
       PullRequestStateBadge(state: state, draft: draft)
@@ -527,7 +527,7 @@ struct PullRequestFilterPicker: View {
                   HStack {
                     Text(value == "me" && kind == .authors ? "Me" : value).lineLimit(1)
                     Spacer()
-                    if on { Image(systemName: "checkmark") }
+                    if on { Icon(.check, size: 14) }
                   }
                   .padding(.vertical, Zoom.px(4)).contentShape(Rectangle())
                 }

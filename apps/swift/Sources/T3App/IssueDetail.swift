@@ -235,7 +235,7 @@ struct IssueDetailView: View {
 
   private var toolbar: some View {
     HStack(spacing: Zoom.px(8)) {
-      if let back { SidebarIconButton(icon: "chevron.left", label: "Back to issues", action: back) }
+      if let back { SidebarIconButton(icon: "", label: "Back to issues", glyph: .chevronLeft, action: back) }
       if let detail = model.detail {
         IssueStateGlyph(state: detail["state"] ?? .null)
         Text(IssuePresentation.displayKey(detail)).foregroundStyle(Theme.mutedForeground).lineLimit(1).truncationMode(.middle)
@@ -245,9 +245,9 @@ struct IssueDetailView: View {
       if let detail = model.detail {
         if !model.allowed.states.isEmpty { stateMenu(detail) }
         startMenu
-        SidebarIconButton(icon: "arrow.clockwise", label: "Refresh issue") { Task { await model.load(refresh: true) } }
+        SidebarIconButton(icon: "", label: "Refresh issue", glyph: .refreshCw) { Task { await model.load(refresh: true) } }
         if let url = detail["url"]?.string.flatMap(URL.init(string:)), ["https", "http"].contains(url.scheme) {
-          Link(destination: url) { Image(systemName: "arrow.up.right.square") }.help("Open in the tracker")
+          Link(destination: url) { Icon(.externalLink, size: 14) }.help("Open in the tracker")
             .accessibilityLabel("Open in the tracker")
         }
       }
@@ -308,7 +308,7 @@ struct IssueDetailView: View {
       Text("\(IssueText.person(detail["author"])) opened this \(IssueText.ago(detail["createdAt"]?.string))\(closed)")
         .font(Theme.Text.xs).foregroundStyle(Theme.mutedForeground).help(IssueText.date(detail["createdAt"]?.string))
       if let blocked = model.allowed.blocked {
-        Label(blocked, systemImage: "lock").font(Theme.Text.xs).foregroundStyle(Theme.mutedForeground)
+        Label(blocked, icon: .lock).font(Theme.Text.xs).foregroundStyle(Theme.mutedForeground)
       }
     }
   }
@@ -374,7 +374,7 @@ struct IssueDetailView: View {
       IssueFlow(spacing: Zoom.px(4)) { content() }
       Spacer(minLength: 0)
       if editable {
-        Button("Edit \(title.lowercased())", systemImage: "pencil") { open(pick) }
+        Button("Edit \(title.lowercased())", icon: .pencil) { open(pick) }
           .labelStyle(.iconOnly).buttonStyle(.borderless).disabled(model.busy)
           .popover(isPresented: Binding(get: { picking == pick }, set: { if !$0 { finish(pick) } }), arrowEdge: .bottom) { checklist(pick) }
       }
@@ -431,7 +431,7 @@ struct IssueDetailView: View {
             model.environment.open(threadId: id)
             done?()
           } label: {
-            Label(thread["title"]?.string ?? "Untitled", systemImage: "bubble.left.and.text.bubble.right").lineLimit(1)
+            Label(thread["title"]?.string ?? "Untitled", icon: .messagesSquare).lineLimit(1)
           }
           .buttonStyle(.plain)
           if thread["archivedAt"]?.string != nil {
@@ -441,7 +441,7 @@ struct IssueDetailView: View {
           }
           Spacer(minLength: 0)
           if model.canLink {
-            SettingsIconButton(icon: "link.badge.minus", label: "Unlink from this thread") {
+            SettingsIconButton(icon: .unlink2, label: "Unlink from this thread") {
               Task { await model.setLinked(false, threadId: id) }
             }
           }
@@ -623,7 +623,7 @@ private struct IssueReactions: View {
               Button("\(emoji) \(content.replacingOccurrences(of: "-", with: " "))") { react(content, !mine) }
             }
           } label: {
-            Image(systemName: "face.smiling")
+            Image(lucide: .smilePlus)
           }
           .menuStyle(.button).buttonStyle(.borderless).menuIndicator(.hidden).fixedSize().disabled(model.busy)
           .accessibilityLabel("Add reaction")

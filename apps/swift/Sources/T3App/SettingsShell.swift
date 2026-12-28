@@ -31,23 +31,23 @@ enum SettingsPage: String, CaseIterable, Identifiable {
     }
   }
 
-  var icon: String {
+  var icon: Lucide {
     switch self {
-    case .general: "slider.horizontal.3"
-    case .appearance: "paintpalette"
-    case .projects: "macwindow"
-    case .keybindings: "keyboard"
-    case .providers: "cpu"
-    case .tools: "hammer"
-    case .integrations: "square.grid.2x2"
-    case .scheduledTasks: "calendar.badge.clock"
-    case .sourceControl: "arrow.triangle.branch"
-    case .storage: "internaldrive"
-    case .connections: "link"
-    case .archive: "archivebox"
-    case .usage: "chart.bar"
-    case .diagnostics: "stethoscope"
-    case .server: "server.rack"
+    case .general: .settings2
+    case .appearance: .palette
+    case .projects: .panelsTopLeft
+    case .keybindings: .keyboard
+    case .providers: .bot
+    case .tools: .plug
+    case .integrations: .blocks
+    case .scheduledTasks: .calendarClock
+    case .sourceControl: .gitBranch
+    case .storage: .hardDrive
+    case .connections: .server
+    case .archive: .archive
+    case .usage: .chartNoAxesColumn
+    case .diagnostics: .wrench
+    case .server: .server
     }
   }
 
@@ -100,7 +100,7 @@ struct SettingsSidebar: View {
   var body: some View {
     VStack(alignment: .leading, spacing: 8) {
       HStack(spacing: 8) {
-        Image(systemName: "magnifyingglass").font(.system(size: 13)).foregroundStyle(Theme.mutedForeground.opacity(0.8))
+        Icon(.search, size: 16).foregroundStyle(Theme.mutedForeground.opacity(0.8))
           .accessibilityHidden(true)
         TextField("", text: $query)
           .textFieldStyle(.plain)
@@ -120,7 +120,7 @@ struct SettingsSidebar: View {
             .padding(.horizontal, 5).frame(height: 18)
             .overlay { RoundedRectangle(cornerRadius: 4).strokeBorder(Theme.border) }
         } else {
-          Button { query = "" } label: { Image(systemName: "xmark.circle.fill").font(.system(size: 12)) }
+          Button { query = "" } label: { Icon(.circleX, size: 14) }
             .buttonStyle(.plain).foregroundStyle(Theme.mutedForeground).help("Clear settings search")
             .accessibilityLabel("Clear settings search")
         }
@@ -133,7 +133,7 @@ struct SettingsSidebar: View {
       List(selection: Binding(get: { page }, set: { if let item = $0 { open(item) } })) {
         ForEach(pages) { item in
           // A sidebar list tints its icons with the system accent; these follow the theme.
-          Label { Text(item.title) } icon: { Image(systemName: item.icon).foregroundStyle(.tint) }.tag(item)
+          Label { Text(item.title) } icon: { Icon(item.icon, size: 14).foregroundStyle(.tint) }.tag(item)
         }
         if !hits.isEmpty {
           Section("Settings") {
@@ -159,7 +159,7 @@ struct SettingsSidebar: View {
           Text("No settings found").font(Theme.Text.xs).foregroundStyle(Theme.mutedForeground)
         }
       }
-      Button("Back", systemImage: "chevron.backward") { page = nil }
+      Button("Back", icon: .chevronLeft) { page = nil }
         .buttonStyle(.borderless)
         .foregroundStyle(Theme.mutedForeground)
         .padding(.horizontal, 8)
@@ -310,7 +310,7 @@ struct SettingsScopeSentence: View {
         }
         .pickerStyle(.inline)
       } label: {
-        ScopeChip(icon: model.serverIsLocal ? "laptopcomputer" : "desktopcomputer", label: state.label(model))
+        ScopeChip(icon: model.serverIsLocal ? .laptop : .monitor, label: state.label(model))
       }
       .scopeMenuStyle()
     }
@@ -322,15 +322,15 @@ struct SettingsScopeSentence: View {
 }
 
 private struct ScopeChip: View {
-  let icon: String?
+  let icon: Lucide?
   let label: String
   @State private var hovered = false
 
   var body: some View {
     HStack(spacing: 5) {
-      if let icon { Image(systemName: icon).font(.system(size: 12)) }
+      if let icon { Icon(icon, size: 14) }
       Text(label).lineLimit(1)
-      Image(systemName: "chevron.down").font(.system(size: 10, weight: .semibold)).foregroundStyle(Theme.mutedForeground)
+      Icon(.chevronDown, size: 12).foregroundStyle(Theme.mutedForeground)
     }
     .foregroundStyle(Theme.foreground)
     .padding(.horizontal, 6)

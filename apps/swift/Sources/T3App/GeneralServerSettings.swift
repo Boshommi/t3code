@@ -300,7 +300,7 @@ struct SnoozePresetsSection: View {
     let presets = presets
     SettingsSection("Snooze") {
       if presets != SettingsPatch.defaultSnoozePresets { SettingsGhostButton(title: "Reset") { save(SettingsPatch.defaultSnoozePresets) } }
-      SettingsGhostButton(icon: "plus", action: { save(presets + [["kind": "after", "minutes": 120]]) }) { Text("Add option") }
+      SettingsGhostButton(icon: .plus, action: { save(presets + [["kind": "after", "minutes": 120]]) }) { Text("Add option") }
         .disabled(presets.count >= SettingsPatch.maxSnoozePresets)
     } content: {
       SettingsRow(
@@ -346,7 +346,7 @@ struct SnoozePresetsSection: View {
         Text("24-hour time").font(Theme.Text.xs).foregroundStyle(Theme.mutedForeground)
       }
       Spacer(minLength: 0)
-      SettingsIconButton(icon: "xmark", label: "Remove snooze option \(index + 1)", destructive: true) {
+      SettingsIconButton(icon: .x, label: "Remove snooze option \(index + 1)", destructive: true) {
         var next = presets
         guard next.indices.contains(index) else { return }
         next.remove(at: index)

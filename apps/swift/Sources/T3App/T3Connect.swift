@@ -461,7 +461,7 @@ struct T3ConnectView: View {
         Text("Environments").font(Theme.Text.sm.weight(.medium))
         Spacer()
         if connect.loading { ProgressView().controlSize(.small) }
-        Button { Task { await connect.refresh() } } label: { Image(systemName: "arrow.clockwise") }
+        Button { Task { await connect.refresh() } } label: { Icon(.refreshCw, size: 14) }
           .buttonStyle(.borderless).help("Refresh").accessibilityLabel("Refresh")
       }
       if let listError = connect.listError {

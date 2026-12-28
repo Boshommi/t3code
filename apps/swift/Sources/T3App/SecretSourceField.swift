@@ -66,7 +66,7 @@ struct SecretSourceField: View {
             value: "", placeholder: configured ? "••••••••" : placeholder, width: nil, mono: mono, secure: true, commit: commit)
         }
         if clearable, configured || secret != nil {
-          SettingsIconButton(icon: "xmark", label: "Clear \(title)", destructive: true) { Task { await commit("") } }
+          SettingsIconButton(icon: .x, label: "Clear \(title)", destructive: true) { Task { await commit("") } }
         }
       }
       if rejected {
@@ -104,7 +104,7 @@ struct SecretSourceField: View {
 
   @ViewBuilder private func checkButton(_ saved: JSON) -> some View {
     if model.capabilities["secretSourceCheck"]?.bool == true {
-      SettingsIconButton(icon: "checkmark.shield", label: "Check that the secret resolves") {
+      SettingsIconButton(icon: .shieldCheck, label: "Check that the secret resolves") {
         Task {
           do {
             let result = try await model.setupCall("server.checkSecretSource", ["source": saved])
@@ -137,7 +137,7 @@ struct SecretProvidersSection: View {
     let providers = (model.serverSettings["secretProviders"]?.object ?? [:]).sorted { $0.key < $1.key }
     if model.config["secretProviderSettings"]?.bool == true {
       SettingsSection("Secret providers") {
-        SettingsGhostButton(icon: "plus", action: { editing = Draft() }) { Text("Add provider") }
+        SettingsGhostButton(icon: .plus, action: { editing = Draft() }) { Text("Add provider") }
       } content: {
         if providers.isEmpty {
           SettingsRow(

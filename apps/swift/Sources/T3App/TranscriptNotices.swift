@@ -8,7 +8,7 @@ struct TranscriptLine: Equatable {
 
   /// `.line` stands on its own, `.tool` folds with its turn's work, `.card` waits for the reader.
   var kind = TranscriptRow.Kind.line
-  let icon: String
+  let icon: Lucide
   let text: String
   var detail = ""
   var tone = Tone.quiet
@@ -33,29 +33,29 @@ struct TranscriptLine: Equatable {
         more: text("detail"))
     case "thread_created":
       self.init(
-        icon: "plus.bubble", text: "Created thread", detail: item["title"]?.string ?? text("targetModel"),
+        icon: .messageSquare, text: "Created thread", detail: item["title"]?.string ?? text("targetModel"),
         threadId: item["targetThreadId"]?.string)
     case "system_notice":
       let quiet = item["level"]?.string == "info"
       self.init(
         kind: item["mcpSignIn"]?["requested"]?.bool == true ? .card : .line,
-        icon: quiet ? "info.circle" : "exclamationmark.triangle", text: text("message"), tone: quiet ? .quiet : .warning)
+        icon: quiet ? .info : .triangleAlert, text: text("message"), tone: quiet ? .quiet : .warning)
     case "error":
       let failure = TimelineNotice.failure(item) { UsageFormat.date($0).map(Self.resetTime) }
       let tone: Tone = failure.tone == .error ? .error : failure.tone == .warning ? .warning : .quiet
       // A retry that worked out folds away with the turn's other steps.
       self.init(
-        kind: tone == .quiet ? .tool : .line, icon: tone == .quiet ? "arrow.clockwise" : "exclamationmark.triangle", text: failure.title, detail: failure.message,
+        kind: tone == .quiet ? .tool : .line, icon: tone == .quiet ? .refreshCw : .triangleAlert, text: failure.title, detail: failure.message,
         tone: tone)
     case "file_search":
-      self.init(kind: .tool, icon: "magnifyingglass", text: "Searched files", detail: text("pattern"))
+      self.init(kind: .tool, icon: .search, text: "Searched files", detail: text("pattern"))
     case "web_search":
       let patterns = item["patterns"]?.array?.compactMap(\.string).joined(separator: ", ") ?? ""
-      self.init(kind: .tool, icon: "globe", text: "Searched the web", detail: patterns)
+      self.init(kind: .tool, icon: .globe, text: "Searched the web", detail: patterns)
     case "secret_request":
       let request = SecretRequest(item)
       self.init(
-        kind: request.status == "pending" ? .card : .line, icon: "key", text: request.label, detail: request.outcome)
+        kind: request.status == "pending" ? .card : .line, icon: .keyRound, text: request.label, detail: request.outcome)
     case "link_request":
       self.init(link: item)
     case "handoff_request":
@@ -69,7 +69,7 @@ struct TranscriptLine: Equatable {
         default: "Closed without sending"
         }
       self.init(
-        kind: item["feedbackStatus"]?.string == "pending" ? .card : .line, icon: "paperplane",
+        kind: item["feedbackStatus"]?.string == "pending" ? .card : .line, icon: .send,
         text: "Feedback for the T3 team", detail: outcome)
     default:
       return nil
@@ -80,11 +80,11 @@ struct TranscriptLine: Equatable {
   init(unknown item: JSON) {
     let type = (item["type"]?.string ?? "update").replacingOccurrences(of: "_", with: " ")
     let label = item["title"]?.string ?? type.prefix(1).uppercased() + type.dropFirst()
-    self.init(icon: "circle.dotted", text: label, detail: item["message"]?.string ?? item["summary"]?.string ?? "")
+    self.init(icon: .circleDashed, text: label, detail: item["message"]?.string ?? item["summary"]?.string ?? "")
   }
 
   init(
-    kind: TranscriptRow.Kind = .line, icon: String, text: String, detail: String = "", tone: Tone = .quiet,
+    kind: TranscriptRow.Kind = .line, icon: Lucide, text: String, detail: String = "", tone: Tone = .quiet,
     threadId: String? = nil, more: String = ""
   ) {
     (self.kind, self.icon, self.text, self.detail) = (kind, icon, text, detail)
@@ -104,7 +104,7 @@ struct TranscriptLine: Equatable {
       default: "Request ended"
       }
     self.init(
-      kind: status == "pending" ? .card : .line, icon: "link", text: "Machine link", detail: outcome,
+      kind: status == "pending" ? .card : .line, icon: .link, text: "Machine link", detail: outcome,
       tone: status == "failed" ? .error : .quiet)
   }
 
@@ -119,16 +119,16 @@ struct TranscriptLine: Equatable {
       default: "Closed"
       }
     self.init(
-      kind: status == "pending" ? .card : .line, icon: "arrow.right.arrow.left", text: "Move to another machine",
+      kind: status == "pending" ? .card : .line, icon: .arrowRightLeft, text: "Move to another machine",
       detail: failure.map { "\(outcome) · \($0)" } ?? outcome, tone: failure == nil ? .quiet : .error)
   }
 
-  private static func sourceIcon(_ kind: String?) -> String {
+  private static func sourceIcon(_ kind: String?) -> Lucide {
     switch kind {
-    case "delegated_task", "subagent": "arrow.triangle.branch"
-    case "command": "terminal"
-    case "monitor": "eye"
-    default: "bell"
+    case "delegated_task", "subagent": .bot
+    case "command": .terminal
+    case "monitor": .eye
+    default: Lucide("bell")
     }
   }
 
@@ -236,12 +236,9 @@ extension TranscriptTextBuilder {
     }
   }
 
-  func symbol(_ name: String, color: NSColor, size: CGFloat = 12) -> NSAttributedString {
+  func symbol(_ icon: Lucide, color: NSColor, size: CGFloat = 14) -> NSAttributedString {
     let attachment = NSTextAttachment()
-    let configuration = NSImage.SymbolConfiguration(pointSize: size * style.zoom, weight: .medium)
-      .applying(NSImage.SymbolConfiguration(paletteColors: [color]))
-    guard let image = NSImage(systemSymbolName: name, accessibilityDescription: nil)?.withSymbolConfiguration(configuration)
-    else { return NSAttributedString() }
+    let image = Icon.image(icon, size: style.px(size), color: color)
     attachment.image = image
     attachment.bounds = NSRect(x: 0, y: -style.px(2), width: image.size.width, height: image.size.height)
     let text = NSMutableAttributedString(attachment: attachment)

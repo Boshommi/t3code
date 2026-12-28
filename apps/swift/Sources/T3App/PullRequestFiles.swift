@@ -34,7 +34,7 @@ struct PullRequestFilesTab: View {
       Divider()
       if let files = model.files {
         if files.isEmpty, model.withheld.isEmpty {
-          ContentUnavailableView("No changes", systemImage: "checkmark.circle")
+          ContentUnavailableView("No changes", icon: .circleCheck)
         } else {
           HStack(spacing: 0) {
             if showsTree {
@@ -53,7 +53,7 @@ struct PullRequestFilesTab: View {
 
   private var toolbar: some View {
     HStack(spacing: Zoom.px(10)) {
-      Button { showsTree.toggle() } label: { Image(systemName: "sidebar.left") }
+      Button { showsTree.toggle() } label: { Icon(.folderTree, size: 14) }
         .help(showsTree ? "Hide file tree" : "Show file tree").accessibilityLabel(showsTree ? "Hide file tree" : "Show file tree")
       let commits = model.activity?["commits"]?.array ?? []
       if !commits.isEmpty {
@@ -117,7 +117,7 @@ struct PullRequestFilesTab: View {
       lead: { lead(placement) },
       headerEnd: { file in
         let threads = placement.threads[file.path]?.values.joined().count { $0["isResolved"]?.bool != true } ?? 0
-        if threads > 0 { Label("\(threads)", systemImage: "text.bubble").foregroundStyle(.secondary).help("Open conversations") }
+        if threads > 0 { Label("\(threads)", icon: .messageSquare).foregroundStyle(.secondary).help("Open conversations") }
         if model.tracksViewed { viewedToggle(file, files) }
       },
       row: { file, row in
@@ -252,7 +252,7 @@ private struct PullRequestDiffRow: View {
         state.editing = range?.path == file.path && range?.contains(row.id) == true ? range : .init(path: file.path, from: row.id, to: row.id)
         state.selection = state.editing
       } label: {
-        Image(systemName: "plus").font(.scaled(9, weight: .bold)).foregroundStyle(.white)
+        Icon(.plus, size: 12).foregroundStyle(.white)
           .frame(width: Zoom.px(16), height: Zoom.px(16))
           .background(Theme.primary, in: RoundedRectangle(cornerRadius: Zoom.px(4)))
       }

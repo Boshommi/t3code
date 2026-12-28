@@ -108,7 +108,7 @@ private struct AccessSections: View {
     // Expired links leave the list without waiting for the server.
     TimelineView(.everyMinute) { context in
       SettingsSection("Pairing links") {
-        if canWrite { SettingsGhostButton(icon: "plus", action: { creating = true }) { Text("Create link") } }
+        if canWrite { SettingsGhostButton(icon: .plus, action: { creating = true }) { Text("Create link") } }
       } content: {
         let open = links.filter { $0["connectDeviceRequest"] == nil && (date($0["expiresAt"]) ?? .distantFuture) > context.date }
         if open.isEmpty { SettingsRow("No open links", description: "Create a one-time link to pair another device with \(model.label).") }
@@ -405,8 +405,8 @@ private struct LinkedEnvironmentsSection: View {
 
   var body: some View {
     SettingsSection("Linked environments") {
-      SettingsIconButton(icon: "arrow.clockwise", label: "Check again") { Task { await load() } }
-      if canLink { SettingsGhostButton(icon: "plus", action: { linking = true }) { Text("Link") } }
+      SettingsIconButton(icon: .refreshCw, label: "Check again") { Task { await load() } }
+      if canLink { SettingsGhostButton(icon: .plus, action: { linking = true }) { Text("Link") } }
     } content: {
       if let links {
         if links.isEmpty {

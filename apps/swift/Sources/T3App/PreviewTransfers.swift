@@ -163,12 +163,12 @@ struct DownloadBar: View {
 
   var body: some View {
     HStack(spacing: 8) {
-      Image(systemName: "arrow.down.circle").accessibilityHidden(true)
+      Icon(.download, size: 14).accessibilityHidden(true)
       Text(download.name).lineLimit(1).truncationMode(.middle)
       if let bytes = download.bytes { Text(Int64(bytes).formatted(.byteCount(style: .file))).foregroundStyle(.secondary) }
       Spacer()
       Button("Save…", action: save)
-      if download.bytes != nil { Button("Dismiss", systemImage: "xmark", action: dismiss).labelStyle(.iconOnly) }
+      if download.bytes != nil { Button("Dismiss", icon: .x, action: dismiss).labelStyle(.iconOnly) }
     }
     .font(.caption).buttonStyle(.borderless).padding(8).background(.bar)
   }
@@ -211,8 +211,8 @@ struct PageFindBar: View {
     HStack(spacing: 6) {
       TextField("Find on page", text: $query).textFieldStyle(.roundedBorder).focused($focused).onSubmit { find() }
       if missing { Text("Not found").font(.caption).foregroundStyle(.secondary) }
-      Button("Previous match", systemImage: "chevron.up") { find(backwards: true) }
-      Button("Next match", systemImage: "chevron.down") { find() }
+      Button("Previous match", icon: .chevronUp) { find(backwards: true) }
+      Button("Next match", icon: .chevronDown) { find() }
       Button("Done", action: close).keyboardShortcut(.cancelAction)
     }
     .labelStyle(.iconOnly).buttonStyle(.borderless).padding(6).background(.bar)

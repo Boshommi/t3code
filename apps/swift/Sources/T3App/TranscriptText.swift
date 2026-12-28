@@ -111,7 +111,7 @@ struct TranscriptMenuItem {
   /// MarkdownView's `.chat-markdown` look: 14px at relaxed leading, 80%
   /// foreground, 10px between blocks.
   mutating func markdown(_ source: String) {
-    let color = foreground.withAlphaComponent(0.8)
+    let color = foreground.opacity(0.8)
     let gap = style.px(10)
     let leading = style.px(5)
     for (index, block) in MarkdownCache.blocks(source).enumerated() {
@@ -159,7 +159,7 @@ struct TranscriptMenuItem {
   /// highlighted code on the accent surface.
   mutating func code(_ code: String, language: String) {
     let block = DecoratedBlock(
-      .box(fill: Theme.ns(.accent), stroke: Theme.ns(.border).withAlphaComponent(0.7), radius: style.px(8)))
+      .box(fill: Theme.ns(.accent), stroke: Theme.ns(.border).opacity(0.7), radius: style.px(8)))
     block.setWidth(style.px(12), type: .absoluteValueType, for: .padding, edge: .minX)
     block.setWidth(style.px(12), type: .absoluteValueType, for: .padding, edge: .maxX)
     block.setWidth(style.px(4), type: .absoluteValueType, for: .padding, edge: .minY)
@@ -167,14 +167,14 @@ struct TranscriptMenuItem {
     let small = style.font(11, mono: true)
     let header = NSMutableAttributedString(
       string: (language.isEmpty ? "text" : language) + "\t",
-      attributes: [.font: small, .foregroundColor: foreground.withAlphaComponent(0.72)])
+      attributes: [.font: small, .foregroundColor: foreground.opacity(0.72)])
     let copy = link {
       NSPasteboard.general.clearContents()
       NSPasteboard.general.setString(code, forType: .string)
     }
     header.append(
       NSAttributedString(
-        string: "Copy", attributes: [.font: style.font(11), .foregroundColor: foreground.withAlphaComponent(0.72), .link: copy]))
+        string: "Copy", attributes: [.font: style.font(11), .foregroundColor: foreground.opacity(0.72), .link: copy]))
     let right = max(0, style.laneWidth - style.px(26))
     append(
       header,
@@ -197,7 +197,7 @@ struct TranscriptMenuItem {
     grid.collapsesBorders = true
     grid.setContentWidth(100, type: .percentageValueType)
     let font = style.font(12)
-    let rule = Theme.ns(.border).withAlphaComponent(0.6)
+    let rule = Theme.ns(.border).opacity(0.6)
     let rows = [table.header] + table.rows
     for (row, cells) in rows.enumerated() {
       for column in 0..<grid.numberOfColumns {
@@ -213,7 +213,7 @@ struct TranscriptMenuItem {
         append(
           inline(
             MarkdownCache.inline(value), font: row == 0 ? style.font(12, weight: .semibold) : font,
-            color: row == 0 ? foreground : foreground.withAlphaComponent(0.8)),
+            color: row == 0 ? foreground : foreground.opacity(0.8)),
           paragraph(lineSpacing: style.px(2)) { paragraph in
             paragraph.textBlocks = [cell]
             paragraph.alignment = alignment == .center ? .center : alignment == .trailing ? .right : .left
@@ -227,14 +227,14 @@ struct TranscriptMenuItem {
 
   /// A small right-aligned caption line, as over a user bubble.
   mutating func caption(_ value: String, action: (() -> Void)? = nil) {
-    var attributes: [NSAttributedString.Key: Any] = [.font: style.font(11), .foregroundColor: muted.withAlphaComponent(0.8)]
+    var attributes: [NSAttributedString.Key: Any] = [.font: style.font(11), .foregroundColor: muted.opacity(0.8)]
     if let action { attributes[.link] = link(action) }
     append(NSAttributedString(string: value, attributes: attributes), paragraph { $0.alignment = .right })
   }
 
   /// TurnFoldRow: "Worked for 28s ›" over a hairline.
   mutating func fold(_ label: String, expanded: Bool, toggle: @escaping () -> Void) {
-    let block = DecoratedBlock(.bottomLine(Theme.ns(.border).withAlphaComponent(0.6)))
+    let block = DecoratedBlock(.bottomLine(Theme.ns(.border).opacity(0.6)))
     block.setWidth(style.px(4), type: .absoluteValueType, for: .padding, edge: .minY)
     block.setWidth(style.px(8), type: .absoluteValueType, for: .padding, edge: .maxY)
     block.setWidth(style.px(4), type: .absoluteValueType, for: .padding, edge: .minX)
@@ -264,7 +264,7 @@ struct TranscriptMenuItem {
     }
     append(title, font: style.font(13, weight: .medium), color: foreground, paragraph { $0.textBlocks = [block] })
     append(
-      detail, font: style.font(13), color: foreground.withAlphaComponent(0.8),
+      detail, font: style.font(13), color: foreground.opacity(0.8),
       paragraph(lineSpacing: style.px(2)) { $0.textBlocks = [block] })
   }
 }

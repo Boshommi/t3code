@@ -18,7 +18,7 @@ struct ProviderAccentColorControl: View {
     HStack(spacing: 6) {
       // No color yet: a plus, as the web shows, instead of a well with a made-up color.
       if current == nil && !adding {
-        SettingsIconButton(icon: "plus", label: "Add accent color") { adding = true }
+        SettingsIconButton(icon: .plus, label: "Add accent color") { adding = true }
       } else {
         ColorPicker(
           "Accent color",
@@ -33,7 +33,7 @@ struct ProviderAccentColorControl: View {
           guard let hex = SettingsPatch.normalizedAccentColor(text) ?? (text.isEmpty ? "" : nil) else { return }
           schedule(hex.isEmpty ? nil : hex, now: true)
         }
-        SettingsIconButton(icon: "xmark", label: "Clear color") {
+        SettingsIconButton(icon: .x, label: "Clear color") {
           adding = false
           schedule(nil, now: true)
         }
@@ -131,7 +131,7 @@ struct CommandArgumentsEditor: View {
         Button {
           update(rows + [Row(value: "")])
         } label: {
-          Label("Add argument", systemImage: "plus").font(Theme.Text.xs)
+          Label("Add argument", icon: .plus).font(Theme.Text.xs)
         }
         .controlSize(.small)
       }
@@ -143,7 +143,7 @@ struct CommandArgumentsEditor: View {
                 update(rows.map { $0.id == row.id ? Row(id: $0.id, value: next) : $0 })
               }
               .accessibilityLabel("Argument \(index + 1)")
-              SettingsIconButton(icon: "xmark", label: "Remove argument \(index + 1)", destructive: true) {
+              SettingsIconButton(icon: .x, label: "Remove argument \(index + 1)", destructive: true) {
                 update(rows.filter { $0.id != row.id })
               }
             }

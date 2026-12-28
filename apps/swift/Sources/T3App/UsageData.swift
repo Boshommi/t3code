@@ -443,11 +443,11 @@ enum LimitPace {
     }
   }
 
-  var icon: String {
+  var icon: Lucide {
     switch self {
-    case .ahead: "chart.line.uptrend.xyaxis"
-    case .on: "gauge.with.dots.needle.50percent"
-    case .under: "chart.line.downtrend.xyaxis"
+    case .ahead: .trendingUp
+    case .on: .gauge
+    case .under: .trendingDown
     }
   }
 }

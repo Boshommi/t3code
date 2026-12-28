@@ -167,7 +167,7 @@ struct ScheduledTaskForm: View {
         if filter.op != "exists" {
           TextField("Value", text: $filter.value, prompt: Text(filter.op == "in" ? "opened, reopened" : "opened")).labelsHidden()
         }
-        SettingsIconButton(icon: "minus.circle", label: "Remove filter") { draft.filters.removeAll { $0.id == filter.id } }
+        SettingsIconButton(icon: Lucide("circle-minus"), label: "Remove filter") { draft.filters.removeAll { $0.id == filter.id } }
       }
     }
     HStack {
@@ -358,7 +358,7 @@ struct WebhookDeliveriesView: View {
       HStack {
         Text("Deliveries · \(task["title"]?.string ?? "")").font(.ui(.headline)).lineLimit(1)
         Spacer()
-        SettingsIconButton(icon: "arrow.clockwise", label: "Refresh") { Task { await load() } }
+        SettingsIconButton(icon: .refreshCw, label: "Refresh") { Task { await load() } }
         Button("Done", action: done).keyboardShortcut(.cancelAction)
       }
       .padding(12)

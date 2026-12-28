@@ -13,7 +13,7 @@ struct PaletteRow: View {
         VStack(alignment: .leading, spacing: Zoom.px(2)) {
           HStack(spacing: Zoom.px(6)) {
             if let status = item.status {
-              Image(systemName: status.icon).font(.scaled(11, weight: .medium))
+              Icon(Lucide(symbol: status.icon), size: 14)
                 .foregroundStyle(highlighted ? .white : status.color).help(status.label).accessibilityLabel(status.label)
             }
             title.lineLimit(1)
@@ -47,8 +47,8 @@ struct PaletteRow: View {
 
   @ViewBuilder private var icon: some View {
     switch item.icon {
-    case .symbol(let name):
-      Image(systemName: name).font(.scaled(13)).foregroundStyle(highlighted ? AnyShapeStyle(.white) : AnyShapeStyle(.secondary))
+    case .symbol(let icon):
+      Icon(icon, size: 16).foregroundStyle(highlighted ? AnyShapeStyle(.white) : AnyShapeStyle(.secondary))
     case .project(let name):
       ProjectMonogram(name: name)
     case .theme(let palette):
@@ -69,7 +69,7 @@ struct PaletteRow: View {
     HStack(spacing: Zoom.px(8)) {
       if let pr = item.pullRequest {
         HStack(spacing: 2) {
-          Image(systemName: "arrow.triangle.pull")
+          Icon(.gitPullRequestArrow, size: 14)
           Text(pr.text).monospacedDigit()
         }
         .font(.scaled(11)).foregroundStyle(highlighted ? AnyShapeStyle(.white) : AnyShapeStyle(pr.color))
@@ -82,7 +82,7 @@ struct PaletteRow: View {
         Text(label).font(.scaled(12, weight: .medium)).tracking(1.5).foregroundStyle(secondary)
       }
       if item.isPage {
-        Image(systemName: "chevron.right").font(.scaled(11, weight: .semibold)).foregroundStyle(secondary)
+        Icon(.chevronRight, size: 14).foregroundStyle(secondary)
       }
     }
     .frame(minHeight: Zoom.px(18))
@@ -128,7 +128,7 @@ struct PaletteSubtitleView: View {
       case .text(let text):
         Text(text).truncationMode(.middle)
       case .location(let remote, let label, let path):
-        if remote { Image(systemName: "server.rack").font(.scaled(9)).accessibilityHidden(true) }
+        if remote { Icon(.server, size: 12).accessibilityHidden(true) }
         Text(label)
         dot
         Text(path).truncationMode(.middle)
@@ -141,7 +141,7 @@ struct PaletteSubtitleView: View {
         }
         if let branch, !branch.isEmpty {
           if project?.isEmpty == false { dot }
-          Image(systemName: worktree ? "arrow.triangle.branch" : "folder").font(.scaled(9)).accessibilityHidden(true)
+          Icon(worktree ? .folderGit2 : .folder, size: 12).accessibilityHidden(true)
           Text(branch).truncationMode(.middle)
         }
         if current && (project?.isEmpty == false || branch?.isEmpty == false) { dot }

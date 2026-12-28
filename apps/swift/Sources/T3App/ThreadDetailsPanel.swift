@@ -113,14 +113,14 @@ struct ThreadDetailsPanel: View {
 
   @ViewBuilder private func workspace(_ items: ThreadDetailsItems) -> some View {
     if items[.environment] {
-      DetailsRow(icon: "laptopcomputer", title: context.environmentLabel)
+      DetailsRow(icon: .laptop, title: context.environmentLabel)
         .contextMenu {
           Button("Continue on Another Machine…") { Shortcuts.shared.menu(SideCommand.handoff) }.disabled(!thread.canHandOff)
         }
     }
     if items[.workspace], let cwd = context.cwd {
       DetailsRow(
-        icon: thread.hasWorktree ? "folder.badge.gearshape" : "folder",
+        icon: thread.hasWorktree ? .folderGit2 : .folder,
         title: thread.hasWorktree ? "Worktree · \(URL(fileURLWithPath: cwd).lastPathComponent)" : "Local checkout"
       ) {
         NSPasteboard.general.clearContents()
@@ -129,7 +129,7 @@ struct ThreadDetailsPanel: View {
       .help("\(cwd)\nClick to copy the path")
     }
     if items[.openIn], let cwd = context.cwd, let editor {
-      DetailsRow(icon: "arrow.up.forward.app", title: "Open in \(Self.editorLabel(editor))") {
+      DetailsRow(icon: .externalLink, title: "Open in \(Self.editorLabel(editor))") {
         Task { try? await thread.connection.call("shell.openInEditor", payload: ["cwd": .string(cwd), "editor": .string(editor)]) }
       } menu: {
         ForEach(context.editors, id: \.self) { id in
@@ -140,7 +140,7 @@ struct ThreadDetailsPanel: View {
     // Servers without T3's own MCP settings have no per-thread switches either.
     if items[.tools], thread.app?.serverSettings["mcpServers"] != nil {
       let own = thread.details.tools.mcpServers.count + thread.details.tools.skills.count
-      DetailsRow(icon: "wrench.and.screwdriver", title: "MCP servers and skills") { showingTools = true } trailing: {
+      DetailsRow(icon: .plug, title: "MCP servers and skills") { showingTools = true } trailing: {
         if own > 0 { Text("\(own) changed").font(.scaled(11)).foregroundStyle(Theme.mutedForeground) }
       }
       .popover(isPresented: $showingTools, arrowEdge: .leading) { ThreadToolsView(thread: thread) }
@@ -158,7 +158,7 @@ struct ThreadDetailsPanel: View {
   @ViewBuilder private func versionControl(_ items: ThreadDetailsItems) -> some View {
     if items[.branch] {
       // The checkout's live branch, as the web's branch picker shows it.
-      DetailsRow(icon: "arrow.triangle.branch", title: git?.branch ?? thread.branch ?? "No branch") {
+      DetailsRow(icon: .gitBranch, title: git?.branch ?? thread.branch ?? "No branch") {
         showingGit = true
       }
       .popover(isPresented: $showingGit) {
@@ -169,14 +169,14 @@ struct ThreadDetailsPanel: View {
         PullRequestDetailsRow(link: link) { open(link) }
       }
       if links.count > 1 {
-        DetailsRow(icon: "ellipsis", title: showingAllPullRequests ? "Show fewer pull requests" : "\(links.count - 1) more pull requests") {
+        DetailsRow(icon: .ellipsis, title: showingAllPullRequests ? "Show fewer pull requests" : "\(links.count - 1) more pull requests") {
           showingAllPullRequests.toggle()
         }
       }
       ThreadIssueRows(thread: thread)
     }
     if items[.changes] {
-      DetailsRow(icon: "doc.badge.plus", title: "Changes", action: openChanges, trailing: {
+      DetailsRow(icon: .fileDiff, title: "Changes", action: openChanges, trailing: {
         if let totals = git?.changeTotals {
           HStack(spacing: Zoom.px(4)) {
             Text("+\(totals.insertions.formatted())").foregroundStyle(Theme.success)
@@ -202,7 +202,7 @@ struct ThreadDetailsPanel: View {
 /// `THREAD_DETAILS_PANEL_ROW_CLASS`: 32pt tall, 13pt medium text at 80%,
 /// a muted 16pt icon, and a soft fill on hover.
 struct DetailsRow<Trailing: View, Menu: View>: View {
-  let icon: String
+  let icon: Lucide
   let title: String
   var action: (() -> Void)?
   @ViewBuilder var trailing: Trailing
@@ -213,7 +213,7 @@ struct DetailsRow<Trailing: View, Menu: View>: View {
     HStack(spacing: 0) {
       Button { action?() } label: {
         HStack(spacing: Zoom.px(10)) {
-          Image(systemName: icon).font(.scaled(13)).foregroundStyle(Theme.mutedForeground).frame(width: Zoom.px(16))
+          Image(lucide: icon, size: 16).foregroundStyle(Theme.mutedForeground).frame(width: Zoom.px(16))
           Text(title).lineLimit(1).truncationMode(.tail)
           Spacer(minLength: Zoom.px(4))
           trailing
@@ -227,7 +227,7 @@ struct DetailsRow<Trailing: View, Menu: View>: View {
       if Menu.self != EmptyView.self {
         Rectangle().fill(Theme.border.opacity(0.65)).frame(width: 1, height: Zoom.px(16))
         SwiftUI.Menu { menu } label: {
-          Image(systemName: "chevron.down").font(.scaled(11)).foregroundStyle(Theme.mutedForeground)
+          Image(lucide: .chevronDown).foregroundStyle(Theme.mutedForeground)
         }
         .accessibilityLabel("More options for \(title)")
         .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden)
@@ -243,19 +243,19 @@ struct DetailsRow<Trailing: View, Menu: View>: View {
 }
 
 extension DetailsRow where Trailing == EmptyView, Menu == EmptyView {
-  init(icon: String, title: String, action: (() -> Void)? = nil) {
+  init(icon: Lucide, title: String, action: (() -> Void)? = nil) {
     self.init(icon: icon, title: title, action: action, trailing: { EmptyView() }, menu: { EmptyView() })
   }
 }
 
 extension DetailsRow where Menu == EmptyView {
-  init(icon: String, title: String, action: (() -> Void)? = nil, @ViewBuilder trailing: () -> Trailing) {
+  init(icon: Lucide, title: String, action: (() -> Void)? = nil, @ViewBuilder trailing: () -> Trailing) {
     self.init(icon: icon, title: title, action: action, trailing: trailing, menu: { EmptyView() })
   }
 }
 
 extension DetailsRow where Trailing == EmptyView {
-  init(icon: String, title: String, action: (() -> Void)? = nil, @ViewBuilder menu: () -> Menu) {
+  init(icon: Lucide, title: String, action: (() -> Void)? = nil, @ViewBuilder menu: () -> Menu) {
     self.init(icon: icon, title: title, action: action, trailing: { EmptyView() }, menu: menu)
   }
 }
@@ -269,13 +269,13 @@ private struct PullRequestDetailsRow: View {
   var body: some View {
     Button(action: open) {
       HStack(alignment: .top, spacing: Zoom.px(10)) {
-        Image(systemName: "arrow.triangle.pull").font(.scaled(13)).foregroundStyle(stateColor).frame(width: Zoom.px(16))
+        Icon(.gitPullRequestArrow, size: 16).foregroundStyle(stateColor).frame(width: Zoom.px(16))
         VStack(alignment: .leading, spacing: Zoom.px(4)) {
           Text(link.title).lineLimit(1)
           HStack(spacing: Zoom.px(10)) {
             Text(verbatim: "#\(link.number)")
             if let checks = link.checks {
-              Label(checks.capitalized, systemImage: PullRequestDetailView.checkIcon(checks))
+              Label(checks.capitalized, icon: PullRequestDetailView.checkIcon(checks))
                 .foregroundStyle(PullRequestDetailView.checkColor(checks))
             }
           }

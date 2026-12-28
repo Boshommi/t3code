@@ -197,7 +197,7 @@ struct ProviderAuthSection: View {
     }
     if let url {
       Button("Open browser") { Task { await openBrowser(url) } }.disabled(disabled)
-      SettingsIconButton(icon: "doc.on.doc", label: "Copy sign-in link") {
+      SettingsIconButton(icon: .copy, label: "Copy sign-in link") {
         copyToPasteboard(url)
         // The link only works once consent is recorded.
         if interaction?["type"]?.string == "browser", interaction?["requiresConsent"]?.bool == true {
@@ -470,7 +470,7 @@ struct CodexManagedSetup: View {
       if authenticated {
         HStack {
           Spacer()
-          SettingsGhostButton(icon: "arrow.up.right.square", action: { openExternal(chatGptUsageURL) }) { Text("Manage usage") }
+          SettingsGhostButton(icon: .externalLink, action: { openExternal(chatGptUsageURL) }) { Text("Manage usage") }
         }
         .padding(.horizontal, 16).padding(.bottom, 6)
       }
@@ -590,7 +590,7 @@ struct CodexManagedSetup: View {
           } label: {
             HStack(spacing: 6) {
               Text("Having trouble signing in?")
-              Image(systemName: "chevron.right").font(.system(size: 9, weight: .semibold)).rotationEffect(.degrees(callbackHelpOpen ? 90 : 0))
+              Icon(.chevronRight, size: 12).rotationEffect(.degrees(callbackHelpOpen ? 90 : 0))
             }
           }
           .buttonStyle(.plain)
@@ -637,7 +637,7 @@ struct CodexManagedSetup: View {
         .disabled(runner.pending || value.trimmingCharacters(in: .whitespaces).isEmpty)
       }
       if !remote {
-        SettingsGhostButton(icon: "arrow.up.right.square", action: { openExternal(url) }) { Text("Try sign-in in your browser") }
+        SettingsGhostButton(icon: .externalLink, action: { openExternal(url) }) { Text("Try sign-in in your browser") }
       }
     }
   }

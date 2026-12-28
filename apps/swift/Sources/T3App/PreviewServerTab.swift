@@ -144,13 +144,13 @@ struct ServerTabView: View {
   var body: some View {
     VStack(spacing: 0) {
       HStack(spacing: 6) {
-        Button { stream.send(["type": "history", "delta": -1]) } label: { Image(systemName: "chevron.left") }
+        Button { stream.send(["type": "history", "delta": -1]) } label: { Icon(.arrowLeft, size: 14) }
           .disabled(!stream.controlling || tab["canGoBack"]?.bool != true)
           .accessibilityLabel("Back")
-        Button { stream.send(["type": "history", "delta": 1]) } label: { Image(systemName: "chevron.right") }
+        Button { stream.send(["type": "history", "delta": 1]) } label: { Icon(.arrowRight, size: 14) }
           .disabled(!stream.controlling || tab["canGoForward"]?.bool != true)
           .accessibilityLabel("Forward")
-        Button { stream.send(["type": "reload"]) } label: { Image(systemName: "arrow.clockwise") }.disabled(!stream.controlling)
+        Button { stream.send(["type": "reload"]) } label: { Icon(.refreshCw, size: 14) }.disabled(!stream.controlling)
           .accessibilityLabel("Reload")
         TextField("URL", text: $address)
           .textFieldStyle(.roundedBorder)
@@ -216,7 +216,7 @@ struct ServerTabView: View {
     return Button {
       stream.send(["type": .string(stream.controlling ? "releaseControl" : "takeControl")])
     } label: {
-      Image(systemName: stream.controlling ? "hand.raised.slash" : "hand.point.up.left")
+      Icon(stream.controlling ? .circleStop : .mousePointer2, size: 14)
         .foregroundStyle(stream.controlling ? Theme.primary : .primary)
     }
     .help(label)

@@ -66,7 +66,7 @@ struct FileFinder: View {
 
   private var field: some View {
     HStack(spacing: Zoom.px(8)) {
-      Image(systemName: mode == .files ? "magnifyingglass" : "text.magnifyingglass")
+      Icon(mode == .files ? .search : .textSearch, size: 14)
         .foregroundStyle(Theme.mutedForeground).accessibilityHidden(true)
       PaletteSearchField(text: $query, placeholder: mode == .files ? "Go to file" : "Search in \(files.projectName)") { key in
         switch key {

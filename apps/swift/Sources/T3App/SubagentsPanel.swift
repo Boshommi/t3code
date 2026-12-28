@@ -10,13 +10,13 @@ import T3Core
     }
   }
 
-  static func icon(_ status: String) -> String {
+  static func icon(_ status: String) -> Lucide {
     switch status {
-    case "completed": "checkmark.circle"
-    case "failed": "exclamationmark.circle"
-    case "cancelled", "interrupted": "stop.circle"
-    case "idle": "circle"
-    default: "circle.dotted"
+    case "completed": .circleCheck
+    case "failed": .circleAlert
+    case "cancelled", "interrupted": .circleStop
+    case "idle": .circle
+    default: .circleDashed
     }
   }
 
@@ -42,12 +42,12 @@ struct SubagentsPanel: View {
       HStack(spacing: Zoom.px(4)) {
         Text("Subagents").font(.scaled(13, weight: .medium)).padding(.leading, Zoom.px(8))
         Spacer()
-        PanelToggle(icon: "xmark", on: false) { thread.closeSide() }.help("Close").accessibilityLabel("Close side panel")
+        PanelToggle(icon: .x, on: false) { thread.closeSide() }.help("Close").accessibilityLabel("Close side panel")
       }
       .padding(.horizontal, Zoom.px(8)).frame(height: Zoom.px(44))
       Divider()
       if overview.rows.isEmpty {
-        ContentUnavailableView("No subagents yet", systemImage: "person.2").frame(maxHeight: .infinity)
+        ContentUnavailableView("No subagents yet", icon: .users).frame(maxHeight: .infinity)
       } else {
         ScrollView {
           LazyVStack(spacing: Zoom.px(2)) {
@@ -79,7 +79,7 @@ private struct SubagentOverviewRow: View {
       HStack(alignment: .top, spacing: Zoom.px(4)) {
         Button(action: open) { summary }.buttonStyle(.plain).disabled(!opens)
         if let stop = row.stop, hovering || stopping {
-          PanelToggle(icon: "stop.circle", on: false) { run(stop) }
+          PanelToggle(icon: .circleStop, on: false) { run(stop) }
             .disabled(stopping).help("Stop subagent").accessibilityLabel("Stop \(row.title)")
         }
       }
@@ -100,7 +100,7 @@ private struct SubagentOverviewRow: View {
 
   private var summary: some View {
     HStack(alignment: .top, spacing: Zoom.px(8)) {
-      Image(systemName: SubagentRowLabel.icon(row.status)).font(.scaled(13)).foregroundStyle(SubagentRowLabel.color(row.status))
+      Icon(SubagentRowLabel.icon(row.status), size: 16).foregroundStyle(SubagentRowLabel.color(row.status))
         .frame(width: Zoom.px(16)).accessibilityHidden(true)
       VStack(alignment: .leading, spacing: Zoom.px(2)) {
         HStack(spacing: Zoom.px(6)) {
@@ -133,7 +133,7 @@ private struct SubagentOverviewRow: View {
         Button { if let child = member.childThreadId { thread.follow(child, fromAgents: true) } } label: {
           VStack(alignment: .leading, spacing: 1) {
             HStack(spacing: Zoom.px(6)) {
-              Image(systemName: SubagentRowLabel.icon(member.status)).foregroundStyle(SubagentRowLabel.color(member.status))
+              Icon(SubagentRowLabel.icon(member.status), size: 14).foregroundStyle(SubagentRowLabel.color(member.status))
                 .accessibilityHidden(true)
               Text(member.label).lineLimit(1)
               Spacer(minLength: 0)

@@ -354,7 +354,7 @@ struct ComposerSuggestion: Identifiable, Equatable {
   let detail: String
   /// Replaces the token being typed.
   let insert: String
-  var icon: String?
+  var icon: Lucide?
   /// What the message carries for `insert`, which the draft shows instead.
   var serialized: String?
   /// Runs instead of inserting.

@@ -64,11 +64,11 @@ struct CommandPaletteView: View {
       HStack(spacing: Zoom.px(8)) {
         if page != nil {
           Button(action: session.pop) {
-            Image(systemName: "arrow.left").font(.scaled(14, weight: .medium))
+            Icon(.arrowLeft, size: 16)
           }
           .buttonStyle(.plain).foregroundStyle(.secondary).help("Back")
         } else {
-          Image(systemName: "magnifyingglass").font(.scaled(14, weight: .medium)).foregroundStyle(.secondary)
+          Icon(.search, size: 16).foregroundStyle(.secondary)
             .accessibilityHidden(true)
         }
         PaletteSearchField(
@@ -134,8 +134,8 @@ struct CommandPaletteView: View {
   private var footer: some View {
     HStack(spacing: Zoom.px(14)) {
       HStack(spacing: Zoom.px(4)) {
-        KeyHint(symbol: "arrow.up")
-        KeyHint(symbol: "arrow.down")
+        KeyHint(symbol: .arrowUp)
+        KeyHint(symbol: .arrowDown)
         Text("Navigate")
       }
       HStack(spacing: Zoom.px(4)) { KeyHint(text: "Enter"); Text("Select") }
@@ -283,12 +283,12 @@ struct CommandPaletteView: View {
 }
 
 private struct KeyHint: View {
-  var symbol: String?
+  var symbol: Lucide?
   var text: String?
 
   var body: some View {
     Group {
-      if let symbol { Image(systemName: symbol).font(.scaled(9, weight: .bold)) } else { Text(text ?? "") }
+      if let symbol { Icon(symbol, size: 12) } else { Text(text ?? "") }
     }
     .font(.scaled(11, weight: .medium))
     .foregroundStyle(.primary)

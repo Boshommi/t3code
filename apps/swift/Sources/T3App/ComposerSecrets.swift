@@ -50,19 +50,19 @@ struct PastedKeysView: View {
     VStack(alignment: .leading, spacing: Zoom.px(8)) {
       ForEach($keys) { $key in
         HStack(spacing: Zoom.px(8)) {
-          Image(systemName: "key").foregroundStyle(Theme.warning)
+          Icon(.keyRound, size: 14).foregroundStyle(Theme.warning)
           TextField("Name", text: $key.name).textFieldStyle(.roundedBorder).frame(width: Zoom.px(200))
             .accessibilityLabel("Key name")
           Text(revealed.contains(key.id) ? key.value : "••••" + key.value.suffix(4))
             .font(Theme.Text.mono).lineLimit(1).truncationMode(.middle).foregroundStyle(Theme.mutedForeground)
           Button { if revealed.remove(key.id) == nil { revealed.insert(key.id) } } label: {
-            Image(systemName: revealed.contains(key.id) ? "eye.slash" : "eye")
+            Icon(revealed.contains(key.id) ? .eyeOff : .eye, size: 14)
           }
           .help(revealed.contains(key.id) ? "Hide key" : "Show key")
           .accessibilityLabel(revealed.contains(key.id) ? "Hide key" : "Show key")
           Spacer(minLength: 0)
           Button("Paste as Is…") { confirming = key }
-          Button { keys.removeAll { $0.id == key.id } } label: { Image(systemName: "xmark") }
+          Button { keys.removeAll { $0.id == key.id } } label: { Icon(.x, size: 14) }
             .help("Remove").accessibilityLabel("Remove \(key.name)")
         }
         if let problem = problem(key) { Text(problem).foregroundStyle(Theme.error) }

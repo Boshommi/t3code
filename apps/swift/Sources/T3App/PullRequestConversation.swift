@@ -108,7 +108,7 @@ struct PullRequestConversation: View {
       case .commit(let commit):
         let author = commit["authors"]?.array?.first
         HStack(spacing: Zoom.px(6)) {
-          Image(systemName: "smallcircle.filled.circle").foregroundStyle(.secondary)
+          Icon(.circleDot, size: 14).foregroundStyle(.secondary)
           Button(String((commit["oid"]?.string ?? "").prefix(7))) { openCommit(commit["oid"]?.string ?? "") }
             .buttonStyle(.link).font(Theme.Text.mono).help("Show this commit's changes")
           Text(commit["messageHeadline"]?.string ?? "").lineLimit(1)
@@ -181,7 +181,7 @@ struct PullRequestCommentView: View {
           Link("Open on host", destination: url)
         }
       } label: {
-        Image(systemName: "ellipsis")
+        Image(lucide: .ellipsis)
       }
       .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
       .accessibilityLabel("Comment actions")
@@ -219,7 +219,7 @@ struct PullRequestThreadCard: View {
       HStack(spacing: Zoom.px(6)) {
         Button { unfolded = !open } label: {
           HStack(spacing: Zoom.px(6)) {
-            Image(systemName: open ? "chevron.down" : "chevron.right").imageScale(.small)
+            Icon(open ? .chevronDown : .chevronRight, size: 12)
             Text(resolved ? "Resolved" : "Open").foregroundStyle(resolved ? Color.secondary : Theme.success)
             Text(count(shown.count)).foregroundStyle(.secondary)
             if thread["isOutdated"]?.bool == true { Text("Outdated").foregroundStyle(Theme.warning) }
@@ -354,11 +354,11 @@ private struct PullRequestPeople: View {
           .compactMap { $0["login"]?.string }.filter { !answered.contains($0.lowercased()) }
         ForEach(entries) { entry in
           let (icon, color, label) = Self.verdict(entry)
-          Label { Text(entry.login ?? "ghost") } icon: { Image(systemName: icon).foregroundStyle(color) }.help(label)
+          Label { Text(entry.login ?? "ghost") } icon: { Icon(icon, size: 14).foregroundStyle(color) }.help(label)
             .accessibilityLabel("\(entry.login ?? "ghost"), \(label)")
         }
         ForEach(waiting, id: \.self) { login in
-          Label { Text(login) } icon: { Image(systemName: "circle.dotted").foregroundStyle(.secondary) }.help("Review requested")
+          Label { Text(login) } icon: { Icon(.circleDashed, size: 14).foregroundStyle(.secondary) }.help("Review requested")
         }
         if entries.isEmpty, waiting.isEmpty { Text("None").foregroundStyle(.secondary) }
       }
@@ -402,12 +402,12 @@ private struct PullRequestPeople: View {
     }
   }
 
-  private static func verdict(_ entry: PullRequestRules.Reviewer) -> (String, Color, String) {
+  private static func verdict(_ entry: PullRequestRules.Reviewer) -> (Lucide, Color, String) {
     switch entry.state {
     case "APPROVED": entry.outdated
-      ? ("checkmark.circle", .secondary, "Approved an earlier commit") : ("checkmark.circle.fill", Theme.success, "Approved")
-    case "CHANGES_REQUESTED": ("exclamationmark.circle.fill", Theme.error, entry.outdated ? "Requested changes on an earlier commit" : "Requested changes")
-    default: ("text.bubble", .secondary, "Commented")
+      ? (.circleCheck, .secondary, "Approved an earlier commit") : (.circleCheck, Theme.success, "Approved")
+    case "CHANGES_REQUESTED": (.circleX, Theme.error, entry.outdated ? "Requested changes on an earlier commit" : "Requested changes")
+    default: (.messageSquare, .secondary, "Commented")
     }
   }
 }

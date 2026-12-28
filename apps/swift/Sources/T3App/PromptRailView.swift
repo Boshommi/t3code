@@ -296,8 +296,7 @@ private struct PromptRailContent: View {
     let current = state.current
     let enabled = current.map { previous ? $0 > 0 : $0 + 1 < state.count } ?? false
     let size = px(20)
-    return Image(systemName: previous ? "chevron.up" : "chevron.down")
-      .font(.scaled(11, weight: .medium))
+    return Icon(previous ? .chevronUp : .chevronDown, size: 14)
       .foregroundStyle(Theme.foreground.opacity(0.9))
       .frame(width: size, height: size)
       .background(hovered && enabled ? Theme.accent : .clear, in: RoundedRectangle(cornerRadius: Theme.Radius.md))

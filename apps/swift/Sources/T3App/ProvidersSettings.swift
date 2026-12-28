@@ -314,7 +314,7 @@ struct ProvidersSettingsView: View {
   private var header: some View {
     HStack(spacing: 4) {
       Text("Providers").font(Theme.Text.sm).foregroundStyle(Theme.foreground.opacity(0.7))
-      SettingsIconButton(icon: "plus", label: "Add provider") { adding = true }
+      SettingsIconButton(icon: .plus, label: "Add provider") { adding = true }
       Spacer()
       let candidates = ProviderStatus.updateAllCandidates(live)
       if !candidates.isEmpty || updatingAll {
@@ -322,7 +322,7 @@ struct ProvidersSettingsView: View {
           .disabled(updatingAll)
           .help(candidates.compactMap { ProviderDriver.label($0["driver"]?.string ?? "") }.joined(separator: ", "))
       }
-      SettingsGhostButton(icon: "arrow.clockwise") {
+      SettingsGhostButton(icon: .refreshCw) {
         Task {
           refreshing = true
           await model.providerCall("server.refreshProviders", ["refreshModels": true])
@@ -430,7 +430,7 @@ private struct ProviderListRow: View {
       .accessibilityAddTraits(selected ? [.isButton, .isSelected] : .isButton)
       .accessibilityAction(.default, select)
       if override != nil {
-        SettingsIconButton(icon: "arrow.uturn.backward", label: "Reset to the device setting") { setEnabled(nil) }
+        SettingsIconButton(icon: .undo2, label: "Reset to the device setting") { setEnabled(nil) }
       }
       SettingsSwitch(isOn: Binding(get: { enabled }, set: { setEnabled($0) }))
     }
@@ -476,7 +476,7 @@ private struct AddProviderRow: View {
   var body: some View {
     Button(action: action) {
       HStack(spacing: 12) {
-        Image(systemName: "plus").font(.system(size: 13)).frame(width: 20)
+        Icon(.plus, size: 16).frame(width: 20)
         Text("Add provider").font(Theme.Text.sm)
         Spacer()
       }
@@ -520,7 +520,7 @@ private struct ProviderAdvisoryButton: View {
         ? live["updateState"]?["message"]?.string : nil
       Button { open.toggle() } label: {
         // Static glyph while updating: a spinner would repaint for the whole update.
-        Image(systemName: updating ? "hourglass" : advisory.compatibilityWarning ? "exclamationmark.triangle" : "arrow.up.circle")
+        Icon(updating ? .hourglass : advisory.compatibilityWarning ? .triangleAlert : .circleArrowUp, size: 14)
           .font(.system(size: small ? 12 : 13))
           .foregroundStyle(advisory.compatibilityWarning ? Theme.warning : Theme.mutedForeground)
           .frame(width: small ? 18 : 24, height: small ? 18 : 24)
@@ -540,7 +540,7 @@ private struct ProviderAdvisoryButton: View {
             Button(action: action) {
               Label(
                 updating ? "Updating" : advisory.targetVersion.flatMap(ProviderStatus.versionLabel).map { "Install \($0)" } ?? "Update now",
-                systemImage: "arrow.down.circle"
+                icon: .download
               )
               .frame(maxWidth: .infinity)
             }
@@ -559,7 +559,7 @@ private struct ProviderAdvisoryButton: View {
             HStack(spacing: 4) {
               Text(command).font(.scaled(11, design: .monospaced)).lineLimit(1).truncationMode(.middle).textSelection(.enabled)
               Spacer(minLength: 0)
-              SettingsIconButton(icon: "doc.on.doc", label: "Copy command") {
+              SettingsIconButton(icon: .copy, label: "Copy command") {
                 NSPasteboard.general.clearContents()
                 NSPasteboard.general.setString(command, forType: .string)
               }
@@ -610,12 +610,12 @@ struct ProviderInstanceEditor: View {
           }
           ProviderAdvisoryButton(row: row, enabled: enabled, updating: updating, small: false, runUpdate: runUpdate)
           if row.isDefault && row.explicit != nil {
-            SettingsIconButton(icon: "arrow.uturn.backward", label: "Reset \(ProviderDriver.label(row.driver) ?? row.driver) provider settings") {
+            SettingsIconButton(icon: .undo2, label: "Reset \(ProviderDriver.label(row.driver) ?? row.driver) provider settings") {
               save(SettingsPatch.providerInstance("remove", instanceId: row.id))
             }
           }
           if !row.isDefault {
-            SettingsIconButton(icon: "trash", label: "Delete instance \(row.id)", destructive: true) {
+            SettingsIconButton(icon: .trash2, label: "Delete instance \(row.id)", destructive: true) {
               save(SettingsPatch.providerInstance("remove", instanceId: row.id))
             }
           }
@@ -796,7 +796,7 @@ struct ProviderEnvironmentEditor: View {
         Button {
           rows.append(Variable(name: "", value: "", sensitive: true))
         } label: {
-          Label("Add variable", systemImage: "plus").font(Theme.Text.xs)
+          Label("Add variable", icon: .plus).font(Theme.Text.xs)
         }
         .controlSize(.small)
       }
@@ -831,7 +831,7 @@ struct ProviderEnvironmentEditor: View {
               }
               if variable.secret == nil {
                 SettingsIconButton(
-                  icon: variable.sensitive ? "lock" : "lock.open",
+                  icon: variable.sensitive ? .lock : .lockOpen,
                   label: variable.redacted == true
                     ? "Saved as a secret. Enter a new value to make it plain text."
                     : variable.sensitive ? "Secret. Click to make it plain text that stays visible."
@@ -842,7 +842,7 @@ struct ProviderEnvironmentEditor: View {
                 }
                 .disabled(variable.redacted == true)
               }
-              SettingsIconButton(icon: "xmark", label: "Remove environment variable", destructive: true) {
+              SettingsIconButton(icon: .x, label: "Remove environment variable", destructive: true) {
                 let id = variable.id
                 rows.removeAll { $0.id == id }
                 Task { await publish() }
@@ -922,14 +922,14 @@ struct ProviderModelsSection: View {
         }
         Spacer()
         if custom.contains(slug) {
-          SettingsIconButton(icon: "trash", label: "Remove custom model", destructive: true) {
+          SettingsIconButton(icon: .trash2, label: "Remove custom model", destructive: true) {
             save(SettingsPatch.customModels(instance: instance, instanceId: instanceId, remove: slug))
           }
         }
-        SettingsIconButton(icon: favorites.contains(slug) ? "star.fill" : "star", label: favorites.contains(slug) ? "Remove from favorites" : "Add to favorites") {
+        SettingsIconButton(icon: .star, filled: favorites.contains(slug), label: favorites.contains(slug) ? "Remove from favorites" : "Add to favorites") {
           save(SettingsPatch.favorite(provider: instanceId, model: slug, !favorites.contains(slug)))
         }
-        SettingsIconButton(icon: hidden.contains(slug) ? "eye.slash" : "eye", label: hidden.contains(slug) ? "Show in the model picker" : "Hide from the model picker") {
+        SettingsIconButton(icon: hidden.contains(slug) ? .eyeOff : .eye, label: hidden.contains(slug) ? "Show in the model picker" : "Hide from the model picker") {
           save(SettingsPatch.hidden(provider: instanceId, model: slug, !hidden.contains(slug)))
         }
       }
@@ -970,13 +970,16 @@ struct ProviderModelsSection: View {
 
 /// An icon-only borderless button, for row-level actions.
 struct SettingsIconButton: View {
-  let icon: String
+  let icon: Lucide
+  var filled = false
   let label: String
   var destructive = false
   let action: () -> Void
 
   var body: some View {
-    Button(label, systemImage: icon, role: destructive ? .destructive : nil, action: action)
+    Button(role: destructive ? .destructive : nil, action: action) {
+      Label { Text(label) } icon: { Image(lucide: icon, filled: filled) }
+    }
       .labelStyle(.iconOnly)
       .buttonStyle(.borderless)
       .foregroundStyle(.secondary)
@@ -987,14 +990,14 @@ struct SettingsIconButton: View {
 
 /// A small bordered button with an optional symbol.
 struct SettingsGhostButton<Label: View>: View {
-  var icon: String?
+  var icon: Lucide?
   let action: () -> Void
   @ViewBuilder let label: Label
 
   var body: some View {
     Button(action: action) {
       HStack(spacing: 4) {
-        if let icon { Image(systemName: icon) }
+        if let icon { Icon(icon, size: 14) }
         label
       }
     }
@@ -1048,6 +1051,6 @@ private struct FoldedSection<Content: View>: View {
   }
 
   private var toggle: some View {
-    SettingsIconButton(icon: open ? "chevron.up" : "chevron.down", label: open ? "Hide \(title)" : "Show \(title)") { open.toggle() }
+    SettingsIconButton(icon: open ? .chevronUp : .chevronDown, label: open ? "Hide \(title)" : "Show \(title)") { open.toggle() }
   }
 }

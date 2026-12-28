@@ -300,7 +300,7 @@ private struct SideThreadPane: View {
       Divider()
       if let model, model.deleted {
         ContentUnavailableView(
-          isSideChat ? "This side chat was deleted." : "This thread is no longer available.", systemImage: "bubble.left.and.bubble.right")
+          isSideChat ? "This side chat was deleted." : "This thread is no longer available.", icon: .messagesSquare)
           .frame(maxHeight: .infinity)
       } else if let model {
         ThreadView(
@@ -364,7 +364,7 @@ private struct SideThreadPane: View {
     let row = parent.overview.rows.first { $0.childThreadId == threadId }
     return HStack(spacing: Zoom.px(4)) {
       if fromAgents {
-        PanelToggle(icon: "chevron.left", on: false) { parent.side = .agents }
+        PanelToggle(icon: .chevronLeft, on: false) { parent.side = .agents }
           .help("Back to subagents").accessibilityLabel("Back to subagents")
       }
       VStack(alignment: .leading, spacing: 1) {
@@ -380,7 +380,7 @@ private struct SideThreadPane: View {
       .padding(.leading, fromAgents ? 0 : Zoom.px(8))
       Spacer(minLength: Zoom.px(4))
       if let stop = row?.stop {
-        PanelToggle(icon: "stop.circle", on: false) { Task { await parent.stop(stop) } }
+        PanelToggle(icon: .circleStop, on: false) { Task { await parent.stop(stop) } }
           .help("Stop subagent").accessibilityLabel("Stop subagent")
       }
       if isSideChat {
@@ -389,10 +389,10 @@ private struct SideThreadPane: View {
           .controlSize(.small).disabled(!used)
           .help(used ? "Adds this side chat to the main thread's next message." : "Available after the first message.")
       }
-      PanelToggle(icon: "arrow.up.left.and.arrow.down.right", on: false) { app.open(threadId: threadId) }
+      PanelToggle(icon: .maximize2, on: false) { app.open(threadId: threadId) }
         .help("Open in main view").accessibilityLabel("Open in main view")
       if let model { menu(model) }
-      PanelToggle(icon: "xmark", on: false) { parent.closeSide() }.help("Close").accessibilityLabel("Close side panel")
+      PanelToggle(icon: .x, on: false) { parent.closeSide() }.help("Close").accessibilityLabel("Close side panel")
     }
     .padding(.horizontal, Zoom.px(8))
     .frame(height: Zoom.px(44))
@@ -416,7 +416,7 @@ private struct SideThreadPane: View {
         Button("Delete Side Chat…", role: .destructive) { confirmingDelete = true }
       }
     } label: {
-      Image(systemName: "ellipsis").font(.scaled(14)).foregroundStyle(Theme.mutedForeground)
+      Image(lucide: .ellipsis, size: 16).foregroundStyle(Theme.mutedForeground)
         .frame(width: Zoom.px(28), height: Zoom.px(28)).contentShape(Rectangle())
     }
     .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
@@ -430,7 +430,7 @@ struct SideSurfaceToggles: View {
 
   var body: some View {
     if thread.details.hasSubagents || thread.side == .agents {
-      PanelToggle(icon: "person.2", on: thread.side == .agents) {
+      PanelToggle(icon: .users, on: thread.side == .agents) {
         if thread.side == .agents { thread.closeSide() } else { thread.side = .agents }
       }
       .help("Toggle subagents panel").accessibilityLabel("Subagents")
@@ -464,19 +464,19 @@ extension PaletteCatalog {
     if thread.details.hasSubagents || !thread.overview.rows.isEmpty {
       items.append(
         PaletteItem(
-          id: "action:open-thread-subagents", title: "Show subagents", icon: .symbol("person.2"),
+          id: "action:open-thread-subagents", title: "Show subagents", icon: .symbol(.users),
           searchTerms: ["subagents", "agents", "lineage", "delegated", "children", "panel"], action: run(SideCommand.subagents)))
     }
     if thread.canSideChat {
       items.append(
         PaletteItem(
-          id: "action:new-side-chat", title: "New side chat", icon: .symbol("bubble.left.and.bubble.right"),
+          id: "action:new-side-chat", title: "New side chat", icon: .symbol(.messagesSquare),
           searchTerms: ["side chat", "side question", "btw", "ask", "fork"], action: run(SideCommand.sideChat)))
     }
     if thread.canHandOff {
       items.append(
         PaletteItem(
-          id: "action:hand-off-thread", title: "Continue on another machine", icon: .symbol("laptopcomputer.and.arrow.down"),
+          id: "action:hand-off-thread", title: "Continue on another machine", icon: .symbol(.monitorUp),
           searchTerms: ["hand off", "handoff", "move", "machine", "linked", "environment"], action: run(SideCommand.handoff)))
     }
     return items

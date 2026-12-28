@@ -52,7 +52,7 @@ struct MoveThreadSheet: View {
       TextField("Search projects", text: $query).textFieldStyle(.roundedBorder)
       List(targets, selection: $selected) { target in
         HStack(spacing: Zoom.px(8)) {
-          if target.id == Self.scratch { Image(systemName: "tray") } else { ProjectMonogram(name: target.title) }
+          if target.id == Self.scratch { Icon(.inbox, size: 14) } else { ProjectMonogram(name: target.title) }
           VStack(alignment: .leading, spacing: 1) {
             Text(target.title).lineLimit(1)
             Text(target.path).font(Theme.Text.xs2).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)

@@ -186,12 +186,27 @@ extension Image {
   }
 }
 
-/// `Label` has its own type named `Icon`.
-typealias LucideIcon = Icon
+extension Label where Title == Text, Icon == Image {
+  /// `Label("New thread", icon: .squarePen)`, in views and in menus. `nil` leaves a menu's icon column empty.
+  @MainActor init(_ title: some StringProtocol, icon: Lucide?, size: CGFloat = 14) {
+    self.init { Text(title) } icon: { icon.map { Image(lucide: $0, size: size) } ?? Image(nsImage: NSImage()) }
+  }
+}
 
-extension Label where Title == Text, Icon == LucideIcon {
-  /// `Label("New thread", icon: .squarePen)`. In a menu use `Label { … } icon: { Image(lucide:) }`.
-  init(_ title: some StringProtocol, icon: Lucide, size: CGFloat = 14) {
-    self.init { Text(title) } icon: { LucideIcon(icon, size: size) }
+extension Button where Label == SwiftUI.Label<Text, Image> {
+  @MainActor init(_ title: some StringProtocol, icon: Lucide, role: ButtonRole? = nil, action: @escaping () -> Void) {
+    self.init(role: role, action: action) { SwiftUI.Label(title, icon: icon) }
+  }
+}
+
+extension Toggle where Label == SwiftUI.Label<Text, Image> {
+  @MainActor init(_ title: some StringProtocol, icon: Lucide, isOn: Binding<Bool>) {
+    self.init(isOn: isOn) { SwiftUI.Label(title, icon: icon) }
+  }
+}
+
+extension ContentUnavailableView where Label == SwiftUI.Label<Text, Image>, Description == Text?, Actions == EmptyView {
+  @MainActor init(_ title: some StringProtocol, icon: Lucide, description: Text? = nil) {
+    self.init { SwiftUI.Label(title, icon: icon, size: 40) } description: { description }
   }
 }

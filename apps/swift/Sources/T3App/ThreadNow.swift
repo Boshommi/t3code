@@ -19,7 +19,7 @@ struct ThreadNow: View {
 
 /// One line with an icon and actions, in the composer banners' shape.
 struct ThreadNotice<Actions: View>: View {
-  let icon: String
+  let icon: Lucide
   let title: String
   var detail: String?
   var tint: Color = Theme.mutedForeground
@@ -27,7 +27,7 @@ struct ThreadNotice<Actions: View>: View {
 
   var body: some View {
     HStack(spacing: Zoom.px(8)) {
-      Image(systemName: icon).foregroundStyle(tint).accessibilityHidden(true)
+      Icon(icon, size: 14).foregroundStyle(tint).accessibilityHidden(true)
       VStack(alignment: .leading, spacing: 1) {
         Text(title).fontWeight(.medium).lineLimit(1).truncationMode(.tail)
         if let detail, !detail.isEmpty { Text(detail).foregroundStyle(Theme.mutedForeground).lineLimit(3) }
@@ -48,7 +48,7 @@ private struct UnresponsiveNotice: View {
 
   var body: some View {
     ThreadNotice(
-      icon: "exclamationmark.triangle", title: "Agent not responding to Stop",
+      icon: .triangleAlert, title: "Agent not responding to Stop",
       detail: "It may be short on memory. Force stop kills its processes.", tint: Theme.warning
     ) {
       if thread.can("threadForceStop") {
@@ -107,8 +107,8 @@ private struct BackgroundWorkNotice: View {
   var body: some View {
     VStack(alignment: .leading, spacing: Zoom.px(4)) {
       ThreadNotice(
-        icon: tasks[0].needsUser ? "person.crop.circle.badge.exclamationmark"
-          : tasks.allSatisfy { $0.kind != "subagent" } ? "terminal" : "circle.dotted",
+        icon: tasks[0].needsUser ? .userRound
+          : tasks.allSatisfy { $0.kind != "subagent" } ? .terminal : .circleDashed,
         title: title, detail: tasks[0].needsUser ? tasks.map(\.label).joined(separator: "\n") : nil,
         tint: tasks[0].needsUser ? Theme.info : Theme.mutedForeground
       ) {
@@ -184,10 +184,10 @@ private struct AttachedThreads: View {
       HStack(spacing: Zoom.px(6)) {
         ForEach(thread.attachedThreads) { reference in
           HStack(spacing: Zoom.px(4)) {
-            Image(systemName: "bubble.left.and.bubble.right").font(.scaled(10)).accessibilityHidden(true)
+            Icon(.messagesSquare, size: 12).accessibilityHidden(true)
             Text(reference.title).lineLimit(1)
             Button { thread.attachedThreads.removeAll { $0.id == reference.id } } label: {
-              Image(systemName: "xmark").font(.scaled(9, weight: .semibold))
+              Icon(.x, size: 12)
             }
             .buttonStyle(.plain).accessibilityLabel("Remove \(reference.title)")
           }

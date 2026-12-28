@@ -23,7 +23,7 @@ struct MarkdownCodeBlock: View {
           .lineLimit(1)
         Spacer(minLength: 0)
         if copied { Text("Copied").font(.scaled(11)) }
-        Button(copied ? "Copied" : "Copy code", systemImage: copied ? "checkmark" : "doc.on.doc", action: copy)
+        Button(copied ? "Copied" : "Copy code", icon: copied ? .check : .copy, action: copy)
           .labelStyle(.iconOnly)
           .buttonStyle(.borderless)
           .font(.scaled(11))

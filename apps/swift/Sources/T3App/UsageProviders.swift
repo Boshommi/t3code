@@ -14,7 +14,7 @@ struct UsageProvidersSection: View {
       Button {
         adding = true
       } label: {
-        Label("Add hub", systemImage: "plus").font(Theme.Text.xs)
+        Label("Add hub", icon: .plus).font(Theme.Text.xs)
       }
       .controlSize(.small)
     } content: {

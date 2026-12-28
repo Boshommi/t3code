@@ -159,6 +159,18 @@ extension NSColor {
     self.init(name: nil) { $0.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua ? dark : light }
   }
 
+  /// Tailwind's `/60` and SwiftUI's `opacity`. `withAlphaComponent` replaces the alpha that `border` and others already have.
+  func opacity(_ factor: CGFloat) -> NSColor {
+    NSColor(name: nil) { appearance in
+      var result = self
+      appearance.performAsCurrentDrawingAppearance {
+        let color = self.usingColorSpace(.extendedSRGB) ?? self
+        result = color.withAlphaComponent(color.alphaComponent * factor)
+      }
+      return result
+    }
+  }
+
   /// See `Color.tw`.
   static func tw(_ light: String, dark: String? = nil) -> NSColor {
     let resolve = { (name: String) in

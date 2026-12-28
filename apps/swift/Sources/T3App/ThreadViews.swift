@@ -70,7 +70,7 @@ struct ThreadView: View {
       let title = context.threadTitle(parent) ?? "Parent thread"
       segments.append(.init(id: "subagent-of", version: Self.hash(title), body: .widget {
         AnyView(
-          SystemDividerRow(icon: "cpu", label: "Subagent of", detail: title, actionLabel: "Open parent thread") {
+          SystemDividerRow(icon: .bot, label: "Subagent of", detail: title, actionLabel: "Open parent thread") {
             openThread(parent)
           })
       }))
@@ -347,22 +347,22 @@ struct ThreadView: View {
       .lineLimit(1)
     } trailing: {
       HStack(spacing: Zoom.px(4)) {
-        PanelToggle(icon: "sidebar.right", on: detailsInline ? showingDetails : showingDetailsPopover) {
+        PanelToggle(icon: .squareMenu, on: detailsInline ? showingDetails : showingDetailsPopover) {
           if detailsInline { showingDetails.toggle() } else { showingDetailsPopover.toggle() }
         }
         .help("Toggle thread details")
         .accessibilityLabel("Thread details")
         .popover(isPresented: $showingDetailsPopover, arrowEdge: .bottom) { detailsPanel }
         SideSurfaceToggles(thread: model)
-        PanelToggle(icon: "rectangle.bottomthird.inset.filled", on: shell != nil) {
+        PanelToggle(icon: .panelBottom, on: shell != nil) {
           shell = shell == nil ? terminal() : nil
         }
         .help("Toggle terminal drawer (\(Shortcuts.shared.label("terminal.toggle") ?? ""))")
         .accessibilityLabel("Terminal")
-        PanelToggle(icon: "folder", on: showingPreview && panelSurface == .files) { togglePanel(.files) }
+        PanelToggle(icon: .folder, on: showingPreview && panelSurface == .files) { togglePanel(.files) }
           .help("Toggle files panel")
           .accessibilityLabel("Files")
-        PanelToggle(icon: "rectangle.righthalf.inset.filled", on: showingPreview && panelSurface == .browser) { togglePanel(.browser) }
+        PanelToggle(icon: .panelRight, on: showingPreview && panelSurface == .browser) { togglePanel(.browser) }
           .help("Toggle browser panel (\(Shortcuts.shared.label("preview.toggle") ?? ""))")
           .accessibilityLabel("Browser")
       }
@@ -518,7 +518,7 @@ struct ThreadView: View {
 
   private var findBar: some View {
     HStack(spacing: Zoom.px(6)) {
-      Image(systemName: "magnifyingglass").foregroundStyle(.secondary).accessibilityHidden(true)
+      Icon(.search, size: 14).foregroundStyle(.secondary).accessibilityHidden(true)
       TextField("Find in thread", text: $findQuery)
         .textFieldStyle(.roundedBorder)
         .focused($findFocused)
@@ -529,10 +529,10 @@ struct ThreadView: View {
         }
       Text(found.total == 0 ? (findQuery.isEmpty ? "" : "No matches") : "\(found.index + 1) of \(found.total)")
         .font(.ui(.caption)).foregroundStyle(.secondary).monospacedDigit()
-      Button { Task { found = await model.find(findQuery, index: (found.index - 1 + found.total) % max(found.total, 1)) } } label: { Image(systemName: "chevron.up") }
+      Button { Task { found = await model.find(findQuery, index: (found.index - 1 + found.total) % max(found.total, 1)) } } label: { Icon(.chevronUp, size: 14) }
         .disabled(found.total == 0)
         .accessibilityLabel("Previous match")
-      Button { Task { found = await model.find(findQuery, index: (found.index + 1) % max(found.total, 1)) } } label: { Image(systemName: "chevron.down") }
+      Button { Task { found = await model.find(findQuery, index: (found.index + 1) % max(found.total, 1)) } } label: { Icon(.chevronDown, size: 14) }
         .disabled(found.total == 0)
         .accessibilityLabel("Next match")
       Button("Done") {
@@ -554,22 +554,22 @@ struct ThreadView: View {
   /// MessagesTimeline.tsx hover actions: "Edit from here" and copy on a
   /// prompt; copy and fork on a finished reply. The context menu has the same.
   private func messageActions(_ row: TranscriptRow) -> [MessageActionsBar.Action] {
-    let copy = MessageActionsBar.Action(label: "Copy message", icon: "doc.on.doc") {
+    let copy = MessageActionsBar.Action(label: "Copy message", icon: .copy) {
       NSPasteboard.general.clearContents()
       NSPasteboard.general.setString(row.body, forType: .string)
     }
     if row.kind == .user {
       let edit = model.extras.revertTargets[row.id] != nil && !model.running
-      return (edit ? [.init(label: "Edit from here", icon: "arrow.uturn.backward") { rewinding = row }] : []) + [copy]
+      return (edit ? [.init(label: "Edit from here", icon: .pencil) { rewinding = row }] : []) + [copy]
     }
     let pinned = model.isPinned(row, environmentId: context.environmentId)
-    let pin = MessageActionsBar.Action(label: pinned ? "Unpin response" : "Pin response", icon: pinned ? "pin.slash" : "pin") {
+    let pin = MessageActionsBar.Action(label: pinned ? "Unpin response" : "Pin response", icon: pinned ? .pinOff : .pin) {
       model.togglePin(row, environmentId: context.environmentId)
     }
     guard !model.running, !model.extras.isProviderSubagent else { return row.messageId == nil ? [copy] : [copy, pin] }
     return [
       copy, pin,
-      .init(label: "Fork from this response", icon: "arrow.triangle.branch") {
+      .init(label: "Fork from this response", icon: .gitFork) {
         Task { if let id = await model.fork(runId: row.runId, sourceThreadId: row.sourceThreadId) { model.app?.open(threadId: id) } }
       },
     ]
@@ -607,7 +607,7 @@ struct ThreadView: View {
       var segments: [TranscriptDocument.Segment] = []
       if row.user?.freshContext == true {
         segments.append(.init(id: row.id + "#session", version: 0, body: .widget {
-          AnyView(SystemDividerRow(icon: "sparkles", label: "New session"))
+          AnyView(SystemDividerRow(icon: .eraser, label: "New session"))
         }))
       }
       if let line = row.foreignLine(threadTitle: context.threadTitle) {
@@ -707,12 +707,12 @@ struct ThreadView: View {
   @ViewBuilder private func dividerRow(_ row: TranscriptRow) -> some View {
     if row.isInterruption, row.runId != nil, row.runId == model.extras.resumableRunId, !model.running {
       SystemDividerRow(
-        icon: "xmark", label: row.title, detail: row.body, danger: true, actionLabel: "Resume thread",
+        icon: .x, label: row.title, detail: row.body, danger: true, actionLabel: "Resume thread",
         actionText: "Resume"
       ) { Task { await model.resume() } }
     } else if let handoff = row.handoff {
       SystemDividerRow(
-        icon: "arrow.left.arrow.right", label: row.title, danger: row.danger,
+        icon: .arrowRightLeft, label: row.title, danger: row.danger,
         accessory: AnyView(
           HStack(spacing: Zoom.px(6)) {
             ForEach(Array(handoff.from.enumerated()), id: \.offset) { index, selection in
@@ -721,17 +721,17 @@ struct ThreadView: View {
                 if index < handoff.from.count - 1 { Text(",") }
               }
             }
-            if !handoff.from.isEmpty { Image(systemName: "arrow.right").font(.scaled(10)) }
+            if !handoff.from.isEmpty { Icon(.arrowRight, size: 12) }
             HandoffEndpoint(selection: handoff.to, providers: providers)
           }
           .opacity(0.7)))
     } else if let linked = row.linkedThreadId {
       SystemDividerRow(
-        icon: "arrow.triangle.branch", label: row.title, detail: row.body, danger: row.danger,
+        icon: .gitFork, label: row.title, detail: row.body, danger: row.danger,
         actionLabel: row.title == "Forked from conversation" ? "Open source conversation" : "Open fork"
       ) { openThread(linked) }
     } else {
-      SystemDividerRow(icon: row.isInterruption ? "xmark" : "minus", label: row.title, detail: row.body, danger: row.danger)
+      SystemDividerRow(icon: row.isInterruption ? .x : .minus, label: row.title, detail: row.body, danger: row.danger)
     }
   }
 }
@@ -748,7 +748,7 @@ struct TurnFoldRow: View {
       Button(action: toggle) {
         HStack(spacing: Zoom.px(4)) {
           Text(label).monospacedDigit()
-          Image(systemName: expanded ? "chevron.down" : "chevron.right").font(.scaled(10, weight: .semibold))
+          Icon(expanded ? .chevronDown : .chevronRight, size: 12)
         }
         .font(.scaled(14))
         .foregroundStyle(hovering ? Theme.foreground : Theme.mutedForeground)
@@ -766,15 +766,14 @@ struct TurnFoldRow: View {
 
 /// The header's ghost toggles (PanelLayoutControls): a filled square when on.
 struct PanelToggle: View {
-  let icon: String
+  let icon: Lucide
   let on: Bool
   let action: () -> Void
   @State private var hovering = false
 
   var body: some View {
     Button(action: action) {
-      Image(systemName: icon)
-        .font(.scaled(14))
+      Icon(icon, size: 16)
         .foregroundStyle(on ? Theme.foreground : Theme.mutedForeground)
         .frame(width: Zoom.px(28), height: Zoom.px(28))
         .background(on || hovering ? Theme.accent : .clear, in: RoundedRectangle(cornerRadius: Zoom.px(6)))
@@ -843,7 +842,7 @@ struct DraftView: View {
       .font(.scaled(14))
       .lineLimit(1)
     } trailing: {
-      PanelToggle(icon: "sidebar.right", on: detailsInline ? showingDetails : showingDetailsPopover) {
+      PanelToggle(icon: .squareMenu, on: detailsInline ? showingDetails : showingDetailsPopover) {
         if detailsInline { showingDetails.toggle() } else { showingDetailsPopover.toggle() }
       }
       .help("Toggle thread details")
@@ -886,14 +885,14 @@ struct DraftView: View {
     HStack(spacing: Zoom.px(12)) {
       Menu {
         Picker("Workspace", selection: $model.draftUsesWorktree) {
-          Label("Local checkout", systemImage: "folder").tag(false)
-          Label("New worktree", systemImage: "arrow.triangle.branch").tag(true)
+          Label("Local checkout", icon: .folder).tag(false)
+          Label("New worktree", icon: .folderGit2).tag(true)
         }
         .pickerStyle(.inline)
       } label: {
         Label(
           model.draftUsesWorktree ? "New worktree" : "Local checkout",
-          systemImage: model.draftUsesWorktree ? "arrow.triangle.branch" : "folder")
+          icon: model.draftUsesWorktree ? .folderGit2 : .folder)
       }
       Spacer(minLength: 0)
       if model.draftUsesWorktree {
@@ -903,7 +902,7 @@ struct DraftView: View {
           }
           .pickerStyle(.inline)
         } label: {
-          Label(model.draftBaseRef ?? "Branch", systemImage: "arrow.triangle.branch")
+          Label(model.draftBaseRef ?? "Branch", icon: .gitBranch)
         }
         .shortcutAnchor("composer.branch")
       }
@@ -917,9 +916,9 @@ struct DraftView: View {
   /// The draft's details card: where the thread will run.
   private var details: some View {
     VStack(alignment: .leading, spacing: 0) {
-      DetailsRow(icon: "laptopcomputer", title: serverLabel ?? model.label)
+      DetailsRow(icon: .laptop, title: serverLabel ?? model.label)
       if let cwd = model.project(projectId)?["workspaceRoot"]?.string, let editor {
-        DetailsRow(icon: "arrow.up.forward.app", title: "Open in \(ThreadDetailsPanel.editorLabel(editor))") {
+        DetailsRow(icon: .externalLink, title: "Open in \(ThreadDetailsPanel.editorLabel(editor))") {
           model.openInEditor(cwd: cwd, editor: editor)
         } menu: {
           ForEach(editors, id: \.self) { id in
@@ -964,11 +963,11 @@ struct ArchivedThreadsView: View {
       if let sections = model.archived {
         if sections.isEmpty {
           ContentUnavailableView(
-            "No archived threads", systemImage: "archivebox",
+            "No archived threads", icon: .archive,
             description: Text("Threads you archive stay here and can be restored at any time."))
         } else if sections.allSatisfy({ shown($0).isEmpty }) {
           ContentUnavailableView(
-            "No matching archived threads", systemImage: "magnifyingglass", description: Text("Try another title or project."))
+            "No matching archived threads", icon: .search, description: Text("Try another title or project."))
         } else {
           List {
             ForEach(sections.filter { !shown($0).isEmpty }) { section in
@@ -1031,7 +1030,7 @@ struct CommandRowView: View {
         expanded.toggle()
       } label: {
         HStack(spacing: Zoom.px(4)) {
-          Image(systemName: expanded ? "chevron.down" : "chevron.right").font(.scaled(9, weight: .semibold))
+          Icon(expanded ? .chevronDown : .chevronRight, size: 12)
           Text(row.title).font(Theme.Text.mono).lineLimit(expanded ? nil : 2)
         }
         .foregroundStyle(Theme.mutedForeground)
@@ -1079,7 +1078,7 @@ struct SubagentRowView: View {
   private func agentRow(_ row: TranscriptRow) -> some View {
     let status = row.agent?.status ?? ""
     return HStack(alignment: .top, spacing: Zoom.px(8)) {
-      Image(systemName: "arrow.triangle.branch").foregroundStyle(.purple)
+      Icon(.bot, size: 14).foregroundStyle(.purple)
       VStack(alignment: .leading, spacing: 2) {
         HStack(alignment: .firstTextBaseline, spacing: Zoom.px(8)) {
           Text(row.title).font(.ui(.callout)).lineLimit(3)
@@ -1114,7 +1113,7 @@ struct SubagentRowView: View {
     return VStack(alignment: .leading, spacing: Zoom.px(4)) {
       Button { expanded.toggle() } label: {
         HStack(spacing: Zoom.px(12)) {
-          Image(systemName: "arrow.triangle.branch").foregroundStyle(.purple)
+          Icon(.bot, size: 14).foregroundStyle(.purple)
           VStack(alignment: .leading, spacing: 1) {
             Text(label).font(.scaled(12, weight: .semibold))
             Text(summary).font(.scaled(11)).lineLimit(1)
@@ -1122,7 +1121,7 @@ struct SubagentRowView: View {
           }
           Spacer(minLength: 0)
           SubagentElapsed(status: active ? "running" : "completed", startedAt: start, completedAt: active ? nil : end)
-          Image(systemName: expanded ? "chevron.up" : "chevron.down").font(.scaled(11)).foregroundStyle(Theme.mutedForeground)
+          Icon(expanded ? .chevronUp : .chevronDown, size: 14).foregroundStyle(Theme.mutedForeground)
         }
         .padding(.vertical, Zoom.px(8))
         .foregroundStyle(Theme.foreground)
@@ -1211,7 +1210,7 @@ struct PlanRowView: View {
 
   var body: some View {
     VStack(alignment: .leading, spacing: Zoom.px(8)) {
-      Label("Proposed plan", systemImage: "list.bullet.clipboard").font(.ui(.subheadline).bold())
+      Label("Proposed plan", icon: .listTodo).font(.ui(.subheadline).bold())
       MarkdownView(text: row.body)
       if !row.streaming {
         HStack {

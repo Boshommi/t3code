@@ -67,7 +67,7 @@ struct SecretRequestCard: View {
   }
 
   var body: some View {
-    RequestCardSurface(icon: "key", title: request.label, trailing: request.privacyLabel, tint: Theme.info) {
+    RequestCardSurface(icon: .keyRound, title: request.label, trailing: request.privacyLabel, tint: Theme.info) {
       if !request.reason.isEmpty { Text(MarkdownCache.inline(request.reason)).fixedSize(horizontal: false, vertical: true) }
       if let page = request.page { Link(page.host ?? page.absoluteString, destination: page).help(page.absoluteString) }
       if !offered.isEmpty {
@@ -84,7 +84,7 @@ struct SecretRequestCard: View {
       } else {
         ForEach(request.inputs) { field($0) }
       }
-      Label(request.privacyNote, systemImage: "lock").font(Theme.Text.xs).foregroundStyle(Theme.mutedForeground)
+      Label(request.privacyNote, icon: .lock).font(Theme.Text.xs).foregroundStyle(Theme.mutedForeground)
       if let error { Text(error).foregroundStyle(Theme.error) }
       HStack(spacing: Zoom.px(8)) {
         Button("Save securely", action: send).buttonStyle(.borderedProminent).disabled(answer == nil)
@@ -113,7 +113,7 @@ struct SecretRequestCard: View {
           Button {
             if shown.remove(input.key) == nil { shown.insert(input.key) }
           } label: {
-            Image(systemName: visible ? "eye.slash" : "eye").frame(width: Zoom.px(20))
+            Icon(visible ? .eyeOff : .eye, size: 14).frame(width: Zoom.px(20))
           }
           .buttonStyle(.borderless)
           .help(visible ? "Hide" : "Show")
@@ -163,7 +163,7 @@ struct FeedbackRequestCard: View {
     let preview = item["preview"] ?? .null
     let conversation = item["conversationTrace"]
     let trace = includesConversation ? conversation : preview["trace"]
-    RequestCardSurface(icon: "paperplane", title: "Send this report to the T3 team?", tint: Theme.info) {
+    RequestCardSurface(icon: .send, title: "Send this report to the T3 team?", tint: Theme.info) {
       Text("This is everything that leaves your machine. Nothing is sent unless you press Send.")
         .foregroundStyle(Theme.mutedForeground).fixedSize(horizontal: false, vertical: true)
       Grid(alignment: .topLeading, horizontalSpacing: Zoom.px(12), verticalSpacing: Zoom.px(6)) {
@@ -252,7 +252,7 @@ struct MachineRequestCard: View {
   }
 
   var body: some View {
-    RequestCardSurface(icon: isLink ? "link" : "arrow.right.arrow.left", title: title, tint: Theme.info) {
+    RequestCardSurface(icon: isLink ? .link : .arrowRightLeft, title: title, tint: Theme.info) {
       if let reason = item["reason"]?.string ?? item["continuationPrompt"]?.string, !reason.isEmpty {
         Text(reason).fixedSize(horizontal: false, vertical: true)
       }

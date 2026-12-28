@@ -32,7 +32,7 @@ struct FileViewer: View {
         Button { quote() } label: {
           Label(
             selection.lines.count == 1 ? "Quote L\(selection.lines.lowerBound)" : "Quote L\(selection.lines.lowerBound)–\(selection.lines.upperBound)",
-            systemImage: "text.quote")
+            icon: .quote)
         }
         .font(Theme.Text.xs).fixedSize()
         .help("Quote the selected lines in the composer")
@@ -41,23 +41,23 @@ struct FileViewer: View {
         Button {
           document.showsSource.toggle()
         } label: {
-          Label(document.showsSource ? "Show preview" : "Show source", systemImage: document.showsSource ? "eye" : "chevron.left.forwardslash.chevron.right")
+          Label(document.showsSource ? "Show preview" : "Show source", icon: document.showsSource ? .eye : .code2)
             .labelStyle(.iconOnly)
         }
         .help(document.showsSource ? "Show preview" : "Show source")
       }
       if document.kind == .html {
-        Button { Task { await openPage() } } label: { Label("Open in browser panel", systemImage: "globe").labelStyle(.iconOnly) }
+        Button { Task { await openPage() } } label: { Label("Open in browser panel", icon: .globe).labelStyle(.iconOnly) }
           .help("Open in browser panel")
       }
       if case .text = document.content, !rendered {
-        Toggle(isOn: $wraps) { Label("Wrap lines", systemImage: "text.word.spacing").labelStyle(.iconOnly) }
+        Toggle(isOn: $wraps) { Label("Wrap lines", icon: .textWrap).labelStyle(.iconOnly) }
           .toggleStyle(.button).help("Wrap lines")
       }
       Menu {
         FileActions(files: files, source: document.source)
       } label: {
-        Label("File actions", systemImage: "ellipsis.circle").labelStyle(.iconOnly)
+        Label("File actions", icon: .ellipsis).labelStyle(.iconOnly)
       }
       .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize().help("File actions")
     }
@@ -71,7 +71,7 @@ struct FileViewer: View {
       Text("Loading…").foregroundStyle(Theme.mutedForeground)
     case .failed(let message):
       ContentUnavailableView {
-        Label("Can’t show this file", systemImage: "doc.questionmark")
+        Label("Can’t show this file", icon: .file)
       } description: {
         Text(message)
       } actions: {
@@ -80,7 +80,7 @@ struct FileViewer: View {
       }
     case .remote:
       ContentUnavailableView {
-        Label(document.source.name, systemImage: "doc")
+        Label(document.source.name, icon: .file)
       } description: {
         Text("This file is on another computer. Download it to preview it here.")
       } actions: {

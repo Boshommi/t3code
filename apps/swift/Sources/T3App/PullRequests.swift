@@ -41,7 +41,7 @@ struct PullRequestDetailView: View {
           ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
         } else {
           ContentUnavailableView {
-            Label("Could not load this pull request", systemImage: "arrow.triangle.pull")
+            Label("Could not load this pull request", icon: .gitPullRequestArrow)
           } description: {
             Text(model.error ?? "").textSelection(.enabled)
           } actions: {
@@ -155,21 +155,21 @@ struct PullRequestDetailView: View {
     state == "merged" ? "merged" : state == "closed" ? "wanted to merge" : "wants to merge"
   }
 
-  static func checkIcon(_ status: String?) -> String {
+  static func checkIcon(_ status: String?) -> Lucide {
     switch status {
-    case "success", "passing": "checkmark.circle.fill"
-    case "failure", "failing": "xmark.circle.fill"
-    case "skipped", "neutral", "cancelled": "minus.circle"
-    case "action-required": "exclamationmark.circle.fill"
-    default: "clock"
+    case "success", "passing": .circleCheck
+    case "failure", "failing": .circleX
+    case "skipped", "neutral", "cancelled": .circleSlash
+    case "action-required": .circleAlert
+    default: .circleDashed
     }
   }
 
   static func checkColor(_ status: String?) -> Color {
     switch checkIcon(status) {
-    case "checkmark.circle.fill": Theme.success
-    case "xmark.circle.fill": Theme.error
-    case "exclamationmark.circle.fill": Theme.warning
+    case .circleCheck: Theme.success
+    case .circleX: Theme.error
+    case .circleAlert: Theme.warning
     default: .secondary
     }
   }

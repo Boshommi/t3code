@@ -65,7 +65,7 @@ struct LimitStopBanner: View {
     TimelineView(.explicit([.distantPast] + [stop.resetDate].compactMap { $0 })) { _ in
       let now = Date()
       let passed = stop.resetDate.map { $0 <= now } ?? false
-      ComposerNotice(icon: "gauge.with.dots.needle.67percent", title: stop.title, detail: stop.detail(now: now), tint: Theme.warning) {
+      ComposerNotice(icon: .gauge, title: stop.title, detail: stop.detail(now: now), tint: Theme.warning) {
         HStack(spacing: Zoom.px(12)) {
           if stop.canSchedule, thread.pendingRequests.isEmpty, let resetAt = stop.resetAt {
             let snoozed = stop.snoozed && !passed

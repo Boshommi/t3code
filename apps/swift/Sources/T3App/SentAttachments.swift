@@ -38,7 +38,7 @@ struct SentAttachments: View {
   }
 
   private func chip(_ file: AttachmentRef) -> some View {
-    Label(file.pasted ? "Pasted text" : file.name, systemImage: "doc").font(Theme.Text.xs).lineLimit(1)
+    Label(file.pasted ? "Pasted text" : file.name, icon: .file).font(Theme.Text.xs).lineLimit(1)
       .padding(Zoom.px(6)).background(Theme.muted, in: RoundedRectangle(cornerRadius: Theme.Radius.md))
   }
 }
@@ -86,7 +86,7 @@ private struct FileCard: View {
 
   var body: some View {
     HStack(spacing: Zoom.px(10)) {
-      Image(systemName: attachment.pasted ? "doc.plaintext" : "doc").font(.scaled(18)).foregroundStyle(Theme.mutedForeground)
+      Icon(attachment.pasted ? .fileText : .file, size: 20).foregroundStyle(Theme.mutedForeground)
       VStack(alignment: .leading, spacing: 2) {
         Text(attachment.pasted ? "Pasted text" : attachment.name).fontWeight(.medium).lineLimit(1).truncationMode(.middle)
         if !detail.isEmpty { Text(detail).font(Theme.Text.xs).foregroundStyle(Theme.mutedForeground) }

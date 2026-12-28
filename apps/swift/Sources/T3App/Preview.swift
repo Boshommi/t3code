@@ -534,10 +534,10 @@ struct PreviewPanel: View {
                 Button { model.selected = tabId } label: {
                   HStack(spacing: 4) {
                     if tab["runtime"]?.string == "server" {
-                      Image(systemName: "server.rack").font(.caption2).accessibilityLabel("Server browser")
+                      Icon(.server, size: 12).accessibilityLabel("Server browser")
                     }
                     if tab["profileId"]?.string == "incognito" {
-                      Image(systemName: "eyeglasses").font(.caption2).accessibilityLabel("Incognito")
+                      Icon(Lucide("hat-glasses"), size: 12).accessibilityLabel("Incognito")
                     }
                     Text(Self.label(tab)).lineLimit(1).frame(maxWidth: 140)
                   }
@@ -545,7 +545,7 @@ struct PreviewPanel: View {
                 }
                 .buttonStyle(.plain)
                 .accessibilityAddTraits(tabId == model.selected ? .isSelected : [])
-                Button("Close tab", systemImage: "xmark") { Task { await model.close(tabId) } }
+                Button("Close tab", icon: .x) { Task { await model.close(tabId) } }
                   .labelStyle(.iconOnly).font(.caption2).help("Close tab")
               }
               .font(.caption)
@@ -577,7 +577,7 @@ struct PreviewPanel: View {
           }
           .disabled(profiles.user.isEmpty)
         } label: {
-          Label("New tab", systemImage: "plus").labelStyle(.iconOnly)
+          Label("New tab", icon: .plus).labelStyle(.iconOnly)
         } primaryAction: {
           Task { await model.open("", profileId: BrowserProfiles.defaultId == "default" ? nil : BrowserProfiles.defaultId) }
         }
@@ -600,7 +600,7 @@ struct PreviewPanel: View {
         }
         .padding(8)
         ContentUnavailableView(
-          "No browser tabs", systemImage: "globe",
+          "No browser tabs", icon: .globe,
           description: Text("Open a page here, or ask the agent to open one."))
         // Fills the panel, so the tab bar and address field stay at the top.
         .frame(maxHeight: .infinity)
@@ -614,7 +614,7 @@ struct PreviewPanel: View {
             NSPasteboard.general.clearContents()
             NSPasteboard.general.setString(artifact.path, forType: .string)
           }
-          Button("Dismiss", systemImage: "xmark") { model.artifact = nil }.labelStyle(.iconOnly)
+          Button("Dismiss", icon: .x) { model.artifact = nil }.labelStyle(.iconOnly)
         }
         .font(.caption).buttonStyle(.borderless).padding(8).background(.bar)
       }
@@ -685,7 +685,7 @@ struct PreviewViewMenu: View {
       Button("Clear Cookies") { clear("cookies") }
       Button("Clear Cache") { clear("cache") }
     } label: {
-      Label("View options", systemImage: "ellipsis.circle").labelStyle(.iconOnly)
+      Label("View options", icon: .ellipsis).labelStyle(.iconOnly)
     }
     .menuStyle(.borderlessButton).fixedSize().help("View options")
   }
@@ -735,25 +735,25 @@ private struct LocalTabView: View {
   var body: some View {
     VStack(spacing: 0) {
       HStack(spacing: 6) {
-        Button { browser.webView.goBack() } label: { Image(systemName: "chevron.left") }.disabled(!browser.canGoBack)
+        Button { browser.webView.goBack() } label: { Icon(.arrowLeft, size: 14) }.disabled(!browser.canGoBack)
           .accessibilityLabel("Back")
-        Button { browser.webView.goForward() } label: { Image(systemName: "chevron.right") }.disabled(!browser.canGoForward)
+        Button { browser.webView.goForward() } label: { Icon(.arrowRight, size: 14) }.disabled(!browser.canGoForward)
           .accessibilityLabel("Forward")
         Button { if browser.loading { browser.webView.stopLoading() } else { browser.webView.reload() } } label: {
-          Image(systemName: browser.loading ? "xmark" : "arrow.clockwise")
+          Icon(browser.loading ? .x : .refreshCw, size: 14)
         }
         .accessibilityLabel(browser.loading ? "Stop loading" : "Reload")
         TextField("URL", text: $address)
           .textFieldStyle(.roundedBorder)
           .focused($addressFocused)
           .onSubmit { browser.navigate(address) }
-        Button { pick() } label: { Image(systemName: "cursorarrow.rays") }
+        Button { pick() } label: { Icon(.mousePointerClick, size: 14) }
           .help(browser.picking ? "Picking: click an element, Esc cancels" : "Pick an element for the composer")
           .accessibilityLabel("Pick an element")
           .foregroundStyle(browser.picking ? Theme.primary : .primary)
-        Button { capture() } label: { Image(systemName: "camera") }.help("Screenshot").accessibilityLabel("Screenshot")
+        Button { capture() } label: { Icon(.camera, size: 14) }.help("Screenshot").accessibilityLabel("Screenshot")
         Button { record() } label: {
-          Image(systemName: browser.recording == nil ? "record.circle" : "stop.circle.fill")
+          Icon(browser.recording == nil ? .circleDot : .circleStop, size: 14)
             .foregroundStyle(browser.recording == nil ? Color.primary : Color.red)
         }
         .help(browser.recording == nil ? "Record" : "Stop recording")

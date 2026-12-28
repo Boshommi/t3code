@@ -51,7 +51,7 @@ struct ThreadIssueRows: View {
           if let ref = IssueRef(thread.issueLinks[index]) { row(thread.issueLinks[index], ref) }
         }
         if canLink {
-          DetailsRow(icon: "smallcircle.filled.circle", title: thread.issueLinks.isEmpty ? "Link an issue" : "Link another issue") {
+          DetailsRow(icon: .circleDot, title: thread.issueLinks.isEmpty ? "Link an issue" : "Link another issue") {
             linking = true
           }
           .popover(isPresented: $linking, arrowEdge: .leading) { IssueLinkPicker(thread: thread, environment: environment) }
@@ -178,7 +178,7 @@ struct IssueLinkPicker: View {
           Text(IssuePresentation.displayKey(entry)).font(Theme.Text.xs2).foregroundStyle(Theme.mutedForeground).lineLimit(1)
         }
         Spacer(minLength: 0)
-        if linked { Image(systemName: "checkmark").accessibilityLabel("Linked") }
+        if linked { Icon(.check, size: 14).accessibilityLabel("Linked") }
       }
       .padding(.vertical, Zoom.px(4))
       .contentShape(Rectangle())

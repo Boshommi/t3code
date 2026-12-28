@@ -46,7 +46,7 @@ extension TranscriptTextBuilder {
     }
     if !first { card.setWidth(style.px(8), type: .absoluteValueType, for: .margin, edge: .minY) }
     let small = style.font(11, mono: true)
-    let title = NSMutableAttributedString(attributedString: symbol("text.quote", color: muted, size: 10))
+    let title = NSMutableAttributedString(attributedString: symbol(.quote, color: muted, size: 12))
     title.append(
       NSAttributedString(
         string: "\u{2002}" + quote.path, attributes: [.font: small, .foregroundColor: foreground, .toolTip: quote.path]))
@@ -70,7 +70,7 @@ extension TranscriptTextBuilder {
     func chip(_ label: String, help: String, url: URL? = nil, action: (() -> Void)? = nil) {
       var chip: [NSAttributedString.Key: Any] = [
         .font: style.font(12, weight: .medium), .foregroundColor: muted,
-        .backgroundColor: muted.withAlphaComponent(0.12), .toolTip: help,
+        .backgroundColor: muted.opacity(0.12), .toolTip: help,
       ]
       if let target = url ?? action.map({ link($0) }) { chip[.link] = target }
       content.append(NSAttributedString(string: "\u{00A0}\(label)\u{00A0}", attributes: chip))
@@ -115,13 +115,13 @@ extension TranscriptRow {
   /// Messages nobody typed into this thread: one line that opens to the whole text.
   func foreignLine(threadTitle: (String) -> String?) -> TranscriptLine? {
     guard let user else { return nil }
-    let icon: String
+    let icon: Lucide
     var thread: String?
     switch user.author {
     case .user, .guest: return nil
-    case .automation: icon = "clock.arrow.circlepath"
-    case .server: icon = "gearshape"
-    case .agent(let threadId, _): (icon, thread) = ("bubble.left.and.bubble.right", threadId)
+    case .automation: icon = .calendarClock
+    case .server: icon = .settings
+    case .agent(let threadId, _): (icon, thread) = (.messagesSquare, threadId)
     }
     var line = TranscriptLine(
       icon: icon, text: user.author.label(threadTitle: threadTitle) ?? "", detail: String(user.summary.prefix(160)), threadId: thread)

@@ -122,7 +122,7 @@ private struct ThemeCard: View {
           }
           Spacer(minLength: 0)
           if removable && hovered {
-            Button(action: remove) { Image(systemName: "trash").font(.system(size: 11)) }
+            Button(action: remove) { Icon(.trash2, size: 14) }
               .buttonStyle(.plain).foregroundStyle(Theme.mutedForeground).help("Remove \(palette.label)")
           }
         }

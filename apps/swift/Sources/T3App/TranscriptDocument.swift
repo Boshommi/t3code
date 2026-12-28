@@ -674,7 +674,7 @@ struct TranscriptDocument: NSViewRepresentable {
       let height = style.px(24)
       let gap = (layout?.spacing ?? 0) + style.px(28)
       let tables = tables(inSegment: index)
-      let copyTable = MessageActionsBar.Action(label: "Copy table", icon: "tablecells") { TableCopy.popUp(tables) }
+      let copyTable = MessageActionsBar.Action(label: "Copy table", icon: .table2) { TableCopy.popUp(tables) }
       actionsBar.rootView = MessageActionsBar(
         actions: segment.actions + (tables.isEmpty ? [] : [copyTable]), visible: true, alignment: segment.trailingActions ? .trailing : .leading)
       actionsBar.frame = NSRect(
@@ -906,7 +906,7 @@ private struct CiteButton: View {
 
   var body: some View {
     Button(action: action) {
-      Label("Cite", systemImage: "quote.opening").font(.scaled(12, weight: .medium))
+      Label("Cite", icon: .quote).font(.scaled(12, weight: .medium))
         .padding(.horizontal, Zoom.px(10)).padding(.vertical, Zoom.px(5))
         .glassCard(cornerRadius: Zoom.px(8))
     }

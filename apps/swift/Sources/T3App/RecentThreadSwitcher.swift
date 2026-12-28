@@ -136,7 +136,7 @@ struct RecentThreadOverlay: View {
     Button(action: action) {
       HStack(spacing: Zoom.px(8)) {
         if let status = RowStatus.glyph(thread) {
-          Image(systemName: status.icon).font(.scaled(11)).foregroundStyle(highlighted ? .white : status.color)
+          Icon(Lucide(symbol: status.icon), size: 14).foregroundStyle(highlighted ? .white : status.color)
             .accessibilityLabel(status.label)
         }
         Text(thread.title).lineLimit(1)

@@ -77,7 +77,7 @@ struct ComposerNotices: View {
     }
     if thread.freshSession {
       ComposerNotice(
-        icon: "sparkles", title: "Your next message starts a fresh session",
+        icon: .eraser, title: "Your next message starts a fresh session",
         detail: "The agent won't see earlier messages in this thread."
       ) {
         Button("Keep the current session") { thread.freshSession = false }
@@ -85,13 +85,13 @@ struct ComposerNotices: View {
     }
     // While idle the "Working" row already shows the send.
     if thread.uploading > 0, thread.running {
-      ComposerNotice(icon: "arrow.up.circle", title: "Uploading attachments, then sending…", detail: nil) { EmptyView() }
+      ComposerNotice(icon: .circleArrowUp, title: "Uploading attachments, then sending…", detail: nil) { EmptyView() }
     }
   }
 }
 
 struct ComposerNotice<Actions: View>: View {
-  let icon: String
+  let icon: Lucide
   let title: String
   let detail: String?
   var tint: Color?
@@ -99,7 +99,7 @@ struct ComposerNotice<Actions: View>: View {
 
   var body: some View {
     HStack(spacing: Zoom.px(8)) {
-      Image(systemName: icon).foregroundStyle(tint ?? Theme.mutedForeground)
+      Icon(icon, size: 14).foregroundStyle(tint ?? Theme.mutedForeground)
       VStack(alignment: .leading, spacing: Zoom.px(2)) {
         Text(title).font(Theme.Text.sm.weight(.medium)).foregroundStyle(Theme.foreground)
         if let detail { Text(detail).font(Theme.Text.xs).foregroundStyle(Theme.mutedForeground) }

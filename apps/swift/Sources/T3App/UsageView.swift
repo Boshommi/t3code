@@ -168,7 +168,7 @@ struct UsageView: View {
       Button {
         Task { await refresh() }
       } label: {
-        Image(systemName: "arrow.clockwise").font(.scaled(13, weight: .medium))
+        Icon(.refreshCw, size: 16)
       }
       .buttonStyle(.borderless)
       .disabled(refreshing)
@@ -185,7 +185,7 @@ struct UsageView: View {
   private func filterLabel(_ text: String) -> some View {
     HStack(spacing: Zoom.px(4)) {
       Text(text).fontWeight(.medium).foregroundStyle(Theme.foreground)
-      Image(systemName: "chevron.down").font(.scaled(9, weight: .semibold)).foregroundStyle(Theme.mutedForeground)
+      Icon(.chevronDown, size: 12).foregroundStyle(Theme.mutedForeground)
     }
     .contentShape(Rectangle())
   }
@@ -378,7 +378,7 @@ private struct UsageOverview: View {
           Text([filtersModels ? nil : "\(UsageFormat.count(usage.sessions)) sessions", tokens ? nil : "API estimate"]
             .compactMap { $0 }.joined(separator: " · "))
           if !tokens && usage.unpricedShare > 0 {
-            Image(systemName: "info.circle")
+            Icon(.info, size: 14)
               .help("API estimate excludes \(UsageFormat.percent(usage.unpricedShare)) unpriced records.")
           }
         }
@@ -415,18 +415,18 @@ private struct UsageOverview: View {
     VStack(alignment: .leading, spacing: Zoom.px(10)) {
       heading("Totals")
       HStack(spacing: Zoom.px(10)) {
-        tile("Processed tokens", UsageFormat.tokens(usage.totalTokens), icon: "sum")
-        tile("Cached input", UsageFormat.tokens(usage.cachedInputTokens), icon: "arrow.triangle.2.circlepath")
-        tile("Uncached input", UsageFormat.tokens(usage.uncachedInputTokens), icon: "arrow.down.circle")
-        tile("Output", UsageFormat.tokens(usage.outputTokens), icon: "arrow.up.circle")
-        tile("Cache savings", UsageFormat.usd(usage.cacheSavings), icon: "leaf")
+        tile("Processed tokens", UsageFormat.tokens(usage.totalTokens), icon: Lucide("sigma"))
+        tile("Cached input", UsageFormat.tokens(usage.cachedInputTokens), icon: .database)
+        tile("Uncached input", UsageFormat.tokens(usage.uncachedInputTokens), icon: .download)
+        tile("Output", UsageFormat.tokens(usage.outputTokens), icon: .circleArrowUp)
+        tile("Cache savings", UsageFormat.usd(usage.cacheSavings), icon: Lucide("leaf"))
       }
     }
   }
 
-  private func tile(_ label: String, _ value: String, icon: String) -> some View {
+  private func tile(_ label: String, _ value: String, icon: Lucide) -> some View {
     VStack(alignment: .leading, spacing: Zoom.px(4)) {
-      Label(label, systemImage: icon).font(Theme.Text.xs).foregroundStyle(Theme.mutedForeground).lineLimit(1)
+      Label(label, icon: icon).font(Theme.Text.xs).foregroundStyle(Theme.mutedForeground).lineLimit(1)
       Text(value).font(.scaled(16, weight: .medium)).monospacedDigit().foregroundStyle(Theme.foreground).lineLimit(1)
     }
     .frame(maxWidth: .infinity, alignment: .leading)
@@ -679,7 +679,7 @@ private struct UsageLimitsSection: View {
           Button {
             if let url = URL(string: link.url) { NSWorkspace.shared.open(url) }
           } label: {
-            Label("Manage usage", systemImage: "arrow.up.right.square")
+            Label("Manage usage", icon: .externalLink)
           }
           .controlSize(.small)
         }
@@ -689,7 +689,7 @@ private struct UsageLimitsSection: View {
         Label {
           VStack(alignment: .leading, spacing: Zoom.px(4)) { ForEach(notices, id: \.self) { Text($0) } }
         } icon: {
-          Image(systemName: "exclamationmark.triangle").foregroundStyle(Theme.warning)
+          Icon(.triangleAlert, size: 14).foregroundStyle(Theme.warning)
         }
         .font(Theme.Text.sm)
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -715,7 +715,7 @@ private struct LimitWindowCard: View {
             Text("\(window.remainingPercent)%").font(.scaled(30, weight: .semibold)).monospacedDigit()
             Text("left").font(Theme.Text.sm).foregroundStyle(Theme.mutedForeground)
             if let pace = window.pace {
-              Image(systemName: pace.icon).font(.scaled(12)).foregroundStyle(Theme.mutedForeground).help(pace.label)
+              Icon(pace.icon, size: 14).foregroundStyle(Theme.mutedForeground).help(pace.label)
             }
           }
           if window.columns.count > 1, let next = window.resets.first(where: { $0.restoresPercent > 0 }) {
@@ -782,7 +782,7 @@ private struct LimitSegment: View {
           HStack(spacing: Zoom.px(4)) {
             if let resetsIn {
               if resetsIn.hasPrefix("resets in ") {
-                Image(systemName: "arrow.clockwise")
+                Icon(.refreshCw, size: 14)
                 Text(resetsIn.dropFirst("resets in ".count))
               } else {
                 Text(resetsIn)
@@ -790,7 +790,7 @@ private struct LimitSegment: View {
             }
             if resetsIn != nil && credits > 0 { Text("·").foregroundStyle(Theme.mutedForeground) }
             if credits > 0 {
-              Image(systemName: "ticket")
+              Icon(.ticket, size: 14)
               Text("\(credits)").fontWeight(.semibold)
             }
           }

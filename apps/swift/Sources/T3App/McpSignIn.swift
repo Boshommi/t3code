@@ -42,14 +42,14 @@ struct McpSignInRow: View {
     let allowed = target.providerThreadId != nil && SessionScopes.shared.allows("orchestration:operate", on: connection)
     let mayChange = SessionScopes.shared.allows("settings:write", on: connection)
     if target.requested, !done, !off {
-      RequestCardSurface(icon: "person.badge.key", title: "Sign in to \(target.server)", tint: Theme.info) {
+      RequestCardSurface(icon: .keyRound, title: "Sign in to \(target.server)", tint: Theme.info) {
         Text("The agent needs this sign-in to use the server. You'll finish it in your browser.")
           .foregroundStyle(Theme.mutedForeground).fixedSize(horizontal: false, vertical: true)
         if allowed { Button("Sign in", action: signIn).buttonStyle(.borderedProminent) }
       }
     } else {
       HStack(alignment: .firstTextBaseline, spacing: Zoom.px(8)) {
-        Image(systemName: done ? "checkmark.circle" : line.icon).accessibilityHidden(true)
+        Icon(done ? .circleCheck : line.icon, size: 14).accessibilityHidden(true)
         Text(done ? "Signed in to \(target.server)" : line.text).fontWeight(.medium).fixedSize(horizontal: false, vertical: true)
         if off {
           Text("Turned off")

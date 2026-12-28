@@ -5,7 +5,7 @@ import T3Core
 /// TimelineSystemDivider.tsx: a centered label between two hairlines, as a
 /// pill button when it has an action.
 struct SystemDividerRow: View {
-  let icon: String
+  let icon: Lucide
   let label: String
   var detail = ""
   var danger = false
@@ -49,7 +49,7 @@ struct SystemDividerRow: View {
 
   private var content: some View {
     HStack(spacing: Zoom.px(6)) {
-      Image(systemName: icon).font(.scaled(10, weight: .semibold)).accessibilityHidden(true)
+      Icon(icon, size: 12).accessibilityHidden(true)
       Text(label).fontWeight(.medium).fixedSize()
       if let accessory {
         accessory
@@ -73,7 +73,7 @@ struct SystemDividerRow: View {
 struct MessageActionsBar: View {
   struct Action: Identifiable {
     let label: String
-    let icon: String
+    let icon: Lucide
     let run: () -> Void
     var id: String { label }
   }
@@ -86,8 +86,7 @@ struct MessageActionsBar: View {
     HStack(spacing: Zoom.px(2)) {
       ForEach(actions) { action in
         Button(action: action.run) {
-          Image(systemName: action.icon)
-            .font(.scaled(12))
+          Icon(action.icon, size: 14)
             .frame(width: Zoom.px(24), height: Zoom.px(24))
             .contentShape(Rectangle())
         }
@@ -112,7 +111,7 @@ struct ReconnectingBanner: View {
 
   var body: some View {
     HStack(spacing: Zoom.px(8)) {
-      Image(systemName: "wifi.exclamationmark").foregroundStyle(Theme.warning).accessibilityHidden(true)
+      Icon(.wifiOff, size: 14).foregroundStyle(Theme.warning).accessibilityHidden(true)
       Text("\(label) is reconnecting").fontWeight(.medium)
       if !detail.isEmpty {
         Text(detail).foregroundStyle(Theme.mutedForeground).lineLimit(1).truncationMode(.tail)
@@ -155,7 +154,7 @@ struct SubagentFooterBar: View {
       Spacer(minLength: 0)
       Text("Runs on its own").foregroundStyle(Theme.mutedForeground)
       if let openParent {
-        Button("Open parent", systemImage: "arrow.up.left", action: openParent)
+        Button("Open parent", icon: .arrowUpLeft, action: openParent)
           .buttonStyle(.borderless)
       }
     }

@@ -50,14 +50,14 @@ struct SidebarIconButton: View {
   let icon: String
   let label: String
   var size: CGFloat = 32
-  var glyph: LucideGlyph.Kind?
+  var glyph: Lucide?
   let action: () -> Void
   @State private var hovered = false
 
   var body: some View {
     Button(action: action) {
       Group {
-        if let glyph { LucideGlyph(kind: glyph).icon(size: Zoom.px(16)) } else { Image(systemName: icon).font(.scaled(14)) }
+        if let glyph { Icon(glyph) } else { Image(systemName: icon).font(.scaled(14)) }
       }
         .foregroundStyle(hovered ? Theme.foreground : Theme.mutedForeground.opacity(0.75))
         .frame(width: Zoom.px(size), height: Zoom.px(size))

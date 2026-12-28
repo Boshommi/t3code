@@ -22,13 +22,13 @@ struct HandoffNotice: View {
     switch handoff["state"]?.string {
     case "pending":
       ThreadNotice(
-        icon: "laptopcomputer.and.arrow.down", title: "Moving to \(machine) when this turn ends",
+        icon: .monitorUp, title: "Moving to \(machine) when this turn ends",
         detail: "Sending a message keeps it here instead."
       ) { Button("Keep it here", action: cancel).disabled(busy) }
-    case "departing": ThreadNotice(icon: "laptopcomputer.and.arrow.down", title: "Moving to \(machine)…") {}
+    case "departing": ThreadNotice(icon: .monitorUp, title: "Moving to \(machine)…") {}
     case "departed":
       ThreadNotice(
-        icon: "laptopcomputer.and.arrow.down", title: "This thread continues on \(machine)", detail: "This copy is read-only."
+        icon: .monitorUp, title: "This thread continues on \(machine)", detail: "This copy is read-only."
       ) {
         if let there = handoff["environmentId"]?.string.flatMap({ AppState.shown?.machine(id: $0) }),
           let id = handoff["threadId"]?.string
@@ -38,7 +38,7 @@ struct HandoffNotice: View {
       }
     case "failed":
       ThreadNotice(
-        icon: "exclamationmark.triangle", title: "Could not move to \(machine)", detail: handoff["lastError"]?.string,
+        icon: .triangleAlert, title: "Could not move to \(machine)", detail: handoff["lastError"]?.string,
         tint: Theme.error
       ) {
         if thread.canHandOff { Button("Try again") { Shortcuts.shared.menu(SideCommand.handoff) } }

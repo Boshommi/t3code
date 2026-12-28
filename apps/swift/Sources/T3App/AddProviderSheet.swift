@@ -85,7 +85,7 @@ struct AddProviderSheet: View {
       Text("Add an account or configure a provider on \(model.label).").font(Theme.Text.sm).foregroundStyle(Theme.mutedForeground)
       HStack(spacing: 6) {
         ForEach(Array(steps.enumerated()), id: \.offset) { index, title in
-          if index > 0 { Image(systemName: "chevron.right").font(.system(size: 9)).foregroundStyle(Theme.mutedForeground) }
+          if index > 0 { Icon(.chevronRight, size: 12).foregroundStyle(Theme.mutedForeground) }
           Text(title).font(Theme.Text.xs.weight(index == step ? .semibold : .regular))
             .foregroundStyle(index == step ? Theme.foreground : Theme.mutedForeground)
         }
@@ -157,7 +157,7 @@ struct AddProviderSheet: View {
             .padding(.horizontal, 6).padding(.vertical, 1).background(Theme.warning.opacity(0.12), in: Capsule())
         }
         if selected {
-          Image(systemName: "checkmark.circle.fill").foregroundStyle(Theme.primary)
+          Icon(.circleCheck, size: 14).foregroundStyle(Theme.primary)
         }
       }
       .padding(.horizontal, 12)
@@ -461,7 +461,7 @@ struct AcpRegistrySearch: View {
     VStack(alignment: .leading, spacing: 10) {
       HStack(spacing: 8) {
         HStack(spacing: 6) {
-          Image(systemName: "magnifyingglass").foregroundStyle(Theme.mutedForeground)
+          Icon(.search, size: 14).foregroundStyle(Theme.mutedForeground)
           TextField("", text: $query, prompt: Text("Search agents…"))
             .textFieldStyle(.plain)
             .onSubmit { submitted = query.trimmingCharacters(in: .whitespaces) }
@@ -523,7 +523,7 @@ struct AcpRegistrySearch: View {
         }
       }
       Spacer(minLength: 8)
-      if let about { SettingsIconButton(icon: "arrow.up.right.square", label: "About \(name)") { openExternal(about) } }
+      if let about { SettingsIconButton(icon: .externalLink, label: "About \(name)") { openExternal(about) } }
       Button(added ? "Added" : isPreparing ? (agent["distribution"]?.string == "binary" ? "Downloading" : "Preparing") : "Add") {
         Task { await prepare(agent) }
       }
@@ -585,7 +585,7 @@ struct AcpAgentIcon: View {
       if let image {
         Image(nsImage: image).renderingMode(.template).resizable().scaledToFit()
       } else {
-        Image(systemName: "cpu")
+        Icon(.bot, size: 14)
       }
     }
     .foregroundStyle(Theme.mutedForeground)

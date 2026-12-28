@@ -66,7 +66,7 @@ struct PullRequestActionBar: View {
         if own == "approve" {
           ConfirmButton("Approve", confirm: "Confirm approve?") { Task { await model.review(verdict: "approve", body: "") } }
         } else if own == "approved" {
-          Label("You approved", systemImage: "checkmark.circle.fill").foregroundStyle(Theme.success).font(.ui(.callout))
+          Label("You approved", icon: .circleCheck).foregroundStyle(Theme.success).font(.ui(.callout))
         }
         Button("Review…") { reviewing = true }
       }
@@ -81,13 +81,13 @@ struct PullRequestActionBar: View {
   @ViewBuilder private func primary(_ detail: JSON) -> some View {
     switch PullRequestRules.primaryControl(detail, stackOwnsMerge: model.mergesStack) {
     case "resolve":
-      Label("Conflicts", systemImage: "exclamationmark.triangle").foregroundStyle(Theme.warning).font(.ui(.callout))
+      Label("Conflicts", icon: .triangleAlert).foregroundStyle(Theme.warning).font(.ui(.callout))
         .help("This branch conflicts with \(detail["baseBranch"]?.string ?? "its base")")
     case "ready" where model.can("ready"):
       Button("Ready for review") { run("ready") }
     case "auto-merge-armed":
       let queue = detail["mergeQueue"] ?? .null
-      Label(queue.isNull ? PullRequestLabels.autoMerge(detail["autoMergeMethod"]?.string) : PullRequestLabels.queue(queue), systemImage: "clock.arrow.circlepath")
+      Label(queue.isNull ? PullRequestLabels.autoMerge(detail["autoMergeMethod"]?.string) : PullRequestLabels.queue(queue), icon: .history)
         .foregroundStyle(.secondary).font(.ui(.callout))
     case "enable-auto-merge" where model.can("enable-auto-merge"):
       mergeButton(PullRequestLabels.autoMerge(model.mergeMethod), confirm: "Confirm auto-merge?", action: "enable-auto-merge")
@@ -119,7 +119,7 @@ struct PullRequestActionBar: View {
       }
       .pickerStyle(.inline)
     } label: {
-      Image(systemName: "chevron.down")
+      Image(lucide: .chevronDown)
     }
     .menuIndicator(.hidden).fixedSize()
     .help("Merge method").accessibilityLabel("Merge method")
@@ -183,7 +183,7 @@ struct PullRequestActionBar: View {
       Button("Copy branch name") { if let branch = detail["headBranch"]?.string { copyToPasteboard(branch) } }
       Button("Refresh") { Task { await model.refresh() } }
     } label: {
-      Image(systemName: "ellipsis")
+      Image(lucide: .ellipsis)
     }
     .menuIndicator(.hidden).fixedSize()
     .help("More actions").accessibilityLabel("More actions")
@@ -310,13 +310,13 @@ struct PullRequestStackStrip: View {
           Button { open(layer.number) } label: {
             Label(
               String("#\(layer.number)  \(layer.title ?? layer.headBranch)\(layer.isDraft ? " (draft)" : layer.state == "open" ? "" : " (\(layer.state))")"),
-              systemImage: layer.number == model.ref.number ? "checkmark" : "")
+              icon: layer.number == model.ref.number ? .check : nil)
           }
         }
         Divider()
         Text("Based on \(stack.base)")
       } label: {
-        Label("Stack, layer \(position) of \(stack.layers.count)", systemImage: "square.stack.3d.up")
+        Label("Stack, layer \(position) of \(stack.layers.count)", icon: .layers)
       }
       .menuStyle(.borderlessButton).fixedSize()
       .help("Layers of this stack")

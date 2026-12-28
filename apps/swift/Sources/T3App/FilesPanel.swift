@@ -27,7 +27,7 @@ struct FilesPanel: View {
           Text("Saved \(saved.lastPathComponent)").lineLimit(1).truncationMode(.middle)
           Spacer()
           Button("Reveal") { NSWorkspace.shared.activateFileViewerSelecting([saved]) }
-          Button("Dismiss", systemImage: "xmark") { files.saved = nil }.labelStyle(.iconOnly)
+          Button("Dismiss", icon: .x) { files.saved = nil }.labelStyle(.iconOnly)
         }
         .font(.caption).buttonStyle(.borderless).padding(8).background(.bar)
       }
@@ -46,14 +46,14 @@ struct FilesPanel: View {
     ScrollView(.horizontal, showsIndicators: false) {
       HStack(spacing: 2) {
         tab(selected: files.selected == nil) {
-          Button { files.selected = nil } label: { Label("All files", systemImage: "folder").contentShape(.rect) }
+          Button { files.selected = nil } label: { Label("All files", icon: .folder).contentShape(.rect) }
         }
         ForEach(files.documents) { document in
           let source = document.source
           tab(selected: files.selected == source) {
             Button { files.selected = source } label: { Text(source.name).lineLimit(1).frame(maxWidth: 160).contentShape(.rect) }
               .help(source.path ?? source.name)
-            Button("Close file", systemImage: "xmark") { files.close(source) }
+            Button("Close file", icon: .x) { files.close(source) }
               .labelStyle(.iconOnly).font(.caption2).help("Close file")
           }
           .contextMenu {
@@ -88,12 +88,12 @@ private struct FileTreeView: View {
       HStack(spacing: Zoom.px(8)) {
         Text(files.projectName).font(Theme.Text.xs.weight(.medium)).lineLimit(1).help(files.cwd)
         Spacer(minLength: 0)
-        Button("Go to file", systemImage: "magnifyingglass") { find(.files) }.help(hint("Go to file", "filePicker.toggle"))
-        Button("Search project contents", systemImage: "text.magnifyingglass") { find(.contents) }
+        Button("Go to file", icon: .search) { find(.files) }.help(hint("Go to file", "filePicker.toggle"))
+        Button("Search project contents", icon: .textSearch) { find(.contents) }
           .help(hint("Search project contents", "projectSearch.toggle"))
-        Button("Collapse all folders", systemImage: "arrow.down.right.and.arrow.up.left") { files.collapseAll() }
+        Button("Collapse all folders", icon: .chevronsDownUp) { files.collapseAll() }
           .help("Collapse all folders").disabled(files.expanded.isEmpty)
-        Button("Refresh", systemImage: "arrow.clockwise") { Task { await files.refresh() } }.help("Refresh")
+        Button("Refresh", icon: .refreshCw) { Task { await files.refresh() } }.help("Refresh")
       }
       .labelStyle(.iconOnly).buttonStyle(.borderless)
       .padding(.horizontal, Zoom.px(10)).padding(.vertical, Zoom.px(6))
@@ -102,7 +102,7 @@ private struct FileTreeView: View {
         Group {
           if let error = files.error, !files.loadedRoot {
             ContentUnavailableView {
-              Label("Can’t list files", systemImage: "folder.badge.questionmark")
+              Label("Can’t list files", icon: .folderX)
             } description: {
               Text(error)
             } actions: {
@@ -181,8 +181,7 @@ private struct FileRow: View {
 
   var body: some View {
     HStack(spacing: Zoom.px(5)) {
-      Image(systemName: "chevron.right")
-        .font(.scaled(9, weight: .semibold)).foregroundStyle(Theme.mutedForeground)
+      Icon(.chevronRight, size: 12).foregroundStyle(Theme.mutedForeground)
         .rotationEffect(.degrees(row.expanded ? 90 : 0))
         .opacity(row.entry.isDirectory ? 1 : 0)
         .frame(width: Zoom.px(10))

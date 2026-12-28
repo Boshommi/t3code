@@ -12,7 +12,7 @@ struct PaletteItem: Identifiable {
   }
 
   enum Icon {
-    case symbol(String)
+    case symbol(Lucide)
     case project(String)
     /// A theme's light and dark canvas and accent colors.
     case theme(ThemePalette)
@@ -98,7 +98,7 @@ struct PaletteGroup: Identifiable {
 /// A nested view pushed by a submenu item (`CommandPaletteView`).
 struct PalettePage {
   let id: String
-  let icon: String
+  let icon: Lucide
   let groups: [PaletteGroup]
 }
 

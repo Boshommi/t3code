@@ -239,7 +239,7 @@ struct SourceControlView: View {
             Divider()
             Button("New branch…") { creatingBranch = true }
           } label: {
-            Label(model.branch ?? "detached", systemImage: "arrow.triangle.branch").font(.ui(.headline))
+            Label(model.branch ?? "detached", icon: .gitBranch).font(.ui(.headline))
           }
           .menuStyle(.borderlessButton)
           .fixedSize()
@@ -254,7 +254,7 @@ struct SourceControlView: View {
         if let pr = model.pr {
           HStack {
             Link(destination: URL(string: pr.url) ?? URL(string: "about:blank")!) {
-              Label(String("#\(pr.number) \(pr.title) (\(pr.state))"), systemImage: "arrow.triangle.pull")
+              Label(String("#\(pr.number) \(pr.title) (\(pr.state))"), icon: .gitPullRequestArrow)
             }
             review(pr.url)
           }
@@ -262,7 +262,7 @@ struct SourceControlView: View {
         ForEach(thread.pullRequestLinks) { link in
           HStack {
             if let url = URL(string: link.url) {
-              Link(destination: url) { Label(link.title, systemImage: "link") }.font(.ui(.caption))
+              Link(destination: url) { Label(link.title, icon: .link) }.font(.ui(.caption))
             }
             if let state = link.state { Text(state).font(.ui(.caption2)).foregroundStyle(.secondary) }
             Spacer()

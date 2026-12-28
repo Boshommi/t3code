@@ -279,7 +279,7 @@ struct ComposerView: View {
 
   private var attachButton: some View {
     Button { pickImages() } label: {
-      Image(systemName: "paperclip").font(.scaled(14))
+      Icon(.paperclip, size: 16)
     }
     .buttonStyle(ComposerIconStyle())
     .contextMenu {
@@ -394,7 +394,7 @@ struct ComposerView: View {
         Button { accept(suggestion) } label: {
           HStack(spacing: Zoom.px(8)) {
             if let icon = suggestion.icon {
-              Image(systemName: icon).font(.scaled(12)).foregroundStyle(Theme.mutedForeground).frame(width: Zoom.px(16))
+              Icon(icon, size: 14).foregroundStyle(Theme.mutedForeground).frame(width: Zoom.px(16))
             }
             Text(suggestion.label).font(Theme.Text.sm).foregroundStyle(Theme.foreground).lineLimit(1)
             Text(suggestion.detail).font(Theme.Text.xs).foregroundStyle(Theme.mutedForeground).lineLimit(1)
@@ -436,14 +436,14 @@ struct ComposerView: View {
       let mode = delivery(alternate: false)
       let label = !connected ? "Environment disconnected"
         : mode == .queue ? "Queue message" : mode == .steer ? "Steer message" : "Submit message"
-      let icon = !connected ? "wifi.slash"
-        : mode == .queue ? "text.badge.plus" : mode == .steer ? "arrow.turn.up.right" : "arrow.up"
+      let icon: Lucide = !connected ? .wifiOff
+        : mode == .queue ? .listPlus : mode == .steer ? .cornerUpRight : .arrowUp
       Button {
         // ComposerPrimaryActions.tsx: a ⌘-click does the alternate action.
         let event = NSApp.currentEvent
         send(alternate: running && event?.type == .leftMouseUp && event?.modifierFlags.contains(.command) == true)
       } label: {
-        Image(systemName: icon).font(.scaled(13, weight: .bold))
+        Icon(icon, size: 16)
       }
       .buttonStyle(ComposerCircleStyle(fill: Theme.primary))
       // Two composers can be on screen: ⌘↩ sends from the one being typed in.
@@ -544,7 +544,7 @@ struct ComposerView: View {
       if Task.isCancelled { return }
       let files = await assist.searchFiles(token.query).map {
         ComposerSuggestion(
-          id: $0, label: $0, detail: "", insert: ComposerTokens.mention($0).trimmingCharacters(in: .whitespaces), icon: "doc",
+          id: $0, label: $0, detail: "", insert: ComposerTokens.mention($0).trimmingCharacters(in: .whitespaces), icon: .file,
           serialized: ComposerReferences.fileLink($0))
       }
       next = (assist.app?.mentionSuggestions(token.query, threadId: thread?.threadId) ?? []) + files
@@ -839,10 +839,10 @@ struct ComposerView: View {
       HStack(spacing: Zoom.px(6)) {
         ForEach(citations) { citation in
           HStack(spacing: Zoom.px(4)) {
-            Image(systemName: "quote.opening").font(.scaled(10))
+            Icon(.quote, size: 12)
             Text(citation.label).lineLimit(1)
             Button { citations.removeAll { $0 == citation } } label: {
-              Image(systemName: "xmark").font(.scaled(9, weight: .semibold))
+              Icon(.x, size: 12)
             }
             .buttonStyle(.plain)
             .accessibilityLabel("Remove quote")
@@ -928,11 +928,11 @@ private struct ComposerControls: View, @MainActor Equatable {
   }
 
   /// runtimeModeConfig.ts
-  static let accessModes: [(id: String, label: String, icon: String, detail: String)] = [
-    ("approval-required", "Supervised", "lock", "Ask before commands and file changes."),
-    ("auto-accept-edits", "Auto-accept edits", "pencil.line", "Auto-approve edits, ask before other actions."),
-    ("auto", "Auto", "sparkles", "Supported providers approve routine actions; others still ask."),
-    ("full-access", "Full access", "lock.open", "Allow commands and edits without prompts."),
+  static let accessModes: [(id: String, label: String, icon: Lucide, detail: String)] = [
+    ("approval-required", "Supervised", .lock, "Ask before commands and file changes."),
+    ("auto-accept-edits", "Auto-accept edits", .penLine, "Auto-approve edits, ask before other actions."),
+    ("auto", "Auto", .shieldCheck, "Supported providers approve routine actions; others still ask."),
+    ("full-access", "Full access", .shieldOff, "Allow commands and edits without prompts."),
   ]
 
   static func == (left: Self, right: Self) -> Bool {
@@ -953,14 +953,14 @@ private struct ComposerControls: View, @MainActor Equatable {
         Menu {
           Picker("Access", selection: Binding(get: { settings.runtimeMode }, set: { onRuntimeMode($0) })) {
             ForEach(Self.accessModes, id: \.id) { mode in
-              Label(mode.label, systemImage: mode.icon).tag(mode.id)
+              Label(mode.label, icon: mode.icon).tag(mode.id)
             }
           }
           .pickerStyle(.inline)
           .labelsHidden()
           visibilitySection
         } label: {
-          PillLabel(title: access.label) { Image(systemName: access.icon) }
+          PillLabel(title: access.label) { Image(lucide: access.icon) }
         }
         .composerPill()
         .shortcutAnchor("composer.mode")
@@ -970,7 +970,7 @@ private struct ComposerControls: View, @MainActor Equatable {
         separator
         Button { onInteractionMode(plan ? "default" : "plan") } label: {
           HStack(spacing: Zoom.px(6)) {
-            Image(systemName: plan ? "pencil.and.ruler" : "hammer").font(.scaled(13))
+            Icon(plan ? .listTodo : .hammer, size: 16)
             Text(plan ? "Plan" : "Build")
           }
         }
@@ -1004,16 +1004,16 @@ extension EnvironmentValues {
   @Entry var compactComposerPills = false
 }
 
-struct PillLabel<Icon: View>: View {
+struct PillLabel<Glyph: View>: View {
   let title: String
-  @ViewBuilder let icon: Icon
+  @ViewBuilder let icon: Glyph
   @Environment(\.compactComposerPills) private var compact
 
   var body: some View {
     HStack(spacing: Zoom.px(6)) {
       icon.font(.scaled(13)).frame(width: Zoom.px(16), height: Zoom.px(16))
       if !compact { Text(title).lineLimit(1) }
-      Image(systemName: "chevron.down").font(.scaled(9, weight: .semibold)).foregroundStyle(Theme.mutedForeground)
+      Icon(.chevronDown, size: 12).foregroundStyle(Theme.mutedForeground)
     }
   }
 }
@@ -1108,7 +1108,7 @@ private struct DraftAttachmentView: View {
       .task(id: draft.id) { thumbnail = Self.thumbnail(draft.data) }
     } else {
       HStack(spacing: Zoom.px(6)) {
-        Image(systemName: "doc").foregroundStyle(Theme.mutedForeground)
+        Icon(.file, size: 14).foregroundStyle(Theme.mutedForeground)
         Text(draft.name).foregroundStyle(Theme.foreground).lineLimit(1)
         Text(draft.byteCount.formatted(.byteCount(style: .file))).font(Theme.Text.xs2).foregroundStyle(Theme.mutedForeground)
         removeButton
@@ -1123,7 +1123,7 @@ private struct DraftAttachmentView: View {
 
   private var removeButton: some View {
     Button(action: onRemove) {
-      Image(systemName: "xmark").font(.scaled(8, weight: .bold)).foregroundStyle(.white)
+      Icon(.x, size: 10).foregroundStyle(.white)
         .frame(width: Zoom.px(18), height: Zoom.px(18))
         .background(.black.opacity(0.6), in: Circle())
     }
@@ -1157,7 +1157,7 @@ struct QueueView: View {
     let queue = thread.queue
     VStack(alignment: .leading, spacing: Zoom.px(6)) {
       HStack {
-        Label("Queued", systemImage: "list.bullet").foregroundStyle(Theme.mutedForeground)
+        Label("Queued", icon: .listPlus).foregroundStyle(Theme.mutedForeground)
         Text("\(queue.queued.count)").fontWeight(.medium).foregroundStyle(Theme.mutedForeground).monospacedDigit()
         Spacer()
         if queue.isHeld {
@@ -1181,7 +1181,7 @@ struct QueueView: View {
             QueuedText(entry: entry, threadTitle: threadTitle)
             if queue.queued.count > 1 {
               Button { Task { await thread.moveQueued(entry.runId, before: index > 0 ? queue.queued[index - 1].runId : nil) } } label: {
-                Image(systemName: "arrow.up")
+                Icon(.arrowUp, size: 14)
               }
               .disabled(index == 0)
               .help("Move up")
@@ -1189,7 +1189,7 @@ struct QueueView: View {
               Button {
                 Task { await thread.moveQueued(entry.runId, before: index + 2 < queue.queued.count ? queue.queued[index + 2].runId : nil) }
               } label: {
-                Image(systemName: "arrow.down")
+                Icon(.arrowDown, size: 14)
               }
               .disabled(index == queue.queued.count - 1)
               .help("Move down")
@@ -1205,7 +1205,7 @@ struct QueueView: View {
               editing = entry.runId
             }
             Button(role: .destructive) { Task { await thread.cancelQueued(entry.runId) } } label: {
-              Image(systemName: "xmark")
+              Icon(.x, size: 14)
             }
             .help("Remove from queue")
             .accessibilityLabel("Remove from queue")

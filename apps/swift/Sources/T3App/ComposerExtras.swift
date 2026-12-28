@@ -100,7 +100,7 @@ struct StashBadge: View {
   var body: some View {
     Button(action: open) {
       HStack(spacing: Zoom.px(4)) {
-        Image(systemName: "bookmark").font(.scaled(10))
+        Icon(.bookmark, size: 12)
           .frame(width: Zoom.px(20))
         Text("Saved")
         Text("\(count)").fontWeight(.medium).monospacedDigit()
@@ -134,7 +134,7 @@ struct StashMenu: View {
   var body: some View {
     VStack(alignment: .leading, spacing: Zoom.px(2)) {
       HStack(spacing: Zoom.px(4)) {
-        Image(systemName: "bookmark").font(.scaled(10)).frame(width: Zoom.px(20))
+        Icon(.bookmark, size: 12).frame(width: Zoom.px(20))
         Text("Saved").foregroundStyle(Theme.mutedForeground)
         Spacer()
         Text("\(stash.entries.count)").fontWeight(.medium).monospacedDigit().foregroundStyle(Theme.mutedForeground)
@@ -175,7 +175,7 @@ private struct StashMenuRow: View {
       .buttonStyle(.plain)
       .help("Restore into the composer")
       Button { delete(entry) } label: {
-        Image(systemName: "trash").font(.scaled(10))
+        Icon(.trash2, size: 12)
       }
       .buttonStyle(.plain)
       .accessibilityLabel("Delete saved prompt")

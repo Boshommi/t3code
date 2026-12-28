@@ -5,7 +5,7 @@ import T3Net
 
 /// The surface of a card that waits for the reader inside the transcript.
 struct RequestCardSurface<Content: View>: View {
-  let icon: String
+  let icon: Lucide
   let title: String
   var trailing = ""
   var tint = Theme.warning
@@ -14,7 +14,7 @@ struct RequestCardSurface<Content: View>: View {
   var body: some View {
     VStack(alignment: .leading, spacing: Zoom.px(10)) {
       HStack(spacing: Zoom.px(8)) {
-        Image(systemName: icon).foregroundStyle(tint).accessibilityHidden(true)
+        Icon(icon, size: 14).foregroundStyle(tint).accessibilityHidden(true)
         Text(title).font(Theme.Text.sm.weight(.semibold)).lineLimit(2)
         Spacer(minLength: 0)
         if !trailing.isEmpty { Text(trailing).font(Theme.Text.xs).foregroundStyle(Theme.mutedForeground).monospacedDigit() }
@@ -69,7 +69,7 @@ struct ApprovalCard: View {
   @State private var sending = false
 
   var body: some View {
-    RequestCardSurface(icon: "shield", title: approval.title) {
+    RequestCardSurface(icon: .shieldQuestion, title: approval.title) {
       if let reason = approval.reason { Text(reason).fixedSize(horizontal: false, vertical: true) }
       if let hooks = approval.pushHooks { pushHooks(hooks) }
       if !approval.prompt.isEmpty {
@@ -172,7 +172,7 @@ struct QuestionCard: View {
 
   var body: some View {
     RequestCardSurface(
-      icon: "questionmark.bubble", title: question.flatMap { $0.header.isEmpty ? nil : $0.header } ?? "The agent has a question",
+      icon: .messageCircleQuestion, title: question.flatMap { $0.header.isEmpty ? nil : $0.header } ?? "The agent has a question",
       trailing: questions.count > 1 ? "\(index + 1)/\(questions.count)" : "", tint: Theme.info
     ) {
       if let question {
@@ -299,7 +299,7 @@ private struct OptionRow: View {
         .fixedSize(horizontal: false, vertical: true)
         Spacer(minLength: 0)
         if selected || multiple {
-          Image(systemName: selected ? "checkmark" : "square").font(.scaled(11, weight: .semibold))
+          Icon(selected ? .check : .square, size: 14)
             .foregroundStyle(selected ? Theme.info : Theme.mutedForeground)
         }
       }
@@ -382,7 +382,7 @@ struct RequestAttentionRow: View {
 
   var body: some View {
     HStack(spacing: Zoom.px(8)) {
-      Image(systemName: request.noun == "Approval" ? "shield" : "questionmark.bubble").foregroundStyle(Theme.warning)
+      Icon(request.noun == "Approval" ? .shieldQuestion : .messageCircleQuestion, size: 14).foregroundStyle(Theme.warning)
       Text("\(request.noun) needed").fontWeight(.medium)
       Spacer(minLength: 0)
       Button("Show", action: show).buttonStyle(.link)

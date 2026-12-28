@@ -453,20 +453,20 @@ struct TerminalPanel: View {
         Text(status).font(Theme.Text.xs2).foregroundStyle(Theme.mutedForeground)
       }
       Spacer()
-      Button("Split Terminal Horizontally", systemImage: "rectangle.split.2x1") { model.split(stacked: false) }
+      Button("Split Terminal Horizontally", icon: .squareSplitHorizontal) { model.split(stacked: false) }
         .help("Split Terminal Horizontally (\(shortcut("terminal.split", "⌘D")))\(suffix)").disabled(full)
-      Button("Split Terminal Vertically", systemImage: "rectangle.split.1x2") { model.split(stacked: true) }
+      Button("Split Terminal Vertically", icon: .squareSplitVertical) { model.split(stacked: true) }
         .help("Split Terminal Vertically (\(shortcut("terminal.splitVertical", "⇧⌘D")))\(suffix)").disabled(full)
-      Button("New Terminal", systemImage: "plus") { model.newTerminal() }
+      Button("New Terminal", icon: .plus) { model.newTerminal() }
         .help("New Terminal (\(shortcut("terminal.new", "⌘N")))")
-      Button("Clear", systemImage: "eraser") { if let id = model.active { Task { await model.sessions[id]?.clear() } } }
+      Button("Clear", icon: .eraser) { if let id = model.active { Task { await model.sessions[id]?.clear() } } }
         .help("Clear")
-      Button("Restart", systemImage: "arrow.clockwise") { if let id = model.active { Task { await model.sessions[id]?.restart() } } }
+      Button("Restart", icon: .refreshCw) { if let id = model.active { Task { await model.sessions[id]?.restart() } } }
         .help("Restart")
-      Button("Find", systemImage: "magnifyingglass") { FocusedFind.show(in: "terminal") }.help("Find (⌘F)")
-      Button("Close Terminal", systemImage: "trash") { if let id = model.active { model.close(id) } }
+      Button("Find", icon: .search) { FocusedFind.show(in: "terminal") }.help("Find (⌘F)")
+      Button("Close Terminal", icon: .trash2) { if let id = model.active { model.close(id) } }
         .help("Close Terminal (\(shortcut("terminal.close", "⌘W")))")
-      Button("Hide Terminal Drawer", systemImage: "xmark", action: close).help("Hide the terminal drawer")
+      Button("Hide Terminal Drawer", icon: .x, action: close).help("Hide the terminal drawer")
     }
     .labelStyle(.iconOnly)
     .buttonStyle(.borderless)
@@ -516,7 +516,7 @@ private struct TerminalList: View {
             HStack(spacing: 6) {
               Button { model.activate(id) } label: {
                 HStack(spacing: 6) {
-                  Image(systemName: "terminal").accessibilityHidden(true)
+                  Icon(.terminal, size: 14).accessibilityHidden(true)
                   Text(model.label(id)).lineLimit(1)
                   Spacer(minLength: 0)
                   if model.summaries[id]?.running == true {
@@ -528,7 +528,7 @@ private struct TerminalList: View {
               }
               .buttonStyle(.plain)
               .accessibilityAddTraits(id == model.active ? .isSelected : [])
-              Button("Close \(model.label(id))", systemImage: "xmark") { model.close(id) }
+              Button("Close \(model.label(id))", icon: .x) { model.close(id) }
                 .labelStyle(.iconOnly).buttonStyle(.borderless).help("Close \(model.label(id))")
             }
             .font(Theme.Text.xs)

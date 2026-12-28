@@ -36,7 +36,7 @@ struct PullRequestCandidatePicker: View {
   @State private var open = false
 
   var body: some View {
-    Button { open = true } label: { Image(systemName: "plus") }
+    Button { open = true } label: { Icon(.plus, size: 14) }
       .buttonStyle(.borderless)
       .help(kind == .labels ? "Change labels" : "Request reviewers")
       .accessibilityLabel(kind == .labels ? "Change labels" : "Request reviewers")
@@ -114,12 +114,12 @@ private struct PullRequestCandidateList: View {
           Circle().fill(Color(label: candidate["color"]?.string) ?? Theme.mutedForeground).frame(width: Zoom.px(8), height: Zoom.px(8))
           Text(candidate["name"]?.string ?? "")
         } else {
-          Image(systemName: candidate["kind"]?.string == "team" ? "person.2" : "person").foregroundStyle(.secondary)
+          Icon(candidate["kind"]?.string == "team" ? .users : .userRound, size: 14).foregroundStyle(.secondary)
           Text(candidate["login"]?.string ?? "")
           if let name = candidate["name"]?.string { Text(name).foregroundStyle(.secondary) }
         }
         Spacer(minLength: 0)
-        if on { Image(systemName: "checkmark") }
+        if on { Icon(.check, size: 14) }
       }
       .lineLimit(1)
       .padding(.vertical, Zoom.px(4))
@@ -236,7 +236,7 @@ struct PullRequestReactionBar: View {
               Toggle("\(reaction.emoji) \(reaction.name.capitalized)", isOn: Binding(get: { mine }, set: { toggle(reaction.content, $0) }))
             }
           } label: {
-            Image(systemName: "face.smiling")
+            Image(lucide: .smilePlus)
           }
           .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
           .foregroundStyle(.secondary)

@@ -127,14 +127,14 @@ struct IssueStateGlyph: View {
   let state: JSON
 
   var body: some View {
-    Image(systemName: icon).font(.scaled(13)).foregroundStyle(color)
+    Icon(icon, size: 16).foregroundStyle(color)
       .help(name).accessibilityLabel(name)
   }
 
   private var name: String { state["name"]?.string ?? "Unknown state" }
-  private var icon: String {
-    if state["category"]?.string == "open" { return "smallcircle.filled.circle" }
-    return stopped ? "circle.slash" : "checkmark.circle"
+  private var icon: Lucide {
+    if state["category"]?.string == "open" { return .circleDot }
+    return stopped ? .circleSlash : .circleCheck
   }
   private var color: Color {
     if state["category"]?.string == "open" { return Theme.success }
@@ -227,7 +227,7 @@ struct IssueChecklist: View {
             ForEach(shown) { option in
               Button { toggle(option.id) } label: {
                 HStack(spacing: Zoom.px(8)) {
-                  Image(systemName: "checkmark").font(.scaled(11, weight: .semibold)).opacity(isPicked(option.id) ? 1 : 0)
+                  Icon(.check, size: 14).opacity(isPicked(option.id) ? 1 : 0)
                   if let color = option.color { Circle().fill(color).frame(width: Zoom.px(8), height: Zoom.px(8)) }
                   VStack(alignment: .leading, spacing: 0) {
                     Text(option.title).lineLimit(1)

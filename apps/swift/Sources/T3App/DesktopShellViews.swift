@@ -153,7 +153,7 @@ struct DesktopShellSettingsSections: View {
     Button {
       NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security?\(pane)")!)
     } label: {
-      Label(title, systemImage: granted ? "checkmark.circle.fill" : "exclamationmark.circle")
+      Label(title, icon: granted ? .circleCheck : .circleAlert)
     }
     .controlSize(.small)
     .help(granted ? "\(title) is allowed." : "Open System Settings to allow \(title).")
