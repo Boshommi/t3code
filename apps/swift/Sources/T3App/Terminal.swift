@@ -190,7 +190,13 @@ final class TerminalModel {
     var id: String
     var ids: [String]
     var stacked = false
+
+    /// The pane that has the keys: `id` when it is one of these, else the first.
+    func active(_ id: String?) -> String { id.flatMap { ids.contains($0) ? $0 : nil } ?? ids.first ?? "" }
   }
+
+  /// The drawer shows one group at a time; each tab of the right panel has a group of its own.
+  enum Place { case drawer, panel }
 
   struct Layout {
     var groups: [Group] = []
@@ -200,12 +206,21 @@ final class TerminalModel {
   static let maxPerGroup = 4
   /// Per thread, while the app runs (the web persists it in localStorage).
   private static var layouts: [String: Layout] = [:]
+  /// The terminals in each thread's right panel, which its drawer leaves out.
+  private static var inPanel: [String: Set<String>] = [:]
+  /// Ids handed out this session, maybe before the server lists them.
+  private static var handedOut: [String: Set<String>] = [:]
 
   var groups: [Group] = []
   var active: String?
   var sessions: [String: TerminalSession] = [:]
   /// `subscribeTerminalMetadata`: label and running state per terminal.
   var summaries: [String: Summary] = [:]
+  @ObservationIgnored var place = Place.drawer { didSet { layoutKey = place == .panel ? "panel|" + threadId : threadId } }
+  @ObservationIgnored private lazy var layoutKey = threadId
+  /// Whether the server's terminals are known, and who waits for that to pick an unused id.
+  @ObservationIgnored private var listed = false
+  @ObservationIgnored private var waiting: [() -> Void] = []
 
   struct Summary: Equatable {
     var label: String
@@ -239,10 +254,7 @@ final class TerminalModel {
   /// The drawer's lifetime: restores the layout, follows terminal metadata,
   /// and on cancellation detaches every shell and saves the layout.
   func run() async {
-    if let saved = Self.layouts[threadId], !saved.groups.isEmpty, groups.isEmpty {
-      groups = saved.groups
-      active = saved.active
-    }
+    restore()
     allIds.forEach { attach($0, resume: true) }
     do {
       for try await events in connection.stream("subscribeTerminalMetadata", payload: [:]) {
@@ -255,7 +267,17 @@ final class TerminalModel {
     continuation.finish()
     sessions.values.forEach { $0.stop() }
     sessions = [:]
-    Self.layouts[threadId] = Layout(groups: groups, active: active)
+    remember()
+  }
+
+  func restore() {
+    guard groups.isEmpty, let saved = Self.layouts[layoutKey] else { return }
+    (groups, active) = (saved.groups, saved.active)
+  }
+
+  private func remember() {
+    Self.layouts[layoutKey] = Layout(groups: groups, active: active)
+    if place == .panel { Self.inPanel[threadId] = Set(allIds) }
   }
 
   private func applyMetadata(_ event: JSON) {
@@ -268,11 +290,16 @@ final class TerminalModel {
     case "snapshot":
       let terminals = event["terminals"]?.array ?? []
       terminals.forEach(record)
-      guard groups.isEmpty else { return }
+      listed = true
+      let waited = waiting
+      waiting = []
+      waited.forEach { $0() }
+      guard place == .drawer, groups.isEmpty else { return }
+      let elsewhere = Self.inPanel[threadId] ?? []
       // First open this session: show the shells still running on the server.
       let live = terminals.filter {
         $0["threadId"]?.string == threadId && ["running", "starting"].contains($0["status"]?.string ?? "")
-      }.compactMap { $0["terminalId"]?.string }.sorted { $0.localizedStandardCompare($1) == .orderedAscending }
+      }.compactMap { $0["terminalId"]?.string }.filter { !elsewhere.contains($0) }.sorted { $0.localizedStandardCompare($1) == .orderedAscending }
       if live.isEmpty { newTerminal() } else { live.forEach { addGroup($0, resume: true) } }
       if Debug.environment["T3_TERMINAL_SPLIT"] != nil { split(stacked: false) }
     case "upsert": event["terminal"].map(record)
@@ -284,9 +311,10 @@ final class TerminalModel {
 
   /// `nextTerminalId`: the lowest unused `term-N`.
   private func nextId() -> String {
-    let used = serverIds.union(allIds)
+    let used = serverIds.union(allIds).union(Self.handedOut[threadId] ?? [])
     var number = 1
     while used.contains("term-\(number)") { number += 1 }
+    Self.handedOut[threadId, default: []].insert("term-\(number)")
     return "term-\(number)"
   }
 
@@ -304,45 +332,76 @@ final class TerminalModel {
     groups.append(Group(id: "group-\(id)", ids: [id]))
     active = id
     attach(id, resume: resume)
+    remember()
   }
 
-  func newTerminal() {
-    let id = nextId()
-    serverIds.insert(id)
-    addGroup(id, resume: false)
+  func newTerminal() { addGroup(nextId(), resume: false) }
+
+  /// A terminal in a group of its own; `done` gets the group's id once the server's terminals are known.
+  func add(_ done: @escaping (String) -> Void) {
+    let start = { [self] in
+      newTerminal()
+      if let group = groups.last { done(group.id) }
+    }
+    if listed { start() } else { waiting.append(start) }
   }
+
+  func activateGroup(_ id: String) {
+    if let group = groups.first(where: { $0.id == id }) { active = group.active(active) }
+  }
+
+  func endGroup(_ id: String) { groups.first { $0.id == id }?.ids.forEach(end) }
 
   /// Inserts after the active pane; a no-op once the group holds four.
   func split(stacked: Bool) {
     guard let group = activeGroup, let index = groups.firstIndex(of: group) else { return newTerminal() }
     guard group.ids.count < Self.maxPerGroup else { return }
     let id = nextId()
-    serverIds.insert(id)
     let position = (group.ids.firstIndex(of: active ?? "") ?? group.ids.count - 1) + 1
     groups[index].ids.insert(id, at: position)
     if group.ids.count == 1 { groups[index].stacked = stacked }
     active = id
     attach(id, resume: false)
+    remember()
   }
 
-  /// The pane waiting on "Close terminal?".
-  var closing: String?
-
   func close(_ id: String) {
-    if ClientSettings.confirmTerminalClose { closing = id } else { end(id) }
+    guard ClientSettings.confirmTerminalClose else { return end(id) }
+    let question = "Close terminal “\(label(id))”?\nThis stops the running process and clears its history."
+    Task { if await WebConfirm.ask(question, variant: .destructive, confirm: "Close") { end(id) } }
+  }
+
+  /// One of these terminals has the keyboard.
+  var hasFocus: Bool {
+    guard let view = NSApp.keyWindow?.firstResponder as? T3TerminalView, let session = view.session else { return false }
+    return sessions[session.id] === session
+  }
+
+  /// `terminal.*` commands. `open` makes the terminal that the drawer or a tab starts with.
+  func handlers(focusOnly: Bool, open: @escaping () -> Void) -> [String: () -> Bool] {
+    func run(_ action: @escaping (TerminalModel) -> Void) -> () -> Bool {
+      { [weak self] in
+        guard let self, !focusOnly || hasFocus else { return false }
+        action(self)
+        return true
+      }
+    }
+    return [
+      "terminal.split": run { $0.split(stacked: false) },
+      "terminal.splitVertical": run { $0.split(stacked: true) },
+      "terminal.new": run { _ in open() },
+      "terminal.close": run { model in if let id = model.active { model.close(id) } },
+      "terminal.previous": { [weak self] in self.map { (!focusOnly || $0.hasFocus) && $0.cycle(-1) } ?? false },
+      "terminal.next": { [weak self] in self.map { (!focusOnly || $0.hasFocus) && $0.cycle(1) } ?? false },
+    ]
   }
 
   /// `terminal.previous` / `terminal.next`, around the ends.
   func cycle(_ step: Int) -> Bool {
-    let ids = allIds
+    let ids = place == .panel ? activeGroup?.ids ?? [] : allIds
     guard ids.count > 1, let index = ids.firstIndex(of: active ?? "") else { return false }
     active = ids[(index + step + ids.count) % ids.count]
     return true
-  }
-
-  func confirmClose(_ id: String) {
-    closing = nil
-    end(id)
   }
 
   private func end(_ id: String) {
@@ -354,9 +413,11 @@ final class TerminalModel {
   private func remove(_ id: String) {
     sessions[id]?.stop()
     sessions[id] = nil
+    let beside = groups.first { $0.ids.contains(id) }?.ids.last { $0 != id }
     for index in groups.indices { groups[index].ids.removeAll { $0 == id } }
     groups.removeAll { $0.ids.isEmpty }
-    if active == id { active = activeGroup?.ids.last ?? groups.last?.ids.last }
+    if active == id { active = beside ?? groups.last?.ids.last }
+    remember()
   }
 
   func activate(_ id: String) { active = id }
@@ -396,10 +457,11 @@ final class TerminalModel {
 }
 
 extension Notification.Name {
-  /// `userInfo`: `threadId`, `url`. The thread's `PreviewHost` opens it.
+  /// `userInfo`: `threadId`, `url`. The thread's `RightPanelHost` opens it.
   static let openInPreview = Notification.Name("T3OpenInPreview")
 }
 
+/// The terminal drawer under a thread (ThreadTerminalDrawer.tsx).
 struct TerminalPanel: View {
   let model: TerminalModel
   let close: () -> Void
@@ -407,144 +469,304 @@ struct TerminalPanel: View {
   /// The height while dragging; stored once the drag ends.
   @State private var liveHeight: Double?
   @State private var dragStart: Double?
+  @State private var anchor = WindowAnchor()
+
+  /// CSS px, at most three quarters of the window.
+  private var shown: Double {
+    let limit = anchor.window.map { $0.frame.height * 0.75 / Zoom.shared.factor } ?? 900
+    return min(max(180, liveHeight ?? height), max(180, limit))
+  }
 
   var body: some View {
-    VStack(spacing: 0) {
-      // Drag to resize, like the web drawer's top edge (min 180).
-      Color.clear.frame(height: 5).contentShape(.rect)
-        .pointerStyle(.rowResize)
-        .gesture(DragGesture(coordinateSpace: .global).onChanged { drag in
-          let start = dragStart ?? height
-          dragStart = start
-          liveHeight = min(max(180, start - drag.translation.height), 900)
-        }.onEnded { _ in
-          if let liveHeight { height = liveHeight }
-          liveHeight = nil
-          dragStart = nil
-        })
-      toolbar
-      HStack(spacing: 0) {
-        if model.allIds.count > 1 {
-          TerminalList(model: model).frame(width: 170)
-          Divider()
-        }
-        panes
+    Group {
+      if model.groups.isEmpty {
+        TerminalEmpty(hide: close) { model.newTerminal() }
+      } else {
+        TerminalPanes(model: model, groups: model.groups, group: model.activeGroup, newTerminal: { model.newTerminal() }, hide: close)
       }
     }
-    .frame(height: liveHeight ?? height)
+    .frame(height: Zoom.px(shown) - Theme.borderWidth)
+    .padding(.top, Theme.borderWidth)
+    .overlay(alignment: .top) { Rectangle().fill(Theme.foreground.opacity(0.17)).frame(height: Theme.borderWidth) }
+    .overlay(alignment: .top) { edge }
+    .background(anchor)
     .background(TerminalTheme.background)
     .shortcutAnchor("terminal")
     .task { await model.run() }
     // Closing the last terminal hides the drawer, as on the web.
     .onChange(of: model.allIds.isEmpty) { _, empty in if empty { close() } }
-    .alert(
-      "Close terminal “\(model.closing.map(model.label) ?? "")”?",
-      isPresented: Binding(get: { model.closing != nil }, set: { if !$0 { model.closing = nil } })
-    ) {
-      if let id = model.closing {
-        Button("Close", role: .destructive) { model.confirmClose(id) }
-      }
-      Button("Cancel", role: .cancel) { model.closing = nil }
-    } message: {
-      Text("This stops the running process and clears its history.")
-    }
   }
 
-  private var toolbar: some View {
-    let full = (model.activeGroup?.ids.count ?? 0) >= TerminalModel.maxPerGroup
-    let suffix = full ? " (max 4 per group)" : ""
-    return HStack(spacing: 6) {
-      Text(model.active.map(model.label) ?? "Terminal").font(Theme.Text.xs.weight(.medium))
-      if let active = model.active, let status = model.sessions[active]?.status, status != "running" {
-        Text(status).font(Theme.Text.xs2).foregroundStyle(Theme.mutedForeground)
+  private var edge: some View {
+    Color.clear.frame(height: Zoom.px(6)).contentShape(.rect)
+      .pointerStyle(.rowResize)
+      .gesture(DragGesture(coordinateSpace: .global).onChanged { drag in
+        let start = dragStart ?? shown
+        dragStart = start
+        liveHeight = start - drag.translation.height / Zoom.shared.factor
+      }.onEnded { _ in
+        height = shown
+        liveHeight = nil
+        dragStart = nil
+      })
+      .accessibilityHidden(true)
+  }
+}
+
+/// One terminal tab of the right panel: a group of panes.
+struct TerminalSurface: View {
+  let model: TerminalModel
+  let groupId: String
+  let newTerminal: () -> Void
+
+  var body: some View {
+    Group {
+      if let group = model.groups.first(where: { $0.id == groupId }) {
+        TerminalPanes(model: model, groups: [group], group: group, newTerminal: newTerminal, hide: nil)
       }
-      Spacer()
-      Button("Split Terminal Horizontally", icon: .squareSplitHorizontal) { model.split(stacked: false) }
-        .help("Split Terminal Horizontally (\(shortcut("terminal.split", "⌘D")))\(suffix)").disabled(full)
-      Button("Split Terminal Vertically", icon: .squareSplitVertical) { model.split(stacked: true) }
-        .help("Split Terminal Vertically (\(shortcut("terminal.splitVertical", "⇧⌘D")))\(suffix)").disabled(full)
-      Button("New Terminal", icon: .plus) { model.newTerminal() }
-        .help("New Terminal (\(shortcut("terminal.new", "⌘N")))")
-      Button("Clear", icon: .eraser) { if let id = model.active { Task { await model.sessions[id]?.clear() } } }
-        .help("Clear")
-      Button("Restart", icon: .refreshCw) { if let id = model.active { Task { await model.sessions[id]?.restart() } } }
-        .help("Restart")
-      Button("Find", icon: .search) { FocusedFind.show(in: "terminal") }.help("Find (⌘F)")
-      Button("Close Terminal", icon: .trash2) { if let id = model.active { model.close(id) } }
-        .help("Close Terminal (\(shortcut("terminal.close", "⌘W")))")
-      Button("Hide Terminal Drawer", icon: .x, action: close).help("Hide the terminal drawer")
     }
-    .labelStyle(.iconOnly)
-    .buttonStyle(.borderless)
-    .font(.system(size: 12))
-    .padding(.horizontal, 8).padding(.vertical, 3)
+    .frame(maxWidth: .infinity, maxHeight: .infinity)
+    .background(TerminalTheme.background)
+    .shortcutAnchor("terminal")
+    .shortcutHandlers(model.handlers(focusOnly: true, open: newTerminal))
+  }
+}
+
+private struct TerminalEmpty: View {
+  let hide: () -> Void
+  let newTerminal: () -> Void
+
+  var body: some View {
+    VStack(spacing: Zoom.px(12)) {
+      Text("No terminal sessions for this thread yet.").textStyle(.sm).foregroundStyle(Theme.mutedForeground)
+      WebButton(TerminalActions.title("New Terminal", "terminal.new"), variant: .outline, size: .xs, action: newTerminal)
+    }
+    .frame(maxWidth: .infinity, maxHeight: .infinity)
+    .overlay(alignment: .topTrailing) {
+      TerminalAction(icon: .x, label: TerminalActions.title("Hide Terminal", "terminal.toggle"), run: hide)
+        .modifier(FloatingTerminalToolbar())
+    }
+  }
+}
+
+private struct FloatingTerminalToolbar: ViewModifier {
+  func body(content: Content) -> some View {
+    content.box(Theme.background, border: Theme.border.opacity(0.8), radius: Theme.Radius.md, shadow: .xs)
+      .clipShape(rounded(Theme.Radius.md))
+      .padding(Zoom.px(8))
+  }
+}
+
+private struct TerminalPanes: View {
+  let model: TerminalModel
+  let groups: [TerminalModel.Group]
+  let group: TerminalModel.Group?
+  let newTerminal: () -> Void
+  let hide: (() -> Void)?
+
+  var body: some View {
+    let many = groups.reduce(0) { $0 + $1.ids.count } > 1
+    let actions = TerminalActions(model: model, group: group, newTerminal: newTerminal, hide: hide)
+    HStack(spacing: many ? Zoom.px(6) : 0) {
+      panes.frame(maxWidth: .infinity, maxHeight: .infinity)
+        .overlay(alignment: .topTrailing) {
+          if !many { actions.modifier(FloatingTerminalToolbar()) }
+        }
+      if many { TerminalList(model: model, groups: groups, actions: actions).frame(width: Zoom.px(144)) }
+    }
   }
 
   @ViewBuilder private var panes: some View {
-    if let group = model.activeGroup {
+    if let group {
       let layout = group.stacked ? AnyLayout(VStackLayout(spacing: 0)) : AnyLayout(HStackLayout(spacing: 0))
+      let active = group.active(model.active)
       layout {
         ForEach(Array(group.ids.enumerated()), id: \.element) { index, id in
-          if index > 0 { Divider() }
           if let session = model.sessions[id] {
             VStack(spacing: 0) {
               EmulatorView(session: session, model: model, focused: id == model.active)
                 .frame(minWidth: 0, maxWidth: .infinity, maxHeight: .infinity)
+                .padding(Zoom.px(4))
               if let error = session.error {
-                Text(error).font(Theme.Text.xs2).foregroundStyle(Theme.error).lineLimit(2).padding(.horizontal, 6)
+                Text(error).textStyle(.xs2).foregroundStyle(Theme.destructive).lineLimit(2).padding(.horizontal, Zoom.px(6))
               }
             }
-            .overlay { if group.ids.count > 1, id != model.active { Color.black.opacity(0.04).allowsHitTesting(false) } }
+            .webContextMenu { menu(id, session) }
+            .overlay(alignment: group.stacked ? .top : .leading) {
+              if index > 0 {
+                (id == active ? Theme.border : Theme.border.opacity(0.7))
+                  .frame(width: group.stacked ? nil : Theme.borderWidth, height: group.stacked ? Theme.borderWidth : nil)
+              }
+            }
           }
         }
       }
-    } else {
-      ProgressView().controlSize(.small).frame(maxWidth: .infinity, maxHeight: .infinity)
     }
   }
 
-  private func shortcut(_ command: String, _ fallback: String) -> String {
-    Shortcuts.shared.label(command, when: ["terminalFocus"]) ?? fallback
+  @WebMenuBuilder private func menu(_ id: String, _ session: TerminalSession) -> [WebMenuEntry] {
+    WebMenuItem("Copy", shortcut: "⌘C") { NSApp.sendAction(#selector(NSText.copy(_:)), to: nil, from: nil) }
+    WebMenuItem("Paste", shortcut: "⌘V") { NSApp.sendAction(#selector(NSText.paste(_:)), to: nil, from: nil) }
+    WebMenuItem("Find", shortcut: "⌘F") { FocusedFind.show(in: "terminal") }
+    WebMenuDivider()
+    WebMenuItem("Clear") { Task { await session.clear() } }
+    WebMenuItem("Restart") { Task { await session.restart() } }
+    WebMenuItem("Close Terminal", role: .destructive) { model.close(id) }
   }
 }
 
-/// The drawer's left list once there is more than one terminal: groups, then panes.
-private struct TerminalList: View {
-  let model: TerminalModel
+private struct TerminalAction: View {
+  let icon: Lucide
+  let label: String
+  var disabled = false
+  /// In the list's header rather than over the terminal.
+  var inList = false
+  let run: () -> Void
+  @State private var hovering = false
 
   var body: some View {
-    ScrollView {
-      VStack(alignment: .leading, spacing: 2) {
-        ForEach(model.groups, id: \.id) { group in
-          Text("\(group.ids.count == 1 ? "Single" : group.stacked ? "Stacked" : "Side by side") · \(group.ids.count)")
-            .font(Theme.Text.xs2).foregroundStyle(Theme.mutedForeground).padding(.top, 6).padding(.horizontal, 8)
-          ForEach(group.ids, id: \.self) { id in
-            HStack(spacing: 6) {
-              Button { model.activate(id) } label: {
-                HStack(spacing: 6) {
-                  Icon(.terminal, size: 14).accessibilityHidden(true)
-                  Text(model.label(id)).lineLimit(1)
-                  Spacer(minLength: 0)
-                  if model.summaries[id]?.running == true {
-                    Circle().fill(Color.teal).frame(width: 6, height: 6).help("Terminal process running")
-                      .accessibilityLabel("Process running")
-                  }
-                }
-                .contentShape(.rect)
+    Button { if !disabled { run() } } label: {
+      Icon(icon, size: 13).foregroundStyle(Theme.foreground.opacity(0.9))
+        .padding(.horizontal, Zoom.px(4)).padding(.vertical, inList ? 0 : Zoom.px(4))
+        .frame(maxHeight: inList ? .infinity : nil)
+        .background(hovering && !disabled ? Theme.accent.opacity(inList ? 0.7 : 1) : .clear)
+        .contentShape(Rectangle())
+    }
+    .buttonStyle(.webBare)
+    .opacity(disabled ? 0.64 : 1)
+    .onHover { hovering = $0 }
+    .webTooltip(label, side: .bottom, align: .center, offset: 6, describes: false)
+    .accessibilityLabel(label)
+  }
+}
+
+private struct TerminalActions: View {
+  let model: TerminalModel
+  let group: TerminalModel.Group?
+  var inList = false
+  let newTerminal: () -> Void
+  let hide: (() -> Void)?
+
+  static func title(_ title: String, _ command: String) -> String {
+    Shortcuts.shared.label(command, when: ["terminalFocus"]).map { "\(title) (\($0))" } ?? title
+  }
+
+  var body: some View {
+    let full = (group?.ids.count ?? 0) >= TerminalModel.maxPerGroup
+    let split = { (name: String, command: String) in
+      full ? "Split Terminal \(name) (max 4 per group)" : Self.title("Split Terminal \(name)", command)
+    }
+    HStack(spacing: 0) {
+      action(.squareSplitHorizontal, split("Horizontally", "terminal.split"), disabled: full) { model.split(stacked: false) }
+      line
+      action(.squareSplitVertical, split("Vertically", "terminal.splitVertical"), disabled: full) { model.split(stacked: true) }
+      line
+      action(.plus, Self.title("New Terminal", "terminal.new"), run: newTerminal)
+      line
+      action(.trash2, Self.title("Close Terminal", "terminal.close")) {
+        if let group { model.close(group.active(model.active)) }
+      }
+      if let hide {
+        line
+        action(.x, Self.title("Hide Terminal", "terminal.toggle"), run: hide)
+      }
+    }
+  }
+
+  private func action(_ icon: Lucide, _ label: String, disabled: Bool = false, run: @escaping () -> Void) -> some View {
+    TerminalAction(icon: icon, label: label, disabled: disabled, inList: inList, run: run)
+  }
+
+  private var line: some View {
+    Rectangle().fill(Theme.border.opacity(inList ? 0.7 : 0.8)).frame(width: Theme.borderWidth, height: inList ? nil : Zoom.px(16))
+  }
+}
+
+/// The list at the right once there is more than one terminal: groups, then panes.
+private struct TerminalList: View {
+  let model: TerminalModel
+  let groups: [TerminalModel.Group]
+  let actions: TerminalActions
+
+  var body: some View {
+    VStack(spacing: 0) {
+      HStack(spacing: 0) {
+        Spacer(minLength: 0)
+        TerminalActions(model: actions.model, group: actions.group, inList: true, newTerminal: actions.newTerminal, hide: actions.hide)
+      }
+      .frame(height: Zoom.px(22)).divider(.bottom, Theme.border.opacity(0.7))
+      WebScrollArea {
+        VStack(spacing: 0) {
+          ForEach(groups, id: \.id) { group in
+            VStack(spacing: 0) {
+              TerminalGroupHeader(group: group, active: group.ids.contains(model.active ?? "")) {
+                model.activate(group.active(model.active))
               }
-              .buttonStyle(.plain)
-              .accessibilityAddTraits(id == model.active ? .isSelected : [])
-              Button("Close \(model.label(id))", icon: .x) { model.close(id) }
-                .labelStyle(.iconOnly).buttonStyle(.borderless).help("Close \(model.label(id))")
+              VStack(spacing: Zoom.px(2)) {
+                ForEach(group.ids, id: \.self) { TerminalRow(model: model, id: $0) }
+              }
             }
-            .font(Theme.Text.xs)
-            .padding(.horizontal, 8).padding(.vertical, 3)
-            .background(id == model.active ? Theme.accent : .clear, in: .rect(cornerRadius: 5))
+            .padding(.bottom, Zoom.px(2))
           }
         }
+        .padding(Zoom.px(4))
       }
-      .padding(4)
     }
+    .background(Theme.muted.opacity(0.1))
+    .overlay { Rectangle().strokeBorder(Theme.border.opacity(0.7), lineWidth: Theme.borderWidth).allowsHitTesting(false) }
+  }
+}
+
+private struct TerminalGroupHeader: View {
+  let group: TerminalModel.Group
+  let active: Bool
+  let select: () -> Void
+  @State private var hovering = false
+
+  var body: some View {
+    let single = group.ids.count == 1
+    Button(action: select) {
+      HStack(spacing: Zoom.px(4)) {
+        Icon(single ? .square : group.stacked ? .squareSplitVertical : .squareSplitHorizontal, size: 12)
+        Text(single ? "Single" : group.stacked ? "Stacked" : "Side by side").lineLimit(1)
+          .frame(maxWidth: .infinity, alignment: .leading)
+        Text("\(group.ids.count)").textStyle(.xs3).monospacedDigit().foregroundStyle(Theme.mutedForeground.opacity(0.7))
+      }
+      .textStyle(.xs2)
+      .foregroundStyle(active || hovering ? Theme.foreground : Theme.mutedForeground)
+      .padding(.horizontal, Zoom.px(6)).frame(height: Zoom.px(22))
+      .background(active ? Theme.accent.opacity(0.5) : hovering ? Theme.accent.opacity(0.4) : .clear, in: rounded(Theme.Radius.sm))
+      .contentShape(Rectangle())
+    }
+    .buttonStyle(.webBare)
+    .onHover { hovering = $0 }
+  }
+}
+
+private struct TerminalRow: View {
+  let model: TerminalModel
+  let id: String
+  @State private var hovering = false
+
+  var body: some View {
+    let active = id == model.active
+    let label = model.label(id)
+    let close = active ? TerminalActions.title("Close \(label)", "terminal.close") : "Close \(label)"
+    HStack(spacing: Zoom.px(2)) {
+      Button { model.close(id) } label: {
+        Icon(hovering ? .x : .terminalSquare, size: 12).frame(width: Zoom.px(16), height: Zoom.px(16)).contentShape(Rectangle())
+      }
+      .buttonStyle(.webBare).accessibilityLabel(close).webTooltip(close, describes: false)
+      Button { model.activate(id) } label: {
+        Text(label).lineLimit(1).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading).contentShape(Rectangle())
+      }
+      .buttonStyle(.webBare).accessibilityAddTraits(active ? .isSelected : [])
+    }
+    .textStyle(.xs)
+    .foregroundStyle(active || hovering ? Theme.foreground : Theme.mutedForeground)
+    .padding(.leading, Zoom.px(6)).padding(.trailing, Zoom.px(8)).frame(height: Zoom.px(24))
+    .background(active ? Theme.accent : hovering ? Theme.accent.opacity(0.6) : .clear, in: rounded(Theme.Radius.md))
+    .onHover { hovering = $0 }
   }
 }
 
@@ -613,6 +835,7 @@ enum TerminalFont {
 /// SwiftTerm plus the web terminal's key handling (apps/web/src/keybindings.ts).
 /// Drawer commands (split, new, close) reach `Shortcuts` before this view.
 final class T3TerminalView: SwiftTerm.TerminalView {
+  weak var session: TerminalSession?
 
   override func viewDidChangeEffectiveAppearance() {
     super.viewDidChangeEffectiveAppearance()
@@ -651,6 +874,7 @@ struct EmulatorView: NSViewRepresentable {
   func makeNSView(context: Context) -> T3TerminalView {
     // A zero frame would start a 1×1 terminal and resize the server's shell to it.
     let view = T3TerminalView(frame: NSRect(x: 0, y: 0, width: 800, height: 230))
+    view.session = session
     view.font = TerminalFont.make(size: FontSettings.shared.terminalSize)
     TerminalTheme.apply(to: view)
     view.changeScrollback(10_000)
