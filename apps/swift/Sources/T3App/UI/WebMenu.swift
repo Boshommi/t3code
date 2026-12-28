@@ -28,6 +28,8 @@ struct WebMenuEntry {
   var action: @MainActor () -> Void = {}
   var submenu: (@MainActor () -> [WebMenuEntry])?
   var submenuSearch: (@MainActor () -> WebMenuSearch)?
+  /// A small check at the end of the chosen row.
+  var showsCheck = false
   /// Muted text right after the title.
   var suffix = ""
   /// The detail in `text-xs`, cut at 128 px.
@@ -128,12 +130,16 @@ struct WebMenuToggle: WebMenuContent {
 struct WebMenuPicker<Value: Hashable>: WebMenuContent {
   let entries: [WebMenuEntry]
 
-  init(selection: Binding<Value>, options: [WebOption<Value>], staysOpen: Bool = false) {
+  /// `brightIcons`: the small icons in the text's colour that filter and sort menus have. `checks` also marks the choice.
+  init(selection: Binding<Value>, options: [WebOption<Value>], staysOpen: Bool = false, brightIcons: Bool = false, checks: Bool = false) {
     entries = options.map { option in
-      WebMenuEntry(
+      var entry = WebMenuEntry(
         title: option.title, icon: option.icon, detail: option.detail, description: option.description,
         disabled: option.disabled, mark: .selected(option.value == selection.wrappedValue), staysOpen: staysOpen
       ) { selection.wrappedValue = option.value }
+      if brightIcons, let icon = option.icon { entry.image = AnyView(Icon(icon, size: 14).foregroundStyle(Theme.foreground)) }
+      entry.showsCheck = checks
+      return entry
     }
   }
 }
@@ -468,6 +474,7 @@ private struct WebMenuHost: View {
     options.search = options.liveSearch?()
     if options.style == .combobox { options.style = .menu }
     (options.width, options.maxHeight, options.matchesAnchor) = (nil, nil, false)
+    if options.search != nil { options.minWidth = max(options.minWidth, 209) }
     let context = options.style == .context
     let popup = WebPopup(
       kind: .menu,
@@ -599,7 +606,7 @@ private struct WebMenuList: View {
     let width = options.width.map { Zoom.px($0) - 2 }
     let least = max(options.matchesAnchor ? space.anchorWidth : 0, Zoom.px(options.minWidth)) - 2
     VStack(alignment: .leading, spacing: 0) {
-      if let search = options.liveSearch?() ?? options.search { WebMenuSearchRow(search: search, style: options.style, query: query) }
+      if let search = options.liveSearch?() ?? options.search { WebMenuSearchRow(search: search, roomy: options.style == .combobox || options.liveSearch != nil, query: query) }
       if entries.isEmpty, let search = options.liveSearch?() ?? options.search {
         Text(search.empty).textStyle(.sm).foregroundStyle(Theme.mutedForeground)
           .padding(Zoom.px(8)).frame(maxWidth: .infinity)
@@ -674,12 +681,11 @@ private struct WebMenuList: View {
 
 private struct WebMenuSearchRow: View {
   let search: WebMenuSearch
-  let style: WebMenuStyle
+  let roomy: Bool
   @Binding var query: String
   @FocusState private var focused: Bool
 
   var body: some View {
-    let combobox = style == .combobox
     HStack(spacing: Zoom.px(4)) {
       if search.busy {
         WebSpinner(size: 16, color: Theme.mutedForeground)
@@ -699,9 +705,9 @@ private struct WebMenuSearchRow: View {
     .overlay(alignment: .bottom) {
       Rectangle().fill(focused ? Theme.ring : Theme.border.opacity(0.7)).frame(height: 1).offset(y: 1)
     }
-    .padding(.horizontal, Zoom.px(combobox ? 12 : 8))
-    .padding(.top, Zoom.px(combobox ? 9 : 5))
-    .padding(.bottom, Zoom.px(combobox ? 2 : 6))
+    .padding(.horizontal, Zoom.px(roomy ? 12 : 8))
+    .padding(.top, Zoom.px(roomy ? 9 : 5))
+    .padding(.bottom, Zoom.px(roomy ? 2 : 6))
     .onAppear { focused = true }
   }
 }
@@ -791,9 +797,11 @@ private struct WebMenuRow: View {
       }
       entry.trailing.padding(.leading, Zoom.px(12))
       switch entry.mark {
+      case .trailingCheck(let on) where style == .combobox:
+        Icon(.check, size: 14).foregroundStyle(Theme.mutedForeground).opacity(on ? 1 : 0)
       case .trailingCheck(let on): check(on).padding(.leading, Zoom.px(4))
       case .toggle(let on): WebSwitchMark(isOn: on, thumb: 12, inset: 1, thumbColor: Theme.background).padding(.leading, Zoom.px(8))
-      default: EmptyView()
+      default: if entry.showsCheck, checked { Icon(.check, size: 14).padding(.trailing, -Zoom.px(2)) }
       }
       if entry.submenu != nil {
         Icon(.chevronRight, size: 16, strokeWidth: context ? 2 : 1.75)

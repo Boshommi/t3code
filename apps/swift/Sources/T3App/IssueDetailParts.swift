@@ -73,7 +73,8 @@ struct IssueSection<Actions: View, Content: View>: View {
         .buttonStyle(.webBare)
         .onHover { hovering = $0 }
         .accessibilityAddTraits(.isHeader).accessibilityValue(open ? "Expanded" : "Collapsed")
-        IssueHoverRow { over in actions.opacity(hovering || over ? 1 : 0) }
+        // Not 0: VoiceOver must still find them.
+        IssueHoverRow { over in actions.opacity(hovering || over ? 1 : 0.001) }
       }
       .padding(.trailing, Zoom.px(16))
       .background(Theme.background)
@@ -260,10 +261,9 @@ struct IssueReactions: View {
         ForEach(shown) { held in
           Button { react(held.id, !held.mine) } label: {
             HStack(spacing: Zoom.px(4)) {
-              Text(Self.emoji.first { $0.0 == held.id }?.1 ?? held.id).textStyle(.xs).fixedSize().frame(width: Zoom.px(15))
+              Text(Self.emoji.first { $0.0 == held.id }?.1 ?? held.id).font(.scaled(10.3)).fixedSize().frame(width: Zoom.px(15))
               Text(held.count, format: .number).textStyle(.xs).monospacedDigit()
             }
-            .foregroundStyle(held.mine ? Theme.foreground : Theme.mutedForeground)
             .modifier(IssuePill(mine: held.mine, filled: true, padding: 8, live: can))
           }
           .buttonStyle(.webBare).disabled(!can)
@@ -273,8 +273,7 @@ struct IssueReactions: View {
         }
         if can {
           Button { picking = true } label: {
-            Icon(.smilePlus, size: 14).foregroundStyle(Theme.mutedForeground)
-              .modifier(IssuePill(mine: false, filled: false, padding: 6, live: true))
+            Icon(.smilePlus, size: 14).modifier(IssuePill(mine: false, filled: false, padding: 6, live: true))
           }
           .buttonStyle(.webBare)
           .accessibilityLabel("Add a reaction")
@@ -323,9 +322,10 @@ private struct IssuePill: ViewModifier {
 
   func body(content: Content) -> some View {
     content
+      .foregroundStyle(mine || !filled && hovering ? Theme.foreground : Theme.mutedForeground)
       .padding(.horizontal, Zoom.px(padding) + Theme.borderWidth).frame(height: Zoom.px(24))
-      .background(mine ? Theme.primary.opacity(0.1) : filled ? Theme.muted.opacity(0.4) : .clear, in: Capsule())
-      .overlay { Capsule().strokeBorder(mine || hovering && live ? Theme.primary.opacity(0.6) : Theme.border.opacity(0.7)) }
+      .background(mine ? Theme.primary.opacity(0.1) : filled ? Theme.muted.opacity(0.4) : .clear, in: Capsule(style: .circular))
+      .overlay { Capsule(style: .circular).strokeBorder(mine || hovering && live ? Theme.primary.opacity(0.6) : Theme.border.opacity(0.7)) }
       .onHover { hovering = $0 }
   }
 }
@@ -339,7 +339,7 @@ private struct IssueEmojiButton: View {
 
   var body: some View {
     Button { action(mine) } label: {
-      Text(emoji).textStyle(.base).frame(width: Zoom.px(28), height: Zoom.px(28))
+      Text(emoji).font(.scaled(13.8)).frame(width: Zoom.px(28), height: Zoom.px(28))
         .background(hovering ? Theme.accent : mine ? Theme.primary.opacity(0.1) : .clear, in: rounded(Theme.Radius.md))
     }
     .buttonStyle(.webBare).onHover { hovering = $0 }

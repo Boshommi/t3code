@@ -43,11 +43,10 @@ struct IssueListControls: View {
 
   private var sort: some View {
     WebMenu(align: .start) {
-      WebMenuSection("Sort issues") {
-        WebMenuPicker(
-          selection: $model.filters.sort,
-          options: [.init("updated", "Recently updated", icon: .clock), .init("created", "Newest", icon: .calendarArrowDown)])
-      }
+      WebMenuPicker(
+        selection: $model.filters.sort,
+        options: [.init("updated", "Recently updated", icon: .clock), .init("created", "Newest", icon: .calendarArrowDown)],
+        brightIcons: true)
     } label: {
       WebButtonLabel(title: "Sort", icon: .arrowDownUp)
     }
@@ -94,7 +93,7 @@ struct IssueListControls: View {
   private func choice(_ title: String, options: [WebOption<String>], value: Binding<String>) -> WebMenuSub {
     let chosen = options.first { $0.value == value.wrappedValue } ?? options[0]
     return WebMenuSub(title, detail: chosen.title, smallDetail: true) {
-      WebMenuSection(title) { WebMenuPicker(selection: value, options: options, staysOpen: true) }
+      WebMenuSection(title) { WebMenuPicker(selection: value, options: options, staysOpen: true, brightIcons: true, checks: true) }
     }
     .image { Self.glyph(chosen.icon ?? .layers) }
   }
@@ -112,7 +111,7 @@ struct IssueListControls: View {
       let needle = searchable ? projectQuery.trimmingCharacters(in: .whitespaces) : ""
       let shown = needle.isEmpty ? all : all.filter { $0.title.localizedStandardContains(needle) }
       let none = model.filters.hiddenProjects.isEmpty
-      Self.check("Show all", none, image: Self.glyph(.layers)) {
+      Self.check("Show all", none, image: Icon(.layers, size: 14).foregroundStyle(Theme.foreground)) {
         model.filters.hiddenProjects =
           none ? Dictionary(grouping: all, by: \.environment.key).mapValues { $0.map(\.id) } : [:]
       }
@@ -182,7 +181,7 @@ struct IssueListControls: View {
         ? people
         : people.filter { "\($0["login"]?.string ?? "") \($0["name"]?.string ?? "")".localizedStandardContains(needle) }
       [
-        WebMenuEntry(title: "Anyone", image: AnyView(Self.glyph(.layers)), mark: .selected(held == nil), staysOpen: true) {
+        WebMenuEntry(title: "Anyone", image: AnyView(Icon(.layers, size: 14).foregroundStyle(Theme.foreground)), mark: .selected(held == nil), staysOpen: true) {
           model.filters.assignee = nil
         }
       ]

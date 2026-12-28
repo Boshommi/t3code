@@ -273,7 +273,7 @@ struct IssueDetailView: View {
 
   @ViewBuilder private func stateControl(_ detail: JSON, _ look: IssueStateLook) -> some View {
     let face = HStack(spacing: Zoom.px(4)) {
-      Icon(look.icon, size: 14).foregroundStyle(look.color).webIconInset()
+      Icon(look.icon, size: 14).foregroundStyle(look.color)
       Text(look.name).textStyle(.xs, .medium)
     }
     if model.allowed.states.isEmpty {
@@ -290,7 +290,7 @@ struct IssueDetailView: View {
       } label: {
         HStack(spacing: Zoom.px(4)) {
           face
-          Icon(.chevronDown, size: 12).foregroundStyle(Theme.mutedForeground).webIconInset()
+          Icon(.chevronDown, size: 12).foregroundStyle(Theme.mutedForeground)
         }
       }
       .buttonStyle(.web(.outline, size: .xs)).fixedSize().disabled(model.busy)
@@ -316,7 +316,7 @@ struct IssueDetailView: View {
         HStack(spacing: Zoom.px(4)) {
           Text(title).textStyle(.base.leading(22), .semibold).foregroundStyle(Theme.foreground).textSelection(.enabled)
             .frame(maxWidth: .infinity, alignment: .leading).accessibilityAddTraits(.isHeader)
-          if model.allowed.edit { IssueEditButton(label: "Edit title") { titleDraft = title }.opacity(hovering ? 1 : 0) }
+          if model.allowed.edit { IssueEditButton(label: "Edit title") { titleDraft = title }.opacity(hovering ? 1 : 0.001) }
         }
       }
     }

@@ -66,68 +66,123 @@ import T3Net
   }
 }
 
-/// Rows under a search field, as the command palette draws them, in a dialog.
-private struct IssuePickerDialog<Rows: View>: View {
+/// An issue beside the thread it is linked to.
+struct IssueSheet: View {
+  let thread: ThreadModel
+  let close: () -> Void
+  @State private var model: IssueModel
+
+  init(environment: AppModel, ref: IssueRef, thread: ThreadModel, close: @escaping () -> Void) {
+    (self.thread, self.close) = (thread, close)
+    _model = State(initialValue: IssueModel(environment: environment, ref: ref))
+  }
+
+  var body: some View {
+    IssueDetailView(model: model, entry: nil, state: nil, thread: thread, done: close)
+      .padding(.top, Zoom.px(44))
+      .overlay(alignment: .topTrailing) { WebButton(icon: .x, label: "Close", action: close).padding(Zoom.px(8)) }
+      .frame(maxWidth: .infinity, maxHeight: .infinity)
+      .background(Theme.background.divider(.leading))
+  }
+}
+
+/// A result in `IssuePickerDialog`.
+private struct IssuePickerItem: Identifiable {
+  let id: String
+  let title: String
+  let detail: String
+  let linked: Bool
+  var disabled = false
+  var hint = ""
+  let mark: AnyView
+  let action: () -> Void
+}
+
+/// ThreadLinkPicker.tsx: rows under a search field in a dialog, moved through with the arrow keys.
+private struct IssuePickerDialog: View {
   let placeholder: String
   @Binding var query: String
   let busy: Bool
-  @ViewBuilder let rows: Rows
+  let items: [IssuePickerItem]
+  /// Shown over the results: an error, or that there are none.
+  let note: String?
+  @State private var highlighted: String?
   @FocusState private var focused: Bool
 
+  private var current: String? { items.contains { $0.id == highlighted } ? highlighted : items.first?.id }
+
   var body: some View {
+    let current = current
     VStack(spacing: 0) {
-      HStack(spacing: Zoom.px(8)) {
-        ZStack { if busy { WebSpinner(size: 16) } else { Icon(.search, size: 16) } }.foregroundStyle(Theme.mutedForeground)
+      HStack(spacing: Zoom.px(6.5)) {
+        ZStack { if busy { WebSpinner(size: 16) } else { Icon(.search, size: 16) } }
+          .foregroundStyle(Theme.mutedForeground).opacity(0.8)
         TextField(placeholder, text: $query, prompt: Text(placeholder).foregroundStyle(Theme.placeholder))
           .textFieldStyle(.plain).textStyle(.sm).foregroundStyle(Theme.foreground).tint(Theme.foreground)
           .focused($focused).focusEffectDisabled()
+          .onKeyPress(.downArrow) { move(1) }
+          .onKeyPress(.upArrow) { move(-1) }
+          .onSubmit { if let item = items.first(where: { $0.id == current }), !item.disabled { item.action() } }
       }
-      .padding(.horizontal, Zoom.px(14)).frame(height: Zoom.px(44))
-      .divider(.bottom)
-      ScrollView { LazyVStack(alignment: .leading, spacing: 0) { rows }.padding(Zoom.px(8)) }
-        .frame(height: Zoom.px(320))
+      .padding(.horizontal, Zoom.px(18)).frame(height: Zoom.px(48))
+      ScrollViewReader { reader in
+        WebScrollArea {
+          LazyVStack(alignment: .leading, spacing: 0) {
+            if let note {
+              Text(note).textStyle(.sm).foregroundStyle(Theme.mutedForeground).multilineTextAlignment(.center)
+                .padding(.horizontal, Zoom.px(12)).padding(.vertical, Zoom.px(24)).frame(maxWidth: .infinity)
+            }
+            ForEach(items) { item in
+              IssuePickerRow(item: item, highlighted: item.id == current).onHover { if $0 { highlighted = item.id } }
+            }
+          }
+          .padding(Zoom.px(8))
+        }
+        .onChange(of: highlighted) { if let highlighted { reader.scrollTo(highlighted) } }
+      }
+      .frame(height: Zoom.px(320))
     }
+    .padding(1)
     .clipShape(rounded(Theme.Radius.xl2))
     .glass(.dialog, radius: Theme.Radius.xl2)
     .onAppear { focused = true }
   }
 
-  static func empty(_ text: String) -> some View {
-    Text(text).textStyle(.sm).foregroundStyle(Theme.mutedForeground).multilineTextAlignment(.center)
-      .padding(.horizontal, Zoom.px(12)).padding(.vertical, Zoom.px(24)).frame(maxWidth: .infinity)
+  private func move(_ step: Int) -> KeyPress.Result {
+    guard let index = items.firstIndex(where: { $0.id == current }) else { return .ignored }
+    highlighted = items[(index + step + items.count) % items.count].id
+    return .handled
   }
 }
 
-private struct IssuePickerRow<Mark: View>: View {
-  let title: String
-  let detail: String
-  let linked: Bool
-  let action: () -> Void
-  @ViewBuilder let mark: Mark
-  @State private var hovering = false
-  @Environment(\.isEnabled) private var enabled
+private struct IssuePickerRow: View {
+  let item: IssuePickerItem
+  let highlighted: Bool
 
   var body: some View {
-    Button(action: action) {
-      HStack(spacing: Zoom.px(8)) {
-        mark
+    Button(action: item.action) {
+      HStack(alignment: .top, spacing: Zoom.px(8)) {
+        item.mark.foregroundStyle(Theme.mutedForeground).frame(width: Zoom.px(16), height: Zoom.px(20))
         VStack(alignment: .leading, spacing: 0) {
-          Text(title).textStyle(.sm).foregroundStyle(Theme.foreground).lineLimit(1)
-          if !detail.isEmpty { Text(detail).textStyle(.xs).foregroundStyle(Theme.mutedForeground).lineLimit(1) }
+          Text(item.title).textStyle(.sm).foregroundStyle(Theme.foreground).lineLimit(1)
+          if !item.detail.isEmpty { Text(item.detail).textStyle(.xs).foregroundStyle(Theme.mutedForeground).lineLimit(1) }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        if linked {
-          Icon(.check, size: 14)
-          Text("Linked").textStyle(.xs).foregroundStyle(Theme.mutedForeground)
+        if item.linked {
+          HStack(spacing: Zoom.px(4)) {
+            Icon(.check, size: 14)
+            Text("Linked").textStyle(.xs)
+          }
+          .foregroundStyle(Theme.mutedForeground).frame(height: Zoom.px(20))
         }
       }
       .padding(.horizontal, Zoom.px(8)).padding(.vertical, Zoom.px(6))
-      .background(hovering && enabled ? Theme.accent : .clear, in: rounded(Theme.Radius.md))
-      .opacity(enabled ? 1 : 0.64)
+      .background(highlighted ? Theme.foreground.opacity(0.09) : .clear, in: rounded(Theme.Radius.md))
+      .opacity(item.disabled ? 0.64 : 1)
       .contentShape(Rectangle())
     }
-    .buttonStyle(.webBare)
-    .onHover { hovering = $0 }
+    .buttonStyle(.webBare).disabled(item.disabled)
+    .accessibilityHint(item.hint)
   }
 }
 
@@ -176,16 +231,16 @@ struct IssueThreadLinks: View {
       needle.isEmpty || "\($0.title) \($0.project)".localizedStandardContains(needle)
     }
     let linked = Set(model.linkedThreads.compactMap(\.id))
-    return IssuePickerDialog(placeholder: "Search threads or projects...", query: $query, busy: false) {
-      if shown.isEmpty { IssuePickerDialog<EmptyView>.empty("No active threads found.") }
-      ForEach(shown, id: \.id) { row in
-        let held = linked.contains(row.id)
-        IssuePickerRow(title: row.title, detail: row.project, linked: held) { change(row.id, linked: true) } mark: {
-          Icon(.messageSquare, size: 16)
-        }
-        .disabled(pending || held)
-      }
+    let items = shown.map { row in
+      let held = linked.contains(row.id)
+      return IssuePickerItem(
+        id: row.id, title: row.title, detail: row.project, linked: held, disabled: pending || held,
+        mark: AnyView(Icon(.messageSquare, size: 16))
+      ) { change(row.id, linked: true) }
     }
+    return IssuePickerDialog(
+      placeholder: "Search threads or projects...", query: $query, busy: false, items: items,
+      note: items.isEmpty ? "No active threads found." : nil)
   }
 
   private func change(_ id: String, linked: Bool) {
@@ -207,24 +262,24 @@ struct IssueLinkPicker: View {
   @State private var error: String?
 
   var body: some View {
-    IssuePickerDialog(placeholder: "Search issues or paste a link", query: $query, busy: loading) {
-      if let error = error ?? thread.error { IssuePickerDialog<EmptyView>.empty(error) }
-      if entries.isEmpty, error == nil {
-        IssuePickerDialog<EmptyView>.empty(loading ? "Searching…" : query.isEmpty ? "No open issues in this project." : "Nothing matches that.")
-      }
-      ForEach(entries, id: \.["url"]?.string) { entry in
-        if let ref = IssueRef(entry) { row(entry, ref) }
-      }
-    }
+    IssuePickerDialog(
+      placeholder: "Search issues or paste a link", query: $query, busy: loading,
+      items: entries.compactMap { entry in IssueRef(entry).map { item(entry, $0) } },
+      note: error ?? thread.error
+        ?? (!entries.isEmpty ? nil : loading ? "Searching…" : query.isEmpty ? "No open issues in this project." : "Nothing matches that.")
+    )
     .task(id: query) {
       if !query.isEmpty { try? await Task.sleep(for: .milliseconds(300)) }
       if !Task.isCancelled { await search() }
     }
   }
 
-  private func row(_ entry: JSON, _ ref: IssueRef) -> some View {
+  private func item(_ entry: JSON, _ ref: IssueRef) -> IssuePickerItem {
     let linked = thread.issueLinks.contains(where: ref.matches)
-    return IssuePickerRow(title: entry["title"]?.string ?? "", detail: IssuePresentation.displayKey(entry), linked: linked) {
+    return IssuePickerItem(
+      id: entry["url"]?.string ?? ref.key, title: entry["title"]?.string ?? "", detail: IssuePresentation.displayKey(entry), linked: linked,
+      hint: linked ? "Unlinks this issue" : "Links this issue", mark: AnyView(IssueStateGlyph(state: entry["state"] ?? .null))
+    ) {
       Task {
         await thread.dispatch(
           linked
@@ -233,10 +288,7 @@ struct IssueLinkPicker: View {
               threadId: thread.threadId, url: entry["url"]?.string ?? "", displayKey: entry["displayKey"]?.string ?? ref.key,
               title: entry["title"]?.string ?? ref.key))
       }
-    } mark: {
-      IssueStateGlyph(state: entry["state"] ?? .null)
     }
-    .accessibilityHint(linked ? "Unlinks this issue" : "Links this issue")
   }
 
   private func search() async {

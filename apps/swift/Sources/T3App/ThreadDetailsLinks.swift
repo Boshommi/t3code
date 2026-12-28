@@ -419,9 +419,8 @@ struct ThreadIssueRows: View {
         }
       }
       .task(id: links) { await loadSummaries() }
-      .sheet(item: $reading) { ref in
-        IssueDetailView(state: nil, environment: environment, ref: ref, done: { reading = nil })
-          .frame(minWidth: Zoom.px(720), minHeight: Zoom.px(560))
+      .webSheet(isPresented: $reading.present(), width: 672) {
+        if let ref = reading { IssueSheet(environment: environment, ref: ref, thread: thread) { reading = nil } }
       }
     }
   }
