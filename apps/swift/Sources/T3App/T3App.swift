@@ -59,6 +59,7 @@ struct T3App: App {
       CommandGroup(replacing: .newItem) {
         item("New Thread", "chat.new")
         item("New Thread in Current Project", "chat.newLocal")
+        item("New Thread Without a Project", "chat.newWithoutProject")
         Button("Add Server…") { NotificationCenter.default.post(name: .addServer, object: nil) }
       }
       CommandGroup(replacing: .sidebar) {
@@ -92,9 +93,15 @@ struct T3App: App {
         item("Stop", "thread.stop").disabled(state.current?.thread?.running != true)
         item("Settle or Unsettle", "thread.settle")
         item("Pin or Unpin", "thread.pin")
+        item("Mark as Read or Unread", "thread.toggleRead")
+        item("Regenerate Title", "thread.regenerateTitle")
         item("Copy Reference", "thread.copyReference")
         Button("Link Issue…") { NotificationCenter.default.post(name: .linkIssue, object: nil) }
           .disabled(state.current?.thread == nil || state.current?.servesIssues != true)
+        Divider()
+        item("Next Recent Thread", "thread.recent.next")
+        item("Previous Recent Thread", "thread.recent.previous")
+        Divider()
         item("Open in Editor", "editor.openFavorite")
         Divider()
         ForEach(1...9, id: \.self) { index in
@@ -128,9 +135,11 @@ struct RootView: View {
 
   /// Window-wide commands (AppSidebarLayout.tsx, _chat.tsx, Sidebar.tsx, CommandPalette.tsx).
   private func handlers(_ model: AppModel) -> [String: () -> Bool] {
-    let row = { (shelf: (ProjectSection) -> [ThreadRow]) in
-      let selected = state.selectionTag
-      return state.sidebar.contains { shelf($0).contains { $0.id == selected } }
+    let recent = { (backwards: Bool) in
+      RecentThreadSwitcher.shared.step(backwards: backwards, state: state, covered: settingsPage != nil) { tag in
+        settingsPage = nil
+        state.select(tag: tag)
+      }
     }
     let newThread = {
       guard let project = model.thread?.projectId ?? model.draftProjectId ?? model.sections.first?.id else { return false }
@@ -177,8 +186,20 @@ struct RootView: View {
         Task { await thread.interrupt() }
         return true
       },
-      "thread.settle": { thread(row(\.settled) ? .unsettle : .settle) },
-      "thread.pin": { thread(row(\.pinned) ? .unpin : .pin) },
+      "thread.settle": { thread(state.row(state.selectionTag)?.section == .settled ? .unsettle : .settle) },
+      "thread.pin": { thread(state.row(state.selectionTag)?.section == .pinned ? .unpin : .pin) },
+      "thread.recent.next": { recent(false) },
+      "thread.recent.previous": { recent(true) },
+      "thread.toggleRead": {
+        guard let id = model.selectedThreadId, let shell = model.shell(id) else { return false }
+        if Sidebar.isUnread(shell) { return thread(.visit) }
+        return Sidebar.canMarkUnread(shell) ? thread(.markUnread) : false
+      },
+      "thread.regenerateTitle": { thread(.regenerateTitle) },
+      "chat.newWithoutProject": {
+        Task { await model.startDraftWithoutProject() }
+        return true
+      },
       "thread.undo": { state.environments.contains { $0.undoLastAction() } },
       "usage.open": { settings(.usage) },
       "theme.select": { palette(.changeTheme) },
@@ -301,6 +322,8 @@ struct RootView: View {
       // Settings covers the window's content; what was just asked for replaces the thread behind it.
       .onReceive(NotificationCenter.default.publisher(for: .showIssues)) { _ in (beforeSettings, settingsPage) = (nil, nil) }
       .onReceive(NotificationCenter.default.publisher(for: .closeSettings)) { _ in settingsPage = nil }
+      .modifier(ThreadOrganiserDialogs(state: state))
+      .overlay { RecentThreadOverlay(state: state) }
       .onReceive(NotificationCenter.default.publisher(for: .showSettings)) { note in
         settingsPage = note.object as? SettingsPage ?? settingsPage ?? .general
       }

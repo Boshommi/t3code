@@ -7,6 +7,20 @@ import T3Net
 enum SidebarSource: Hashable {
   case all, attention, running, pinned
   case project(String)
+  /// Two or more projects, chosen with ⌘-click or the filter menu.
+  case projects([String])
+
+  init(projects ids: [String]) {
+    self = ids.isEmpty ? .all : ids.count == 1 ? .project(ids[0]) : .projects(ids)
+  }
+
+  var projectIds: [String] {
+    switch self {
+    case .project(let id): [id]
+    case .projects(let ids): ids
+    default: []
+    }
+  }
 
   init(raw: String) {
     switch raw {
@@ -14,7 +28,10 @@ enum SidebarSource: Hashable {
     case "attention": self = .attention
     case "running": self = .running
     case "pinned": self = .pinned
-    default: self = raw.hasPrefix("project:") ? .project(String(raw.dropFirst(8))) : .all
+    default:
+      self = raw.hasPrefix("projects:")
+        ? SidebarSource(projects: raw.dropFirst(9).split(separator: "\t").map(String.init))
+        : raw.hasPrefix("project:") ? .project(String(raw.dropFirst(8))) : .all
     }
   }
 
@@ -25,20 +42,22 @@ enum SidebarSource: Hashable {
     case .running: "running"
     case .pinned: "pinned"
     case .project(let id): "project:\(id)"
+    case .projects(let ids): "projects:\(ids.joined(separator: "\t"))"
     }
   }
 
-  var isSmartList: Bool { if case .project = self { false } else { true } }
+  var isSmartList: Bool { projectIds.isEmpty }
 
-  /// A smart list's threads, newest activity first, from every section.
+  /// A smart list's threads, newest activity first. An archived project's appear only while
+  /// they run or need someone.
   func threads(in sections: [ProjectSection]) -> [ThreadRow] {
     let rows: [ThreadRow] =
       switch self {
-      case .all: sections.flatMap(\.open)
+      case .all: sections.filter { !$0.isArchived }.flatMap(\.open)
       case .attention: sections.flatMap(\.everyThread).filter(\.needsAttention)
       case .running: sections.flatMap(\.everyThread).filter(\.running)
-      case .pinned: sections.flatMap(\.pinned)
-      case .project(let id): sections.first { $0.id == id }?.open ?? []
+      case .pinned: sections.filter { !$0.isArchived }.flatMap(\.pinned)
+      case .project, .projects: sections.filter { projectIds.contains($0.id) }.flatMap(\.open)
       }
     return isSmartList ? rows.sorted { ($0.activityAt ?? 0) > ($1.activityAt ?? 0) } : rows
   }
@@ -52,7 +71,21 @@ extension AppState {
 
   /// Sections under each server, in sidebar order.
   func sections(on environment: AppModel) -> [ProjectSection] {
-    sidebar.filter { owner(of: $0) === environment }
+    sidebar.filter { !$0.isArchived && owner(of: $0) === environment }
+  }
+
+  /// The chosen projects as one: each shelf merged, newest activity first.
+  func merged(_ ids: [String]) -> ProjectSection? {
+    let sections = sidebar.filter { ids.contains($0.id) }
+    guard let first = sections.first else { return nil }
+    if sections.count == 1 { return first }
+    let newest = { (rows: [ThreadRow]) in rows.sorted { ($0.activityAt ?? 0) > ($1.activityAt ?? 0) } }
+    return ProjectSection(
+      id: sections.map(\.id).joined(separator: "\t"), title: "\(sections.count) Projects", representative: first.representative,
+      members: sections.flatMap(\.members), pinned: newest(sections.flatMap(\.pinned)),
+      working: newest(sections.flatMap(\.working)), active: newest(sections.flatMap(\.active)),
+      snoozed: sections.flatMap(\.snoozed).sorted { ($0.wakesAt ?? 0) < ($1.wakesAt ?? 0) },
+      settled: sections.flatMap(\.settled).sorted { ($0.settledAt ?? 0) > ($1.settledAt ?? 0) })
   }
 }
 
@@ -72,11 +105,35 @@ struct SourcesSidebar: View {
   @State private var removingProject: ProjectSection?
   @State private var removingServer: AppModel?
   @State private var colorPicking: String?
+  @State private var showingArchivedProjects = false
+  @AppStorage("sidebar.pinnedEnvironments") private var pinnedEnvironments = ""
+
+  /// Pinned servers first.
+  private var servers: [AppModel] {
+    let pinned = StoredList.decode(pinnedEnvironments)
+    return state.environments.filter { pinned.contains($0.key) } + state.environments.filter { !pinned.contains($0.key) }
+  }
+
+  /// One smart list, or any number of projects: ⌘-clicking a project adds it to the others.
+  private var selection: Binding<Set<SidebarSource>> {
+    Binding {
+      let source = SidebarSource(raw: sourceRaw)
+      return source.isSmartList ? [source] : Set(source.projectIds.map(SidebarSource.project))
+    } set: { next in
+      let current = SidebarSource(raw: sourceRaw)
+      if let smart = next.first(where: { $0.isSmartList && $0 != current }) {
+        sourceRaw = smart.raw
+      } else {
+        let chosen = Set(next.flatMap(\.projectIds))
+        if !chosen.isEmpty { sourceRaw = SidebarSource(projects: state.sidebar.map(\.id).filter(chosen.contains)).raw }
+      }
+    }
+  }
 
   var body: some View {
     let colors = ProjectTint.decode(projectColors)
     let all = state.sidebar.flatMap(\.everyThread)
-    List(selection: Binding(get: { SidebarSource(raw: sourceRaw) }, set: { if let source = $0 { sourceRaw = source.raw } })) {
+    List(selection: selection) {
       Section("Favourites") {
         SourceRow(title: "All Threads", icon: "tray", count: state.sidebar.reduce(0) { $0 + $1.open.count })
           .tag(SidebarSource.all)
@@ -88,7 +145,7 @@ struct SourcesSidebar: View {
           .tag(SidebarSource.running)
         SourceRow(title: "Pinned", icon: "pin", count: nil).tag(SidebarSource.pinned)
       }
-      ForEach(state.environments, id: \.key) { environment in
+      ForEach(servers, id: \.key) { environment in
         Section {
           ForEach(state.sections(on: environment)) { section in
             projectRow(section, color: colors[section.id])
@@ -104,10 +161,19 @@ struct SourcesSidebar: View {
             Button("Add Project…") { addProject(environment) }
             if state.environments.count > 1 {
               Button("Use for New Projects and the Footer") { state.selectedKey = environment.key }
+              Button(StoredList.decode(pinnedEnvironments).contains(environment.key) ? "Unpin Server" : "Pin Server") {
+                pinnedEnvironments = StoredList.toggle(pinnedEnvironments, environment.key)
+              }
             }
             Divider()
             Button("Remove Server…", role: .destructive) { removingServer = environment }
           }
+        }
+      }
+      let archived = state.sidebar.filter(\.isArchived)
+      if !archived.isEmpty {
+        Section("Archived Projects", isExpanded: $showingArchivedProjects) {
+          ForEach(archived) { projectRow($0, color: colors[$0.id]) }
         }
       }
     }
@@ -143,8 +209,12 @@ struct SourcesSidebar: View {
       emoji: project?["projectIcon"]?["kind"]?.string == "emoji" ? project?["projectIcon"]?["emoji"]?.string : nil,
       favicon: project?["workspaceRoot"]?.string.flatMap { root in
         owner?.viewConnection.map { ProjectFavicons.Source(connection: $0, root: root, path: project?["faviconPath"]?.string) }
-      }
+      },
+      pinned: section.isPinned, scratch: section.isScratch
     )
+    .threadDrop(accepts: { dropTarget(section, for: $0) != nil }) { row in
+      ThreadOrganiser.shared.sheet = .move(row, first: dropTarget(section, for: row))
+    }
     .tag(SidebarSource.project(section.id))
     .popover(
       isPresented: Binding(get: { colorPicking == section.id }, set: { if !$0 { colorPicking = nil } }), arrowEdge: .trailing
@@ -154,14 +224,38 @@ struct SourcesSidebar: View {
     .contextMenu {
       Button("New Thread") { owner?.startDraft(projectId: section.representative.projectId) }
       Button("Set Color…") { colorPicking = section.id }
+      if owner?.canOrganiseProjects == true {
+        Divider()
+        if !section.isArchived {
+          Button(section.isPinned ? "Unpin Project" : "Pin Project") {
+            Task { await state.setProject(section) { ThreadOrganise.setProject($0, pinned: !section.isPinned) } }
+          }
+        }
+        if !section.isScratch {
+          Button(section.isArchived ? "Unarchive Project" : "Archive Project") {
+            Task { await state.setProject(section) { ThreadOrganise.setProject($0, archived: !section.isArchived) } }
+          }
+        }
+      }
       Divider()
-      Button("Rename Project…") {
-        projectTitle = section.title
-        renamingProject = section
+      if !section.isScratch {
+        Button("Rename Project…") {
+          projectTitle = section.title
+          renamingProject = section
+        }
       }
       Button("Project Settings…") { NotificationCenter.default.post(name: .showSettings, object: SettingsPage.projects) }
       Button("Remove Project…", role: .destructive) { removingProject = section }
     }
+  }
+
+  /// Where a dragged thread would go in `section`: its project on the thread's own server.
+  private func dropTarget(_ section: ProjectSection, for row: ThreadRow) -> String? {
+    guard let model = state.environment(row.environment), model.canMoveThreads, !row.running, let shell = model.shell(row.threadId),
+      let member = section.members.first(where: { $0.environment == row.environment }), member.projectId != row.projectId,
+      let project = model.project(member.projectId), ThreadOrganise.canMove(shell, to: project)
+    else { return nil }
+    return section.isScratch ? "scratch" : member.projectId
   }
 
   private func setColor(_ color: UInt32?, for id: String) {
@@ -301,6 +395,9 @@ private struct ProjectSourceRow: View {
   let otherServers: [String]
   let emoji: String?
   let favicon: ProjectFavicons.Source?
+  let pinned: Bool
+  /// The threads without a project.
+  let scratch: Bool
   @State private var image: NSImage?
 
   var body: some View {
@@ -312,6 +409,7 @@ private struct ProjectSourceRow: View {
           .help("Also on \(otherServers.joined(separator: ", "))")
       }
       Spacer(minLength: 0)
+      if pinned { Image(systemName: "pin.fill").font(.scaled(8)).foregroundStyle(.tertiary).accessibilityLabel("Pinned") }
       if count > 0 { CountBadge(count: count, alert: alert) }
     }
     .font(.scaled(13))
@@ -323,7 +421,9 @@ private struct ProjectSourceRow: View {
 
   /// ProjectFavicon.tsx: an emoji override, then the repository's own icon, then the letter.
   @ViewBuilder private var tile: some View {
-    if let emoji {
+    if scratch {
+      Image(systemName: "tray").foregroundStyle(.secondary)
+    } else if let emoji {
       Text(emoji).font(.scaled(13))
     } else if let image {
       Image(nsImage: image).resizable().interpolation(.high).aspectRatio(contentMode: .fit)
@@ -421,15 +521,20 @@ private struct ServerHeader: View {
 struct MailThreadRow: View, Equatable {
   let thread: ThreadRow
   let time: String
-  let shelf: Shelf
+  let shelf: ThreadListSection
   /// Smart lists name the project before the branch.
   let project: String?
+  var context = RowContext()
+  /// Under a group's heading.
+  var indented = false
+  /// Nil for the row drawn here.
+  var layout: SidebarRowLayout?
   /// The open thread: an accent card whether or not the list has focus, as in Mail's mockup.
   let selected: Bool
 
   nonisolated static func == (lhs: Self, rhs: Self) -> Bool {
     lhs.thread == rhs.thread && lhs.time == rhs.time && lhs.shelf == rhs.shelf && lhs.project == rhs.project
-      && lhs.selected == rhs.selected
+      && lhs.selected == rhs.selected && lhs.context == rhs.context && lhs.indented == rhs.indented && lhs.layout == rhs.layout
   }
 
   var body: some View {
@@ -438,6 +543,27 @@ struct MailThreadRow: View, Equatable {
     HStack(alignment: .top, spacing: Zoom.px(6)) {
       // A fixed gutter, so titles line up whether or not a row has a dot.
       Color.clear.frame(width: Zoom.px(10), height: Zoom.px(16)).overlay { dot(selected: selected) }
+      if let layout {
+        LayoutThreadRow(layout: layout, thread: thread, time: time, context: context, selected: selected)
+      } else {
+        mail(muted: muted)
+      }
+    }
+    .padding(.vertical, Zoom.px(5))
+    .padding(.leading, indented ? Zoom.px(14) : 0)
+    .accessibilityElement(children: .combine)
+  }
+
+  private var attention: String {
+    switch thread.status {
+    case "input": "Needs input"
+    case "action": "Needs action"
+    case "request": "Guest message"
+    default: "Needs approval"
+    }
+  }
+
+  @ViewBuilder private func mail(muted: Color) -> some View {
       VStack(alignment: .leading, spacing: Zoom.px(2)) {
         Text(thread.title).font(.scaled(13, weight: .semibold)).lineLimit(1)
           .foregroundStyle(selected ? .white : shelf == .settled ? .secondary : .primary)
@@ -450,7 +576,7 @@ struct MailThreadRow: View, Equatable {
               Text(branch).lineLimit(1).truncationMode(.middle)
             }
             if thread.needsAttention {
-              Text(thread.status == "input" ? "Needs input" : "Needs approval")
+              Text(attention)
                 .font(.scaled(10, weight: .medium))
                 .padding(.horizontal, Zoom.px(5)).padding(.vertical, 1)
                 .background(selected ? .white.opacity(0.2) : Color.orange.opacity(0.15), in: RoundedRectangle(cornerRadius: 4))
@@ -467,23 +593,20 @@ struct MailThreadRow: View, Equatable {
       Spacer(minLength: Zoom.px(4))
       // Time and PR stack in their own column, so the PR badge needs no row of its own.
       VStack(alignment: .trailing, spacing: Zoom.px(4)) {
-        HStack(spacing: Zoom.px(4)) {
-          if shelf == .pinned { Image(systemName: "pin.fill").font(.scaled(9)).accessibilityLabel("Pinned") }
-          if shelf == .snoozed { Image(systemName: "moon.zzz").font(.scaled(10)).accessibilityLabel("Snoozed") }
-          Text(thread.running ? "Working…" : time).monospacedDigit()
-        }
-        if let pr = thread.pullRequest {
-          Label(pr.text, systemImage: pr.icon).labelStyle(.titleAndIcon).monospacedDigit()
-            .foregroundStyle(selected ? .white : pr.color)
+        RowTimeView(thread: thread, time: time, selected: selected)
+        HStack(spacing: Zoom.px(5)) {
+          if let pr = thread.pullRequest {
+            Label(pr.text, systemImage: pr.icon).labelStyle(.titleAndIcon).monospacedDigit()
+              .foregroundStyle(selected ? .white : pr.color)
+          }
+          // One provider is the common case and says nothing; a stack says the thread changed hands.
+          if context.drivers.count > 1 { ProviderStack(drivers: context.drivers) }
         }
       }
       .font(.scaled(11))
       .foregroundStyle(muted)
       .padding(.top, Zoom.px(2))
       .fixedSize()
-    }
-    .padding(.vertical, Zoom.px(5))
-    .accessibilityElement(children: .combine)
   }
 
   @ViewBuilder private func dot(selected: Bool) -> some View {
@@ -505,7 +628,10 @@ struct ThreadListHeader: View {
   let title: String
   let subtitle: String
   @Binding var filter: ThreadListFilter
+  /// Servers are hidden, or several projects chosen.
+  let narrowed: Bool
   let newThread: () -> Void
+  @ViewBuilder let filters: () -> AnyView
   @ViewBuilder let more: () -> AnyView
   @Environment(\.threadListLeadingInset) private var leadingInset
 
@@ -524,8 +650,9 @@ struct ThreadListHeader: View {
             ForEach(ThreadListFilter.allCases, id: \.self) { Text($0.label).tag($0) }
           }
           .pickerStyle(.inline)
+          filters()
         } label: {
-          Image(systemName: filter == .all ? "line.3.horizontal.decrease" : "line.3.horizontal.decrease.circle.fill")
+          Image(systemName: filter == .all && !narrowed ? "line.3.horizontal.decrease" : "line.3.horizontal.decrease.circle.fill")
         }
         .help("Filter threads").accessibilityLabel("Filter threads")
         Menu { more() } label: { Image(systemName: "ellipsis") }
@@ -574,12 +701,20 @@ extension EnvironmentValues {
 struct ThreadSearchField: View {
   @Binding var query: String
   let arrow: (Int) -> Void
+  @FocusState private var focused: Bool
 
   var body: some View {
+    field
+    if focused, query.isEmpty, !RecentSearches.shared.queries.isEmpty { RecentSearchList { query = $0 } }
+  }
+
+  private var field: some View {
     HStack(spacing: Zoom.px(6)) {
       Image(systemName: "magnifyingglass").foregroundStyle(.secondary).accessibilityHidden(true)
       TextField("Search threads", text: $query)
         .textFieldStyle(.plain)
+        .focused($focused)
+        .onSubmit { RecentSearches.shared.remember(query) }
         .onKeyPress(.downArrow) {
           arrow(1)
           return .handled

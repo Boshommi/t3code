@@ -166,7 +166,7 @@ struct AttachmentRef: Identifiable, Equatable {
 
 struct ProjectSection: Identifiable, Equatable {
   let id: String
-  let title: String
+  var title: String
   /// Where new threads, renames and removals go when the section groups several projects.
   var representative = ProjectRef(environment: "", projectId: "")
   var members: [ProjectRef] = []
@@ -177,6 +177,10 @@ struct ProjectSection: Identifiable, Equatable {
   let active: [ThreadRow]
   let snoozed: [ThreadRow]
   let settled: [ThreadRow]
+  var isPinned = false
+  var isArchived = false
+  /// Holds the threads without a project.
+  var isScratch = false
 
   var threadCount: Int { pinned.count + working.count + active.count + snoozed.count + settled.count }
   /// Threads not snoozed or settled: what the project's count and smart lists show.
@@ -192,7 +196,7 @@ extension ProjectSection {
   ) {
     let row = { (thread: SidebarThread) in
       let key = thread.environment.isEmpty ? environment : thread.environment
-      return ThreadRow(thread.json, environment: key, subagents: subagents(key)[thread.id ?? ""] ?? 0)
+      return ThreadRow(thread.json, environment: key, subagents: subagents(key)[thread.id ?? ""] ?? 0, group: thread.group)
     }
     let scope = { (ref: ProjectRef) in
       ref.environment.isEmpty ? ProjectRef(environment: environment, projectId: ref.projectId) : ref
@@ -201,7 +205,7 @@ extension ProjectSection {
       id: shelves.projectId, title: shelves.title, representative: scope(shelves.representative),
       members: shelves.members.map(scope), otherEnvironments: otherEnvironments, pinned: shelves.pinned.map(row),
       working: shelves.working.map(row), active: shelves.active.map(row), snoozed: shelves.snoozed.map(row),
-      settled: shelves.settled.map(row))
+      settled: shelves.settled.map(row), isPinned: shelves.projectPinned, isArchived: shelves.projectArchived)
   }
 }
 
@@ -211,7 +215,7 @@ struct ThreadRow: Identifiable, Equatable {
   let threadId: String
   let environment: String
   let title: String
-  /// Sidebar.logic.ts `resolveSidebarThreadStatus`: approval, input, waiting,
+  /// `Sidebar.status`: approval, input, action, request, preparing, waiting,
   /// working, failed, limited or ready.
   let status: String
   let unread: Bool
@@ -228,11 +232,30 @@ struct ThreadRow: Identifiable, Equatable {
   let modelSelection: JSON
   /// The shell's `latestVisibleMessage`: the latest finished agent message, cut short by the server.
   let preview: String?
+  /// Nil while its server has Thread groups off.
+  let group: ThreadGroup?
+  /// The thread's own shelf; a group can hold an unpinned member in Pinned.
+  let section: ThreadListSection
+  let wakesAt: Double?
+  /// Its snooze ended and it has not been opened since.
+  let woke: Bool
+  /// Provider instances that ran the thread, the current one last.
+  let providers: [String]
+  let issues: Int
+  let regeneratingTitle: Bool
 
   var needsAttention: Bool { ["approval", "input", "action", "request"].contains(status) }
   var running: Bool { status == "working" || status == "preparing" }
 
-  init(_ thread: JSON, environment: String, subagents: Int = 0) {
+  init(_ thread: JSON, environment: String, subagents: Int = 0, group: ThreadGroup? = nil) {
+    let now = Date()
+    self.group = group
+    section = Sidebar.section(thread, now: now)
+    wakesAt = section == .snoozed ? thread["snoozedUntil"]?.string.flatMap(Sidebar.parse) : nil
+    woke = Sidebar.woke(thread, now: now)
+    providers = Sidebar.providerStack(thread)
+    issues = thread["issues"]?.array?.count ?? 0
+    regeneratingTitle = thread["titleRegeneration"].map { !$0.isNull } ?? false
     self.subagents = subagents
     self.environment = environment
     threadId = thread.id ?? ""
@@ -283,7 +306,10 @@ final class AppModel {
   @ObservationIgnored private(set) var draftThreadId = UUID().uuidString.lowercased()
   /// Raw `server.getConfig` and `server.getSettings`, for the Settings window.
   var config: JSON = .null {
-    didSet { keybindings = Keybinding.from(config) }
+    didSet {
+      keybindings = Keybinding.from(config)
+      if config["environment"] != oldValue["environment"] { onShellChanged?() }
+    }
   }
   var keybindings: [Keybinding] = [] {
     // The web merges again too, so a server without a newer default still gets it.
@@ -293,7 +319,9 @@ final class AppModel {
   var serverSettings: JSON = .null {
     didSet {
       ThemeStore.shared.adoptDefault(settings: serverSettings, environment: key)
+      SidebarRows.shared.adoptDefault(settings: serverSettings)
       refreshDraftModel()
+      if Self.sidebarSettings.contains(where: { serverSettings[$0] != oldValue[$0] }) { onShellChanged?() }
     }
   }
   /// Set while composing the first message of a new thread in this project.
@@ -301,6 +329,8 @@ final class AppModel {
   var draftSettings = ComposerSettings(modelSelection: .object([:]), runtimeMode: "full-access", interactionMode: "default")
   /// New-thread workspace: the project folder, or a fresh worktree from `draftBaseRef`.
   var draftUsesWorktree = false
+  /// The group the draft's thread starts in, from a group heading's New Thread.
+  var draftGroup: ThreadGroup?
   var draftBaseRef: String?
   var draftBranches: [String] = []
   var actionError: String?
@@ -529,6 +559,7 @@ final class AppModel {
     open(threadId: nil)
     draftProjectId = projectId
     draftThreadId = UUID().uuidString.lowercased()
+    draftGroup = nil
     let defaults = newThreadDefaults(projectId: projectId)
     draftSettings = ComposerSettings.defaults(defaults, providers: providers)
     draftDefaultModel = draftSettings.modelSelection
@@ -594,7 +625,7 @@ final class AppModel {
     }
     let records = ComposerMentions.records(in: trimmed)
     let context: [String: JSON] = records.isEmpty ? [:] : ["context": ThreadCommands.context(records)]
-    let input: JSON = [
+    var input: JSON = [
       "commandId": .string(UUID().uuidString.lowercased()),
       "creationSource": "web",
       "threadId": .string(threadId),
@@ -611,6 +642,7 @@ final class AppModel {
         "messageId": .string(messageId), "text": .string(trimmed), "attachments": .array(attachments),
       ].merging(context) { _, new in new }),
     ]
+    if let draftGroup { input = input.setting("group", draftGroup.json) }
     do {
       let result = try await connection.call("orchestration.launchThread", payload: input)
       actionError = nil
@@ -738,6 +770,7 @@ final class AppModel {
     let snippet: String
     /// "user", "assistant" or "title".
     var source = ""
+    var quality: Double?
     var id: String { threadId + snippet }
   }
 
@@ -761,7 +794,7 @@ final class AppModel {
       guard let id = match["threadId"]?.string else { return nil }
       return SearchMatch(
         threadId: id, title: titles[id] ?? "Thread", snippet: match["snippet"]?.string ?? "",
-        source: match["source"]?.string ?? "")
+        source: match["source"]?.string ?? "", quality: match["quality"]?.number)
     }
   }
 
@@ -869,7 +902,7 @@ final class AppModel {
       ? [:]
       : Sidebar.activeSortKeys(
         threads.filter { moving.contains($0.id ?? "") }, context: threads.filter(Sidebar.isVisible),
-        inbox: ClientSettings.workingShelf)
+        inbox: ClientSettings.workingShelf, grouped: hasThreadGroups)
     let keys = threads.compactMap { thread -> (id: String, key: String?)? in
       guard let id = thread.id else { return nil }
       let key = placed[id] ?? thread[field]?.string
@@ -1073,7 +1106,7 @@ final class AppModel {
     if next != sections { sections = next }
     refreshLimitStop()
     onShellChanged?()
-    notifier.observe(snapshot["threads"]?.array ?? [], openThreadId: selectedThreadId)
+    notifier.observe(untagged(snapshot), openThreadId: selectedThreadId)
     Debug.trace("shell \(shell.status.rawValue): \(next.count) projects, \(next.reduce(0) { $0 + $1.threadCount }) threads")
   }
 }
@@ -1911,14 +1944,33 @@ final class AppState {
     let preferred = current?.key
     let next = Sidebar.shelves(
       environments: live, groupingMode: ClientSettings.projectGrouping, preferredEnvironment: preferred, now: Date(),
-      workingShelf: ClientSettings.workingShelf, sortOrder: ClientSettings.projectSortOrder
+      workingShelf: ClientSettings.workingShelf, sortOrder: ClientSettings.projectSortOrder, options: sidebarOptions
     ).map { shelves in
       let others = Set(shelves.members.map(\.environment)).subtracting([preferred ?? ""])
-      return ProjectSection(
+      return organised(ProjectSection(
         shelves, environment: "", subagents: { self.environment($0)?.subagentCounts ?? [:] },
-        otherEnvironments: environments.filter { others.contains($0.key) }.map(label))
+        otherEnvironments: environments.filter { others.contains($0.key) }.map(label)))
     }
-    if next != sidebar { sidebar = next }
+    let ordered = next.filter { $0.isPinned && !$0.isArchived } + next.filter { !$0.isPinned && !$0.isArchived }
+      + next.filter(\.isArchived)
+    if ordered != sidebar { sidebar = ordered }
+    scheduleWake(live.compactMap { Sidebar.nextWake($0.snapshot, now: Date()) }.min())
+  }
+
+  @ObservationIgnored private var wake: (at: Date, task: Task<Void, Never>)?
+
+  /// A snooze ends without the server saying anything, so the list re-sorts itself then.
+  private func scheduleWake(_ at: Date?) {
+    guard at != wake?.at else { return }
+    wake?.task.cancel()
+    wake = at.map { at in
+      (at, Task { [weak self] in
+        try? await Task.sleep(for: .seconds(max(0, at.timeIntervalSinceNow) + 0.5))
+        guard !Task.isCancelled else { return }
+        self?.wake = nil
+        self?.rebuildSidebar()
+      })
+    }
   }
 
   /// Sidebar order across every environment, for previous / next / jump commands.
@@ -1938,6 +1990,7 @@ final class AppState {
   @ObservationIgnored private var historyIndex = -1
 
   func recordVisit() {
+    if let tag = selectionTag { RecentThreadSwitcher.shared.visits = RecentThreads.visit(RecentThreadSwitcher.shared.visits, tag) }
     guard let tag = selectionTag, history[safe: historyIndex] != tag else { return }
     history = Array(history.prefix(historyIndex + 1).suffix(99)) + [tag]
     historyIndex = history.count - 1

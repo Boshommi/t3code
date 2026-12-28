@@ -1,20 +1,6 @@
 import SwiftUI
 import T3Core
 
-/// threadActionMenu.logic.ts snooze children: the presets, then "Custom…".
-struct SnoozeMenuItems: View {
-  let snooze: (Date) -> Void
-  let custom: () -> Void
-
-  var body: some View {
-    ForEach(SnoozePreset.all(now: Date()), id: \.label) { preset in
-      Button("\(preset.label) (\(preset.when))") { snooze(preset.until) }
-    }
-    Divider()
-    Button("Custom…", action: custom)
-  }
-}
-
 /// CustomSnoozeDialog.tsx: a wake time, or a duration from now.
 struct CustomSnoozeSheet: View {
   let title: String

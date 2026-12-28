@@ -23,6 +23,7 @@ struct ThreadView: View {
   /// proportional to their length; a window keeps that work constant.
   @State private var window = ThreadView.page
   @State private var reveal: TranscriptDocument.Reveal?
+  @State private var positioned = false
   @Environment(\.rpcConnection) private var connection
   @State private var diffTarget: DiffTarget?
   /// Folded turns the reader opened. Closed folds never build their rows.
@@ -147,6 +148,18 @@ struct ThreadView: View {
     reveal = TranscriptDocument.Reveal(id: id, serial: (reveal?.serial ?? 0) + 1, top: Zoom.px(24))
   }
 
+  /// The client setting `openThreadsAtLastUserMessage`, off by default. A prompt paged out
+  /// leaves the thread at its end, as on the web.
+  private func openAtLastPrompt() {
+    guard !positioned, !model.rows.isEmpty else { return }
+    positioned = true
+    if UserDefaults.standard.bool(forKey: "openThreadsAtLastUserMessage"),
+      let prompt = model.rows.last(where: { $0.kind == .user })
+    {
+      jump(to: prompt.id)
+    }
+  }
+
   private var detailsPanel: some View {
     ThreadDetailsPanel(
       thread: model, context: context, sourceControl: sourceControl, openThread: openThread,
@@ -218,6 +231,7 @@ struct ThreadView: View {
           }
         }
         .task { await Debug.scriptedScroll() }
+        .onChange(of: model.rows.isEmpty, initial: true) { openAtLastPrompt() }
         .onChange(of: found.entryId) { _, entry in
           guard let entry else { return }
           let folded = model.timeline.first { $0.fold?.hidden.contains { $0.id == entry } == true }
