@@ -227,12 +227,14 @@ struct WebSwitchMark: View {
   /// `--thumb-size`.
   var thumb: CGFloat = 16
   var mixed = false
+  var inset: CGFloat = 2
+  var thumbColor: Color?
   @Environment(\.colorScheme) private var scheme
   @Environment(\.isFocused) private var focused
 
   var body: some View {
     let on = isOn && !mixed
-    let side = Zoom.px(thumb - 2)
+    let side = Zoom.px(thumb + 2 - inset * 2)
     let travel = Zoom.px(thumb - 4)
     ZStack(alignment: .leading) {
       Capsule().fill(on ? Theme.primary : Theme.input)
@@ -241,10 +243,10 @@ struct WebSwitchMark: View {
           ? WebFocusRing(shape: WebShape(radius: 999), color: Theme.primaryForeground, gap: Theme.ring)
           : WebFocusRing(shape: WebShape(radius: 999))
       }
-      Circle().fill(on || scheme == .light ? Theme.background : Theme.mutedForeground)
+      Circle().fill(thumbColor ?? (on || scheme == .light ? Theme.background : Theme.mutedForeground))
         .frame(width: side, height: side)
         .opacity(mixed ? 0.7 : 1)
-        .offset(x: Zoom.px(2) + (mixed ? travel / 2 : on ? travel : 0))
+        .offset(x: Zoom.px(inset) + (mixed ? travel / 2 : on ? travel : 0))
     }
     .frame(width: Zoom.px(thumb * 2 - 2), height: Zoom.px(thumb + 2))
     .animation(.easeInOut(duration: 0.15), value: isOn)
@@ -256,7 +258,7 @@ struct WebCheckboxMark: View {
   let isOn: Bool?
   var invalid = false
 
-  private static let check: [CGPoint] = [.init(x: 5.252, y: 12.7), .init(x: 10.2, y: 18.63), .init(x: 18.748, y: 5.37)]
+  static let check: [CGPoint] = [.init(x: 5.252, y: 12.7), .init(x: 10.2, y: 18.63), .init(x: 18.748, y: 5.37)]
   private static let dash: [CGPoint] = [.init(x: 5.252, y: 12), .init(x: 18.748, y: 12)]
 
   var body: some View {

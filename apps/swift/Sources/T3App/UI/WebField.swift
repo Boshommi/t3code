@@ -84,6 +84,7 @@ struct WebInput<Trailing: View>: View {
         .foregroundStyle(Theme.foreground)
         .focused($focused)
         .focusEffectDisabled()
+        .tint(Theme.foreground)
         .textStyle(.px(metrics.text), mono: mono)
       if hasTrailing { trailing.padding(.leading, Zoom.px(8)) }
     }
@@ -200,6 +201,7 @@ struct WebNumberField: View {
         .multilineTextAlignment(.center)
         .focused($focused)
         .focusEffectDisabled()
+        .tint(Theme.foreground)
         .textStyle(.sm).monospacedDigit()
         .padding(.horizontal, Zoom.px(size == .sm ? 9 : 11))
         .onSubmit { commit() }

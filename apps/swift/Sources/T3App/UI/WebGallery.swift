@@ -4,7 +4,7 @@ import SwiftUI
 /// `T3_OPEN_GALLERY=<scene>` (1 or controls, fields, menus, floats, dialog, alert, sheet, layout, toast) opens a
 /// second window with every shared control, for comparing them with the web's; the snapshot writes it as `-w1`.
 enum WebGallery {
-  @MainActor private static var window: NSWindow?
+  @MainActor private(set) static var window: NSWindow?
 
   @MainActor static func openIfRequested() {
     guard let scene = Debug.environment["T3_OPEN_GALLERY"] else { return }
@@ -14,7 +14,7 @@ enum WebGallery {
 
   @MainActor private static func open(_ scene: String) {
     let window = KeyWindow(
-      contentRect: NSRect(x: 0, y: 0, width: 1400, height: 900), styleMask: .borderless, backing: .buffered, defer: false)
+      contentRect: NSRect(x: (NSScreen.main?.visibleFrame.minX ?? 0) + 20, y: 0, width: 1400, height: 900), styleMask: .borderless, backing: .buffered, defer: false)
     window.isReleasedWhenClosed = false
     window.contentView = NSHostingView(rootView: Gallery(scene: scene == "1" ? "controls" : scene))
     window.makeKeyAndOrderFront(nil)
@@ -33,6 +33,7 @@ enum WebGallery {
         Theme.background
         switch scene {
         case "fields": Fields()
+        case "menus": Menus()
         default: Controls()
         }
       }
@@ -181,6 +182,59 @@ enum WebGallery {
         WebLabel("Label")
         WebInput(text: $empty, size: .sm).frame(width: 185.5)
       }.at(420, 470)
+    }
+  }
+
+  private struct Menus: View {
+    @State private var first = false
+    @State private var third = false
+    @State private var checks = [true, false, true, false, true]
+    @State private var sort = "b"
+    @State private var letter = "Beta"
+    @State private var branch = "main"
+
+    var body: some View {
+      WebMenu(align: .start, isOpen: $first) {
+        WebMenuItem("Rename", icon: .pencil, shortcut: "⌘R") {}
+        WebMenuItem("Archive", icon: .archive) {}
+        WebMenuItem("Copy path", icon: .copy, disabled: true) {}
+        WebMenuDivider()
+        WebMenuSection("Snooze") {
+          WebMenuItem("Tomorrow", detail: "9:00 AM") {}
+          WebMenuToggle("Show settled", isOn: $checks[0])
+          WebMenuToggle("Show snoozed", isOn: $checks[1])
+          WebMenuToggle("Switch on", isOn: $checks[2], style: .switch)
+          WebMenuToggle("Switch off", isOn: $checks[3], style: .switch)
+          WebMenuToggle("Trailing", isOn: $checks[4], style: .trailingCheck)
+        }
+        WebMenuDivider()
+        WebMenuPicker(selection: $sort, options: [.init("a", "Newest first"), .init("b", "Oldest first")])
+        WebMenuDivider()
+        WebMenuSub("Move to", icon: .folder) {
+          WebMenuItem("Alpha") {}
+          WebMenuItem("Beta project") {}
+        }
+        WebMenuItem("Delete", icon: .trash2, role: .destructive) {}
+      } label: {
+        WebButtonLabel(title: "Menu")
+      }
+      .buttonStyle(.web(.outline)).at(20, 20)
+      WebSelect(selection: $letter, options: ["Alpha", "Beta", "Gamma"].map { .init($0, $0) }, fill: true).at(420, 20, width: 200)
+      WebCombobox(search: "Search branches...", isOpen: $third) {
+        WebMenuPicker(selection: $branch, options: ["main", "develop", "feature/ui"].map { .init($0, $0) })
+      } label: {
+        WebButtonLabel(title: branch, icon: .gitBranch)
+      }
+      .buttonStyle(.web(.outline)).at(700, 20)
+      Text("Right click").textStyle(.sm).padding(40).background(Theme.muted)
+        .webContextMenu {
+          WebMenuItem("Rename", icon: .pencil) {}
+          WebMenuItem("Snooze", icon: .clock, detail: "9:00 AM") {}
+          WebMenuDivider()
+          WebMenuItem("Delete", icon: .trash2, role: .destructive) {}
+        }
+        .at(1000, 20)
+        .onAppear { DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { if Debug.environment["T3_GALLERY_CLOSED"] == nil { (first, third) = (true, true) } } }
     }
   }
 }

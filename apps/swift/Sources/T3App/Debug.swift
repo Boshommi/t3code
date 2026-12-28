@@ -274,15 +274,18 @@ enum Debug {
       return
     }
     // A modal alert or an attached sheet takes the input, as it would from a real user.
-    let front = NSApplication.shared.keyWindow ?? NSApplication.shared.windows.first(where: \.isVisible)
+    let front = WebGallery.window ?? NSApplication.shared.keyWindow ?? NSApplication.shared.windows.first(where: \.isVisible)
     guard let window = NSApp.modalWindow ?? front?.attachedSheet ?? front, let view = window.contentView else { return }
-    if kind == "type" {
+    let xy = value.split(separator: ",").compactMap { Double($0) }
+    if xy.count == 2, let (popup, local) = WebPopup.hit(CGPoint(x: xy[0], y: xy[1]), in: window) {
+      sendMouse(kind, to: popup, at: local)
+    } else if kind == "type" {
       // Inserts text into the first responder, as typing would (`\n` stays literal).
-      (window.firstResponder as? NSTextInputClient)?.insertText(value, replacementRange: NSRange(location: NSNotFound, length: 0))
+      ((WebPopup.open.last?.panel ?? window).firstResponder as? NSTextInputClient)?.insertText(value, replacementRange: NSRange(location: NSNotFound, length: 0))
     } else if kind == "ax" {
       // `ax:/tmp/out.txt` (or `ax:/tmp/out.txt|filter`) writes the accessibility elements.
       let pieces = value.split(separator: "|", maxSplits: 1).map(String.init)
-      let lines = accessibilityElements(in: window)
+      let lines = accessibilityElements(in: WebPopup.open.last?.panel ?? window)
         .filter { pieces.count < 2 || $0.text.localizedCaseInsensitiveContains(pieces[1]) }
         .map { "\($0.role) | \($0.text.replacingOccurrences(of: "\n", with: " ").prefix(120)) | \(Int($0.frame.midX)),\(Int($0.frame.midY)) \(Int($0.frame.width))x\(Int($0.frame.height))" }
       try? lines.joined(separator: "\n").write(toFile: pieces[0], atomically: true, encoding: .utf8)
@@ -290,7 +293,7 @@ enum Debug {
       // `press:Label` (or `press:Label#2` for the second match): exact match first, then contains.
       let pieces = value.split(separator: "#").map(String.init)
       let index = pieces.count > 1 ? (Int(pieces[1]) ?? 1) - 1 : 0
-      let all = accessibilityElements(in: window)
+      let all = accessibilityElements(in: WebPopup.open.last?.panel ?? window)
       let exact = all.filter { $0.text == pieces[0] }
       let matches = exact.isEmpty ? all.filter { $0.text.localizedCaseInsensitiveContains(pieces[0]) } : exact
       guard index < matches.count else { trace("press \(value): no match"); return }
@@ -305,6 +308,10 @@ enum Debug {
           if let sub = item.submenu, let hit = find(sub) { return hit }
         }
         return nil
+      }
+      if let picked = WebMenuModel.pick(value) {
+        trace("menuitem \(value): \(picked ? "picked" : "no match")")
+        return
       }
       guard let menu = trackedMenu else { trace("menuitem \(value): no menu"); return }
       trace("menu items: \(menu.items.map { $0.title + ($0.submenu.map { " [" + $0.items.map(\.title).joined(separator: ", ") + "]" } ?? "") })")
@@ -403,7 +410,7 @@ enum Debug {
       for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
         if let event = NSEvent.mouseEvent(
           with: type, location: point, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
-          windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1)
+          windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1), !WebPopup.handle(event)
         { window.sendEvent(event) }
       }
     } else {
@@ -433,6 +440,25 @@ enum Debug {
       }
     }
     trace("input \(kind) \(value) → first responder \(String(describing: window.firstResponder.map { type(of: $0) }))")
+  }
+
+  /// A `click`, `rclick` or `hover` on a menu or popover over the window.
+  @MainActor private static func sendMouse(_ kind: String, to window: NSWindow, at point: CGPoint) {
+    let types: [NSEvent.EventType] =
+      kind == "click" ? [.leftMouseDown, .leftMouseUp] : kind == "rclick" ? [.rightMouseDown, .rightMouseUp] : [.mouseMoved]
+    for type in types {
+      guard let event = NSEvent.mouseEvent(
+        with: type, location: point, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+        windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1)
+      else { continue }
+      // Moves go to tracking areas, which only see the real pointer.
+      if type == .mouseMoved, let root = window.contentView {
+        root.hitTest(root.convert(point, from: nil))?.mouseMoved(with: event)
+      } else {
+        window.sendEvent(event)
+      }
+    }
+    trace("input \(kind) on a popup at \(point)")
   }
 
   /// The innermost scroll view under `point`, in `view`'s coordinates.

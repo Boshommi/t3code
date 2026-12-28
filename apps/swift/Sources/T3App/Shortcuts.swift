@@ -28,7 +28,7 @@ import T3Core
   var rules: [KeybindingRule] { state?.current?.rules ?? Keybindings.defaults }
 
   private func handle(_ event: NSEvent) -> Bool {
-    guard !recording, let window = event.window, let press = KeyStroke(event) else { return false }
+    guard !recording, !WebPopup.takesKeys, let window = event.window, let press = KeyStroke(event) else { return false }
     var focus: FocusContext?
     let command = Keybindings.resolve(press, in: rules) { name in
       if focus == nil { focus = FocusContext(window: window, state: self.state) }
