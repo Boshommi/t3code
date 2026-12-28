@@ -20,13 +20,14 @@ extension View {
   /// The web's popover next to this view while `isPresented`. The content closes it with `\.webDismiss`.
   func webPopover(
     isPresented: Binding<Bool>, side: WebSide = .bottom, align: WebAlign = .center, offset: CGFloat = 4,
-    width: CGFloat? = nil, padding: WebPopoverPadding = .default, @ViewBuilder content: @escaping () -> some View
+    width: CGFloat? = nil, padding: WebPopoverPadding = .default, takesKeys: Bool = true,
+    @ViewBuilder content: @escaping () -> some View
   ) -> some View {
     environment(\.webPopupOpen, isPresented.wrappedValue)
       .background {
         if isPresented.wrappedValue {
           WebPopupAnchor(
-            kind: .popover, placement: WebPopupPlacement(side: side, align: align, offset: offset), takesKeys: true,
+            kind: .popover, placement: WebPopupPlacement(side: side, align: align, offset: offset), takesKeys: takesKeys,
             content: AnyView(
               WebPopoverBox(width: width, padding: padding, content: content())
                 .environment(\.webDismiss, WebDismissAction { isPresented.wrappedValue = false })),

@@ -54,20 +54,24 @@ struct WebInput<Trailing: View>: View {
   private let mono: Bool
   private let secure: Bool
   private let invalid: Bool
+  /// A spinner in the icon's place.
+  private let busy: Bool
+  /// Another height than the size's, as an input group with its own border has.
+  private let height: CGFloat?
   private let trailing: Trailing
   @State private var hovering = false
   @FocusState private var focused: Bool
   @Environment(\.isEnabled) private var enabled
 
   init(
-    _ placeholder: String = "", text: Binding<String>, size: WebInputSize = .default, variant: Variant = .default,
-    icon: Lucide? = nil, mono: Bool = false, secure: Bool = false, invalid: Bool = false,
-    @ViewBuilder trailing: () -> Trailing
+    _ placeholder: String = "", text: Binding<String>, size: WebInputSize = .default, height: CGFloat? = nil,
+    variant: Variant = .default, icon: Lucide? = nil, busy: Bool = false, mono: Bool = false, secure: Bool = false,
+    invalid: Bool = false, @ViewBuilder trailing: () -> Trailing
   ) {
     self.placeholder = placeholder
     _text = text
     (self.size, self.variant, self.icon) = (size, variant, icon)
-    (self.mono, self.secure, self.invalid) = (mono, secure, invalid)
+    (self.mono, self.secure, self.invalid, self.busy, self.height) = (mono, secure, invalid, busy, height)
     self.trailing = trailing()
   }
 
@@ -77,7 +81,7 @@ struct WebInput<Trailing: View>: View {
     let hasTrailing = Trailing.self != EmptyView.self
     HStack(spacing: 0) {
       if let icon {
-        Icon(icon, size: 16).opacity(0.8).padding(.trailing, Zoom.px(size == .sm ? 4 : 6)).padding(.leading, size == .sm ? 0 : -Zoom.px(2))
+        Group { if busy { WebSpinner(size: 16) } else { Icon(icon, size: 16) } }.opacity(0.8).padding(.trailing, Zoom.px(size == .sm ? 4 : 6)).padding(.leading, size == .sm ? 0 : -Zoom.px(2))
       }
       field
         .textFieldStyle(.plain)
@@ -92,7 +96,7 @@ struct WebInput<Trailing: View>: View {
     .padding(.leading, Zoom.px(metrics.padding))
     .padding(.trailing, Zoom.px(hasTrailing ? 4 : metrics.padding))
     .frame(minWidth: 0, maxWidth: .infinity)
-    .frame(height: Zoom.px(metrics.height))
+    .frame(height: Zoom.px(height ?? metrics.height))
     .background {
       if variant == .default || focused {
         WebFieldSurface(shape: shape, focused: focused, invalid: invalid)
@@ -122,11 +126,11 @@ struct WebInput<Trailing: View>: View {
 
 extension WebInput where Trailing == EmptyView {
   init(
-    _ placeholder: String = "", text: Binding<String>, size: WebInputSize = .default, variant: Variant = .default,
-    icon: Lucide? = nil, mono: Bool = false, secure: Bool = false, invalid: Bool = false
+    _ placeholder: String = "", text: Binding<String>, size: WebInputSize = .default, height: CGFloat? = nil,
+    variant: Variant = .default, icon: Lucide? = nil, busy: Bool = false, mono: Bool = false, secure: Bool = false, invalid: Bool = false
   ) {
     self.init(
-      placeholder, text: text, size: size, variant: variant, icon: icon, mono: mono, secure: secure, invalid: invalid,
+      placeholder, text: text, size: size, height: height, variant: variant, icon: icon, busy: busy, mono: mono, secure: secure, invalid: invalid,
       trailing: { EmptyView() })
   }
 }
@@ -282,6 +286,19 @@ extension WebNumberField {
 
 // MARK: - Textarea
 
+/// Completion over a `WebTextArea`: where its caret is, and the commands an open list takes first.
+struct WebTextCompletion {
+  /// Nil without focus or with a selection. Setting it with new text moves the caret there.
+  var caret: Binding<Int?>
+  var command: (Selector) -> Bool
+}
+
+extension EnvironmentValues {
+  @Entry var webTextCompletion: WebTextCompletion?
+  /// A `WebTextArea` takes the focus when it appears.
+  @Entry var webTextAutofocus = false
+}
+
 /// `textarea.tsx`: grows with its text up to 256 px, and its corner drags it taller.
 /// `rows` sets the least number of lines shown. ⌘Return calls `onSubmit`.
 struct WebTextArea: View {
@@ -393,11 +410,18 @@ private struct WebTextAreaView: NSViewRepresentable {
     scroll.hasVerticalScroller = true
     scroll.scrollerStyle = .overlay
     scroll.verticalScrollElasticity = .none
+    if context.environment.webTextAutofocus {
+      Task {
+        view.window?.makeFirstResponder(view)
+        view.setSelectedRange(NSRange(location: view.string.utf16.count, length: 0))
+      }
+    }
     return scroll
   }
 
   func updateNSView(_ scroll: NSScrollView, context: Context) {
     context.coordinator.area = self
+    context.coordinator.completion = context.environment.webTextCompletion
     guard let view = scroll.documentView as? AreaTextView else { return }
     (view.focus, view.submit, view.placeholder) = (focus, onSubmit, placeholder)
     view.setAccessibilityPlaceholderValue(placeholder)
@@ -407,7 +431,13 @@ private struct WebTextAreaView: NSViewRepresentable {
     view.insertionPointColor = color
     let look = AreaTextView.Look(font: TextStyle.sm.nsFont(mono: mono), mono: mono, color: color)
     let changed = view.string != text && !view.hasMarkedText()
-    if changed { view.string = text }
+    if changed {
+      let caret = context.coordinator.completion?.caret.wrappedValue
+      context.coordinator.updating = true
+      view.string = text
+      if let caret, caret <= text.utf16.count { view.setSelectedRange(NSRange(location: caret, length: 0)) }
+      context.coordinator.updating = false
+    }
     if changed || view.look != look { view.apply(look) }
     view.needsDisplay = true
   }
@@ -420,6 +450,18 @@ private struct WebTextAreaView: NSViewRepresentable {
 
   final class Coordinator: NSObject, NSTextViewDelegate {
     var area: WebTextAreaView?
+    var completion: WebTextCompletion?
+    var updating = false
+
+    func textViewDidChangeSelection(_ notification: Notification) {
+      guard !updating, let completion, let view = notification.object as? NSTextView else { return }
+      let range = view.selectedRange()
+      completion.caret.wrappedValue = range.length == 0 ? range.location : nil
+    }
+
+    func textDidEndEditing(_ notification: Notification) { completion?.caret.wrappedValue = nil }
+
+    func textView(_ textView: NSTextView, doCommandBy selector: Selector) -> Bool { completion?.command(selector) ?? false }
 
     func textDidChange(_ notification: Notification) {
       guard let view = notification.object as? AreaTextView else { return }

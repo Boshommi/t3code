@@ -79,10 +79,16 @@ struct WebBadge: View {
   var icon: Lucide?
   var variant = Variant.default
   var size = Size.default
+  /// "+2" after the title, for what a list leaves out.
+  var more = 0
+  var maxWidth: CGFloat?
   @Environment(\.colorScheme) private var scheme
 
-  init(_ title: String, icon: Lucide? = nil, variant: Variant = .default, size: Size = .default) {
+  init(
+    _ title: String, icon: Lucide? = nil, variant: Variant = .default, size: Size = .default, more: Int = 0, maxWidth: CGFloat? = nil
+  ) {
     (self.title, self.icon, self.variant, self.size) = (title, icon, variant, size)
+    (self.more, self.maxWidth) = (more, maxWidth)
   }
 
   var body: some View {
@@ -93,6 +99,7 @@ struct WebBadge: View {
     HStack(spacing: Zoom.px(4)) {
       if let icon { Icon(icon, size: 12).opacity(0.8) }
       if !title.isEmpty { Text(title).lineLimit(1).textStyle(.px(metrics.text), .medium) }
+      if more > 0 { Text(verbatim: "+\(more)").textStyle(.px(metrics.text), .medium).fixedSize() }
     }
     .foregroundStyle(text)
     .padding(.horizontal, Zoom.px(metrics.padding))
@@ -101,6 +108,7 @@ struct WebBadge: View {
       shape.fill(fill)
       if variant == .outline { shape.strokeBorder(Theme.input) }
     }
+    .frame(maxWidth: maxWidth.map { Zoom.px($0) }, alignment: .leading)
     .fixedSize()
   }
 
