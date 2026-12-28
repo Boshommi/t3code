@@ -439,7 +439,30 @@ if arguments.first == "issues", arguments.count == 2 {
     for update in updates.array ?? [] { state.apply(update) }
     return ["runs": .array(state.runs), "questions": .array(state.questions)]
   }
+  let workflowReads = (cases["workflowReads"]?.array ?? []).map { given -> JSON in
+    var list = Workflows()
+    list.apply(given)
+    func read(_ node: WorkflowNode) -> JSON {
+      let tone = "\(node.state.tone)"
+      return ["id": .string(node.id), "word": .string(node.state.word), "tone": .string(tone), "now": .string(node.now), "children": .array(node.children.map(read))]
+    }
+    let (runs, steps) = (list.runs, given["steps"]?.array ?? [])
+    let feed = WorkflowSteps.feed(run: runs[0], steps: steps, children: Array(runs.dropFirst()), now: given["now"]?.number ?? 0)
+    let rows = feed.map { row -> JSON in
+      if case .quick(let steps, _) = row { return .array(steps.map { $0["name"] ?? .null }) }
+      return .array(row.beats.map { .array([.string($0.kind), .string($0.name), .number($0.start), .number($0.end)]) })
+    }
+    let summaries = steps.map { WorkflowSteps.summary($0) }
+    return [
+      "nodes": .array(list.nodes.map(read)), "feed": .array(rows),
+      "chips": .array(runs.map { let chip = WorkflowSteps.chip($0["workflow"]?.string ?? ""); return .array([.string(chip.letters), .number(Double(chip.tone))]) }),
+      "paused": WorkflowSteps.paused(feed, status: runs[0]["status"]?.string ?? "").map { .string($0.name) } ?? .null,
+      "said": .array(summaries.map { $0.said.map(JSON.string) ?? .null }),
+      "facts": .array(summaries.map { .array($0.facts.map(\.text).sorted().map(JSON.string)) }),
+    ]
+  }
   let result: JSON = [
+    "workflowReads": .array(workflowReads),
     "groups": .array(groups), "access": .array(access), "events": .array(events), "queries": .array(queries),
     "grants": .array(grants), "workflows": .array(workflows),
   ]

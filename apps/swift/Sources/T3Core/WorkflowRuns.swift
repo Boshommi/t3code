@@ -240,7 +240,10 @@ public enum WorkflowSteps {
     guard let index = beats.lastIndex(where: \.failed) else { return nil }
     let failed = beats[index]
     if beats.contains(where: { $0.id != failed.id && $0.start >= failed.end }) { return nil }
-    if let row = rows.lastIndex(where: { $0.beats.contains { $0.id == failed.id } }), row < rows.count - 1 { return nil }
+    let quick = rows.compactMap { row in
+      if case .quick(let steps, _) = row { steps.first?["startedAt"]?.string.flatMap(Sidebar.parse) } else { nil }
+    }
+    if quick.contains(where: { $0 >= failed.end }) { return nil }
     return failed
   }
 
