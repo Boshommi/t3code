@@ -21,7 +21,7 @@ struct ComposerDrawer<Content: View>: View {
 
   var body: some View {
     content
-      .textStyle(.xs)
+      .font(Theme.Text.xs)
       .padding(.horizontal, Zoom.px(4)).padding(.vertical, Zoom.px(padding))
       .padding(.bottom, Zoom.px(ComposerDrawer<EmptyView>.overlap))
       .background { surface }
@@ -254,7 +254,7 @@ struct SuggestionDrawer: View {
     ComposerDrawer(padding: 0) {
       VStack(alignment: .leading, spacing: 0) {
         if suggestions.isEmpty {
-          Text(empty).foregroundStyle(Theme.mutedForeground)
+          Text(empty).textStyle(.xs).foregroundStyle(Theme.mutedForeground)
             .padding(.horizontal, Zoom.px(16)).padding(.top, Zoom.px(14)).padding(.bottom, Zoom.px(11))
             .frame(maxWidth: .infinity, alignment: .leading)
         } else {
@@ -305,5 +305,23 @@ private struct SuggestionRow: View {
     case .lucide(let icon): Icon(icon, size: 16).foregroundStyle(Theme.mutedForeground)
     case nil: EmptyView()
     }
+  }
+}
+
+/// ThreadErrorBanner.tsx: why the thread's last action failed, over the top of the chat.
+struct ThreadErrorBanner: View {
+  let error: String
+  let dismiss: () -> Void
+
+  var body: some View {
+    let callout = WebCallout(nil, icon: .circleAlert, description: error, variant: .error, glass: true) {
+      WebButton(icon: .x, label: "Dismiss error", variant: .ghost, size: .iconXs, action: dismiss)
+    }
+    .lineLimit(4)
+    ViewThatFits(in: .horizontal) {
+      callout.fixedSize()
+      callout.fixedSize(horizontal: false, vertical: true)
+    }
+    .frame(maxWidth: Zoom.px(768)).padding(.horizontal, Zoom.px(16))
   }
 }

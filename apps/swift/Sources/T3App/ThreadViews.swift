@@ -101,6 +101,11 @@ struct ThreadView: View {
         AnyView(WorkingRow(startedAt: model.runStartedAt, starting: startingLabel))
       }))
     }
+    if !model.queue.queued.isEmpty {
+      segments.append(.init(id: QueueView.id, version: 0, body: .widget {
+        AnyView(QueueView(thread: model, threadTitle: context.threadTitle))
+      }))
+    }
     return segments
   }
 
@@ -214,11 +219,6 @@ struct ThreadView: View {
   private var composerArea: some View {
     VStack(spacing: 0) {
       VStack(spacing: Zoom.px(8)) {
-        if let issue = context.connectionIssue {
-          ReconnectingBanner(label: context.environmentLabel, detail: issue)
-        } else if let error = model.error {
-          Text(error).font(Theme.Text.xs).foregroundStyle(Theme.error).lineLimit(3)
-        }
         ThreadNow(thread: model)
         ForEach(model.childRequests) { ChildRequestView(request: $0, parent: model, open: openThread) }
         // The composer itself shows the question.
@@ -230,9 +230,6 @@ struct ThreadView: View {
             RequestCard(request: request, thread: model)
               .frame(maxWidth: Theme.chatContentMaxWidth)
           }
-        }
-        if !model.queue.queued.isEmpty {
-          QueueView(thread: model, threadTitle: context.threadTitle)
         }
       }
       .padding(.horizontal, Zoom.px(16)).padding(.bottom, Zoom.px(8))
@@ -252,6 +249,7 @@ struct ThreadView: View {
           onRuntimeMode: { mode in Task { await model.setRuntimeMode(mode) } },
           onInteractionMode: { mode in Task { await model.setInteractionMode(mode) } },
           threadId: model.threadId, canSubmit: context.connectionIssue == nil && !model.details.movedAway,
+          offline: context.connectionIssue.map { (context.environmentLabel, $0) },
           defaultRuntimeMode: model.app.flatMap { app in
             app.threadShell(model.threadId)?["projectId"]?.string.map { app.newThreadDefaults(projectId: $0).runtimeMode }
           })
@@ -304,6 +302,11 @@ struct ThreadView: View {
         .overlay(alignment: .topTrailing) {
           if showingDetails, detailsInline, !inSidePane {
             detailsPanel.padding(Zoom.px(12))
+          }
+        }
+        .overlay(alignment: .top) {
+          if context.connectionIssue == nil, let error = model.error ?? (AppModel.scriptedComposer == "error" ? "The provider stopped: the connection closed before the turn finished." : nil) {
+            ThreadErrorBanner(error: error) { model.error = nil }.padding(.top, Zoom.px(12)).padding(onLane(16))
           }
         }
         .overlay(alignment: .bottom) {
@@ -420,12 +423,10 @@ struct ThreadView: View {
       }
     }
     return SubagentFooterBar(
-      model: catalog?.name ?? settings?.model ?? "Subagent", effort: effort, run: model.extras.latestRun,
+      driver: providers.first { $0.id == settings?.instanceId }?.driver, model: catalog?.name ?? settings?.model ?? "Subagent", effort: effort, run: model.extras.latestRun,
       openParent: model.parentThreadId.map { parent in { openThread(parent) } }
     )
-    .background(Theme.card, in: RoundedRectangle(cornerRadius: Zoom.px(24)))
-    .overlay { RoundedRectangle(cornerRadius: Zoom.px(24)).strokeBorder(Theme.border) }
-    .padding(.bottom, Zoom.px(12))
+    .padding(.horizontal, Zoom.px(16)).padding(.bottom, Zoom.px(20))
   }
 
   /// threadExecution.ts `REASONING_EFFORT_OPTION_IDS`.
@@ -793,6 +794,7 @@ struct DraftView: View {
   @State private var showingDetails = true
   @State private var showingDetailsPopover = false
   @State private var choosingBranch = false
+  @State private var hasShoulderTab = false
   @State private var canvasSize = CGSize.zero
   @AppStorage("preferredEditor") private var preferredEditor = ""
 
@@ -814,8 +816,7 @@ struct DraftView: View {
     // `project(_:)` reads the unobserved shell; `sections` changes with it, so a
     // project added just before this draft opened shows its title once it lands.
     let _ = model.sections
-    // ChatView's draft hero: the headline sits on the composer, both centered in the pane.
-    VStack(spacing: Zoom.px(16)) {
+    DraftHeroLayout(gap: hasShoulderTab ? 0 : Zoom.px(16)) {
       (Text("What should we build in ") + Text(projectTitle).fontWeight(.medium) + Text("?"))
         .font(.scaled(30)).tracking(-0.5).foregroundStyle(Theme.foreground)
         .multilineTextAlignment(.center).lineLimit(2)
@@ -825,6 +826,7 @@ struct DraftView: View {
           .padding(.horizontal, Zoom.px(16))
       }
     }
+    .onPreferenceChange(ComposerShoulderTab.self) { hasShoulderTab = $0 }
     // The thread view's lane, clear of the details card; the composer overhangs it by 16.
     .frame(width: lane.width + 2 * Zoom.px(16))
     .padding(.leading, max(0, lane.x - Zoom.px(16)))

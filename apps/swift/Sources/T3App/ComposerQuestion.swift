@@ -170,7 +170,15 @@ struct QuestionPanel: View {
 
   private func content(_ question: UserInputQuestion) -> some View {
     VStack(alignment: .leading, spacing: 0) {
-      MarkdownView(text: question.question).foregroundStyle(Theme.foreground.opacity(0.85))
+      Group {
+        if MarkdownCache.blocks(question.question).count > 1 {
+          MarkdownView(text: question.question)
+        } else {
+          Text(MarkdownCache.inline(question.question)).textStyle(TextStyle(size: 14, lineHeight: 14 * TextStyle.relaxed))
+            .fixedSize(horizontal: false, vertical: true)
+        }
+      }
+      .foregroundStyle(Theme.foreground.opacity(0.85)).textSelection(.enabled)
         .padding(.top, Zoom.px(2)).padding(.horizontal, Zoom.px(6))
         .frame(maxWidth: .infinity, alignment: .leading)
       VStack(alignment: .leading, spacing: 0) {
@@ -273,7 +281,7 @@ struct ComposerPillStyle: ButtonStyle {
         .padding(.horizontal, Zoom.px(12)).frame(height: Zoom.px(28))
         .background(hovering ? Theme.messageActionHover : Theme.messageAction, in: Capsule())
         .contentShape(Capsule())
-        .opacity(enabled ? 1 : 0.64)
+        .compositingGroup().opacity(enabled ? 1 : 0.64)
         .onHover { hovering = $0 }
     }
   }

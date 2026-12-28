@@ -103,32 +103,10 @@ struct MessageActionsBar: View {
   }
 }
 
-/// ChatView's environment-unavailable banner: the thread keeps its last
-/// content while its server reconnects.
-struct ReconnectingBanner: View {
-  let label: String
-  let detail: String
-
-  var body: some View {
-    HStack(spacing: Zoom.px(8)) {
-      Icon(.wifiOff, size: 14).foregroundStyle(Theme.warning).accessibilityHidden(true)
-      Text("\(label) is reconnecting").fontWeight(.medium)
-      if !detail.isEmpty {
-        Text(detail).foregroundStyle(Theme.mutedForeground).lineLimit(1).truncationMode(.tail)
-      }
-      Spacer(minLength: 0)
-    }
-    .font(.scaled(12))
-    .padding(.horizontal, Zoom.px(12)).padding(.vertical, Zoom.px(8))
-    .background(Theme.warning.opacity(0.12), in: RoundedRectangle(cornerRadius: Theme.Radius.lg))
-    .overlay(RoundedRectangle(cornerRadius: Theme.Radius.lg).strokeBorder(Theme.warning.opacity(0.35)))
-    .accessibilityElement(children: .combine)
-  }
-}
-
 /// ProviderSubagentBar.tsx: a provider's own subagent takes no messages, so
 /// this status bar stands where the composer would.
 struct SubagentFooterBar: View {
+  let driver: String?
   let model: String
   let effort: String?
   let run: ThreadExtras.RunTiming?
@@ -137,6 +115,7 @@ struct SubagentFooterBar: View {
   var body: some View {
     HStack(spacing: Zoom.px(12)) {
       HStack(spacing: Zoom.px(8)) {
+        if let driver { ProviderMarkView(driver: driver).frame(width: Zoom.px(16), height: Zoom.px(16)) }
         Text(model).fontWeight(.medium).foregroundStyle(Theme.foreground).lineLimit(1)
         if let effort { Text(effort).foregroundStyle(Theme.mutedForeground) }
       }
@@ -154,13 +133,13 @@ struct SubagentFooterBar: View {
       Spacer(minLength: 0)
       Text("Runs on its own").foregroundStyle(Theme.mutedForeground)
       if let openParent {
-        Button("Open parent", icon: .arrowUpLeft, action: openParent)
-          .buttonStyle(.borderless)
+        WebButton("Open parent", icon: .arrowUpLeft, variant: .ghost, size: .sm, action: openParent)
       }
     }
-    .font(.scaled(13))
-    .padding(.leading, Zoom.px(20)).padding(.trailing, Zoom.px(8))
+    .textStyle(.sm)
+    .padding(.leading, Zoom.px(20)).padding(.trailing, Zoom.px(8)).padding(.vertical, Zoom.px(8))
     .frame(minHeight: Zoom.px(48))
+    .glass(.composer, radius: Theme.Radius.xl2)
   }
 
   /// threadExecution.ts `formatProviderSubagentStatus`.

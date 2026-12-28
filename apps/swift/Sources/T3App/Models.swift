@@ -510,13 +510,15 @@ final class AppModel {
     activationObserver = NotificationCenter.default.addObserver(
       forName: NSApplication.didBecomeActiveNotification, object: nil, queue: .main
     ) { [weak self] _ in
-      MainActor.assumeIsolated {
-        guard let self, case .failed = self.phase else { return }
-        self.reconnectAttempt = 0
-        self.shellTask?.cancel()
-        self.shellTask = Task { [weak self] in await self?.reconnect() }
-      }
+      MainActor.assumeIsolated { self?.retryNow() }
     }
+  }
+
+  func retryNow() {
+    guard case .failed = phase else { return }
+    reconnectAttempt = 0
+    shellTask?.cancel()
+    shellTask = Task { [weak self] in await self?.reconnect() }
   }
 
   @ObservationIgnored private var cycleSource: DispatchSourceSignal?
@@ -1184,6 +1186,8 @@ final class ThreadModel {
   var composer = ThreadComposerState()
   /// `/clear`: the next message starts a new provider session.
   var freshSession = false
+  /// The queued message whose text is open in the composer.
+  var editingQueued: String?
   /// Attachments of sent messages still on their way to the server.
   var uploading = 0
   @ObservationIgnored private var lastSend: Task<Bool, Never>?

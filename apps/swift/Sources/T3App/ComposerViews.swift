@@ -30,6 +30,8 @@ struct ComposerView: View {
   var threadId: String? = nil
   /// False while the server is unreachable: typing goes on, sending waits.
   var canSubmit = true
+  /// The server this thread waits for, and why.
+  var offline: (label: String, detail: String)?
   /// Where the project's own default applies, the footer does not name the permissions.
   var defaultRuntimeMode: String?
 
@@ -71,6 +73,8 @@ struct ComposerView: View {
   @State private var dropping = false
   /// The question being answered here; the prompt waits behind it.
   @State private var question: QuestionFlow?
+  /// The prompt a queued message's text took the place of.
+  @State private var parked: (draft: String, images: [ImageDraft], tokens: [String: String])?
   @AppStorage("followUpBehavior") private var followUp = "steer"
   @Environment(\.rpcConnection) private var connection
   @Environment(\.environmentConnected) private var connected
@@ -135,9 +139,21 @@ struct ComposerView: View {
       if let handoff { HandoffDivider(handoff: handoff, providers: providers).padding(.bottom, Zoom.px(8)) }
       ComposerDock {
         if let question { ComposerDrawer { QuestionPanel(flow: question, modifier: focused ? "⌥" : "") } }
+        if let offline = offline ?? (AppModel.scriptedComposer == "offline" ? ("MacBook Pro", "The server did not answer.") : nil) {
+          ComposerNotice(
+            icon: .wifiOff, title: "\(offline.label) is reconnecting", detail: offline.detail.isEmpty ? nil : offline.detail,
+            tint: Theme.warning
+          ) { WebButton("Retry now", variant: .ghost, size: .xs) { assist.app?.retryNow() } }
+        }
         if let thread { ComposerNotices(thread: thread) }
       } tab: {
-        if !stash.entries.isEmpty, drawer == nil, !suggesting { StashTab(count: stash.entries.count) { open(.stash) } }
+        if !stash.entries.isEmpty {
+          // Menus cover the tab; it keeps its room so the box stays put.
+          let covered = drawer != nil || suggesting
+          StashTab(count: stash.entries.count) { open(.stash) }
+            .opacity(covered ? 0 : 1).allowsHitTesting(!covered).accessibilityHidden(covered)
+            .preference(key: ComposerShoulderTab.self, value: true)
+        }
       }
       box
         .background(alignment: .top) {
@@ -160,7 +176,7 @@ struct ComposerView: View {
     .padding(.horizontal, Zoom.px(16))
     .frame(maxWidth: .infinity)
     .shortcutAnchor("composer")
-    .shortcutHandlers(handlers)
+    .shortcutHandlers(handlers.merging(thread.map(QueueView.handlers) ?? [:]) { own, _ in own })
     .task(id: SuggestionKey(token: token?.query, sigil: token?.sigil, history: drawer == .history ? draft : nil)) {
       await updateSuggestions()
     }
@@ -202,7 +218,9 @@ struct ComposerView: View {
     .onDisappear {
       life.mounted = false
       question?.stop()
+      thread?.editingQueued = nil
     }
+    .onChange(of: editedMessage?.runId) { _, runId in editQueued(runId) }
     .onChange(of: thread?.pendingRequests.first { if case .input = $0.kind { true } else { false } }, initial: true) { _, request in
       guard question?.request != request else { return }
       question?.stop()
@@ -367,7 +385,19 @@ struct ComposerView: View {
   /// send, queue or steer. Disabled while the environment is disconnected,
   /// so the prompt stays here until it reconnects.
   @ViewBuilder private var primaryAction: some View {
-    if running, !canSend {
+    if editedMessage != nil {
+      Button { send() } label: { Icon(.check, size: 16) }
+        .buttonStyle(ComposerSendStyle())
+        .disabled(!hasText || !connected)
+        .webTooltip("Update queued message", describes: false)
+        .accessibilityLabel("Update queued message")
+    } else if thread?.queue.isHeld == true, !hasText, images.isEmpty {
+      Button { Task { [thread] in await thread?.resumeQueue() } } label: { Icon(.play, size: 16, filled: true) }
+        .buttonStyle(ComposerSendStyle())
+        .disabled(!connected)
+        .webTooltip("Resume thread", describes: false)
+        .accessibilityLabel("Resume thread")
+    } else if running, !canSend {
       stopButton()
     } else {
       let mode = delivery(alternate: false)
@@ -535,7 +565,10 @@ struct ComposerView: View {
       return editor.replace(NSRange(location: draft.utf16.count, length: 0), with: completion)
     case .up: return recall(1)
     case .down: return recall(-1)
-    case .escape: return false
+    case .escape:
+      guard editedMessage != nil else { return false }
+      thread?.editingQueued = nil
+      return true
     }
   }
 
@@ -687,7 +720,7 @@ struct ComposerView: View {
   }
 
   private func keepDraft() {
-    guard let draftKey else { return }
+    guard let draftKey, parked == nil else { return }
     ComposerDrafts.keep(
       ComposerDrafts.Draft(text: draft, images: images, tokens: tokens, keys: keys, allowed: allowed), for: draftKey)
   }
@@ -696,6 +729,27 @@ struct ComposerView: View {
     guard let draftKey, draft.isEmpty, images.isEmpty, keys.isEmpty, let kept = ComposerDrafts.draft(for: draftKey) else { return }
     (images, tokens, keys, allowed) = (kept.images, kept.tokens, kept.keys, kept.allowed)
     draft = kept.text
+  }
+
+  private var editedMessage: QueueState.Queued? {
+    thread.flatMap { thread in thread.queue.queued.first { $0.runId == thread.editingQueued } }
+  }
+
+  /// useQueuedRunEdit.ts: a queued message is edited here while the prompt waits; ending the edit brings the prompt back.
+  private func editQueued(_ runId: String?) {
+    if let parked { (draft, images, tokens) = parked }
+    parked = nil
+    guard runId != nil, let entry = editedMessage else { return }
+    parked = (draft, images, tokens)
+    (draft, images, drawer) = (entry.text, [], nil)
+    editor.focus()
+  }
+
+  private func saveQueued(_ entry: QueueState.Queued) {
+    let text = serialized(draft)
+    thread?.editingQueued = nil
+    guard text != entry.text else { return }
+    Task { [thread] in await thread?.editQueued(entry.runId, text: text) }
   }
 
   private func takeInbox() {
@@ -714,6 +768,10 @@ struct ComposerView: View {
   /// False when no message left, because the composer kept it or ran it itself.
   @discardableResult private func send(alternate: Bool = false) -> Bool {
     if !keys.isEmpty { rejected = "Secure the pasted key, or remove it, before sending." }
+    if let editedMessage, hasText, connected {
+      saveQueued(editedMessage)
+      return true
+    }
     guard canSend, connected, !runDraftCommand() else { return false }
     let mode = delivery(alternate: alternate)
     submit { text, attached in await onSend(text, attached, mode) }

@@ -189,3 +189,27 @@ extension AppModel {
     }
   }
 }
+
+/// Whether the composer has a tab on its top edge, which a new thread's headline then sits on.
+struct ComposerShoulderTab: PreferenceKey {
+  static let defaultValue = false
+  static func reduce(value: inout Bool, nextValue: () -> Bool) { value = value || nextValue() }
+}
+
+/// ChatView.tsx's draft hero: the composer hangs from a fixed line and the headline stands on it.
+struct DraftHeroLayout: Layout {
+  let gap: CGFloat
+
+  func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+    proposal.replacingUnspecifiedDimensions()
+  }
+
+  func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+    let width = ProposedViewSize(width: bounds.width, height: nil)
+    // `max-height: 34rem` is the window's, whose header takes 52 of it.
+    let short = bounds.height <= Zoom.px(544 - 52)
+    let top = max(0, short ? bounds.height - Zoom.px(192) : bounds.height / 2 - Zoom.px(80))
+    subviews[0].place(at: CGPoint(x: bounds.midX, y: bounds.minY + top - gap), anchor: .bottom, proposal: width)
+    subviews[1].place(at: CGPoint(x: bounds.midX, y: bounds.minY + top), anchor: .top, proposal: width)
+  }
+}

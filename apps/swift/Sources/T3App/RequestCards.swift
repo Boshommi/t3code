@@ -208,16 +208,3 @@ struct RequestAttentionRow: View {
     .background { Color.clear.glass(.composer, radius: Theme.Radius.xl2) }
   }
 }
-
-/// A waiting message, with who sent it when that was not the reader.
-struct QueuedText: View {
-  let entry: QueueState.Queued
-  let threadTitle: (String) -> String?
-
-  var body: some View {
-    let sender = entry.author.label(threadTitle: threadTitle)
-    let text = ComposerReferences.plain(AssistantCitation.plain(entry.text))
-    (Text(sender.map { "\($0) · " } ?? "").foregroundStyle(Theme.mutedForeground) + Text(text))
-      .lineLimit(2).frame(maxWidth: .infinity, alignment: .leading)
-  }
-}
