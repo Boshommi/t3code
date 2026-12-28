@@ -18,6 +18,13 @@ public enum FilePayloads {
     ]
   }
 
+  /// `projects.searchEntries` for files a project icon can be made of.
+  public static func searchImages(cwd: String, query: String) -> JSON {
+    var fields = search(cwd: cwd, query: query).object ?? [:]
+    fields["imageOnly"] = true
+    return .object(fields)
+  }
+
   /// The query keeps its whitespace, which is significant in contents.
   public static func searchContents(
     cwd: String, query: String, caseSensitive: Bool, wholeWord: Bool, regex: Bool, limit: Int = 500
@@ -78,6 +85,7 @@ public enum FilePayloads {
   public static let catalog: [(method: String, payload: JSON)] = [
     ("projects.listEntries", list(cwd: "/repo", directory: "")),
     ("projects.listEntries", list(cwd: "/repo", directory: "src/a b")),
+    ("projects.searchEntries", searchImages(cwd: "/repo", query: "icon")),
     ("projects.searchEntries", search(cwd: "/repo", query: " app.ts ")),
     ("projects.searchContents", searchContents(cwd: "/repo", query: " x", caseSensitive: true, wholeWord: false, regex: true)),
     ("projects.searchContents", searchContents(cwd: "/repo", query: String(repeating: "é👍", count: 300), caseSensitive: false, wholeWord: true, regex: false)),

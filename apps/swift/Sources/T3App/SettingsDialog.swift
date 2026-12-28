@@ -495,7 +495,7 @@ private struct SettingsPageView: View {
     case .browser: BrowserSettingsView(scope: scope)
     case .devices: DevicesSettingsView(scope: scope)
     case .scheduledTasks: ScheduledTasksView(scope: scope)
-    case .projects: ProjectsSettingsView(model: model)
+    case .projects: ProjectsSettingsView(scope: scope)
     case .sourceControl: SourceControlSettingsView(scope: scope)
     case .worktrees: WorktreesSettingsView(scope: scope)
     case .maintenance: MaintenanceSettingsView(scope: scope)

@@ -18,19 +18,7 @@ struct ThreadsSettingsView: View {
       }
     }
     SettingsSection("New threads") {
-      ServerModelRow(
-        title: "Model",
-        description: project
-          ? "Model for new threads in this project."
-          : scope.value("defaultModelSelection").isNull
-            ? "New threads use the current thread’s model or your last pick, then the model shown here. Projects can override this."
-            : "Default model for new threads. Projects can override it.",
-        key: "defaultModelSelection", shown: ComposerSettings.defaultModel(nil, providers: scope.model.providers))
-      if !project, scope.has("fallbackModelSelection") {
-        ServerModelRow(
-          title: "Fallback model", description: "Used for new threads when the default model's provider is out of usage.",
-          key: "fallbackModelSelection", noneLabel: "None")
-      }
+      DefaultModelRows(scope: scope)
       ServerChoiceRow(
         title: "Permissions",
         description: project ? "Permissions for new threads in this project." : "Default permissions for new threads. Projects can override them.",
@@ -41,10 +29,7 @@ struct ThreadsSettingsView: View {
           .init("auto", "Auto", icon: .shieldCheck, description: "Supported providers approve routine actions; others still ask."),
           .init("full-access", "Full access", icon: .shieldOff, description: "Allow commands and edits without prompts."),
         ])
-      ServerChoiceRow(
-        title: "Workspace",
-        description: project ? "Where new threads in this project start." : "Where new threads start. Projects and their t3.json can override it.",
-        key: "defaultThreadEnvMode", fallback: "local", options: [.init("local", "Current checkout"), .init("worktree", "New worktree")])
+      DefaultWorkspaceRow(scope: scope)
     }
     if !project, scope.has("snoozePresets") { SnoozeOptionsSection(scope: scope) }
     limits
@@ -321,5 +306,39 @@ private struct SnoozeTimeField: View {
     if text.contains("p"), hour < 12 { hour += 12 } else if text.contains("a"), hour == 12 { hour = 0 }
     guard 0..<24 ~= hour, 0..<60 ~= minute else { return nil }
     return String(format: "%02d:%02d", hour, minute)
+  }
+}
+
+/// `ProjectDefaultsSettings`: the model for new threads, and for an environment the one after it.
+struct DefaultModelRows: View {
+  let scope: SettingsScope
+
+  var body: some View {
+    let project = scope.project != nil
+    ServerModelRow(
+      title: "Model",
+      description: project
+        ? "Model for new threads in this project."
+        : scope.value("defaultModelSelection").isNull
+          ? "New threads use the current thread’s model or your last pick, then the model shown here. Projects can override this."
+          : "Default model for new threads. Projects can override it.",
+      key: "defaultModelSelection", shown: ComposerSettings.defaultModel(nil, providers: scope.model.providers))
+    if !project, scope.has("fallbackModelSelection") {
+      ServerModelRow(
+        title: "Fallback model", description: "Used for new threads when the default model's provider is out of usage.",
+        key: "fallbackModelSelection", noneLabel: "None")
+    }
+  }
+}
+
+struct DefaultWorkspaceRow: View {
+  let scope: SettingsScope
+
+  var body: some View {
+    let project = scope.project != nil
+    ServerChoiceRow(
+      title: "Workspace",
+      description: project ? "Where new threads in this project start." : "Where new threads start. Projects and their t3.json can override it.",
+      key: "defaultThreadEnvMode", fallback: "local", options: [.init("local", "Current checkout"), .init("worktree", "New worktree")])
   }
 }

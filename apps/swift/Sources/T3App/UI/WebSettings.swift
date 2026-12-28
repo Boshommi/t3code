@@ -105,7 +105,10 @@ struct SettingsRow<Status: View, Control: View>: View {
   private var field: String?
   private var feedback: (save: SaveFeedback, retry: (() -> Void)?)?
   private var wide = false
+  private var leading: AnyView?
   private var accessory: AnyView?
+  private var mono: Bool?
+  private var compact = false
   private var children: AnyView?
   private var lines: Int?
   @Environment(\.settingsScope) private var scope
@@ -143,6 +146,27 @@ struct SettingsRow<Status: View, Control: View>: View {
     return row
   }
 
+  /// Something small right before the title.
+  func titleLeading(_ view: some View) -> Self {
+    var row = self
+    row.leading = AnyView(view)
+    return row
+  }
+
+  /// The description is a path or a command: one line, shown as it is.
+  func literal(mono: Bool = false) -> Self {
+    var row = self
+    row.mono = mono
+    return row
+  }
+
+  /// `py-2`, for lists of things rather than settings.
+  func dense() -> Self {
+    var row = self
+    row.compact = true
+    return row
+  }
+
   /// Something under the whole row, inside it.
   func below(_ view: some View) -> Self {
     var row = self
@@ -169,7 +193,7 @@ struct SettingsRow<Status: View, Control: View>: View {
       main
       children
     }
-    .padding(.horizontal, Zoom.px(16)).padding(.top, Zoom.px(12)).padding(.bottom, Zoom.px(children == nil ? 12 : 4))
+    .padding(.horizontal, Zoom.px(16)).padding(.top, Zoom.px(compact ? 8 : 12)).padding(.bottom, Zoom.px(children != nil ? 4 : compact ? 8 : 12))
     .contentShape(Rectangle())
     .onHover { if key != nil { hovering = $0 } }
     .settingsTarget(title)
@@ -180,7 +204,8 @@ struct SettingsRow<Status: View, Control: View>: View {
     SettingsRowLayout(stacked: stacked, wide: wide) {
       VStack(alignment: .leading, spacing: Zoom.px(4)) {
         HStack(spacing: Zoom.px(6)) {
-          Text(title).textStyle(.sm, .medium).foregroundStyle(Theme.foreground)
+          leading
+          Text(title).textStyle(.sm, .medium).foregroundStyle(Theme.foreground).lineLimit(mono == nil ? nil : 1)
             .overlay(alignment: .trailing) {
               if let feedback { SaveMark(save: feedback.save, retry: feedback.retry).alignmentGuide(.trailing) { $0[.leading] - Zoom.px(8) } }
             }
@@ -197,7 +222,10 @@ struct SettingsRow<Status: View, Control: View>: View {
           }
         }
         .frame(minHeight: Zoom.px(20))
-        if let description {
+        if let description, let mono {
+          Text(description).textStyle(.xs.leading(18), mono: mono).foregroundStyle(Theme.mutedForeground).lineLimit(1)
+            .webTooltip(description, variant: .code, describes: false)
+        } else if let description {
           (lines == nil ? Text(.init(description)) : Text(description)).lineLimit(lines).textStyle(.xs.leading(18)).foregroundStyle(Theme.mutedForeground).webLineBreaks(pretty: true)
             .frame(maxWidth: Zoom.px(672), alignment: .leading)
         }

@@ -49,13 +49,13 @@ public enum Sidebar {
 
   /// Every environment's projects, grouped with `ProjectGrouping`.
   public static func shelves(
-    environments: [(key: String, snapshot: JSON)], groupingMode: String, preferredEnvironment: String?, now: Date,
+    environments: [(key: String, snapshot: JSON)], groupingMode: String, groupingOverrides: [String: String] = [:], preferredEnvironment: String?, now: Date,
     workingShelf: Bool, sortOrder: String = "updated_at", options: SidebarOptions = SidebarOptions()
   ) -> [ProjectShelves] {
     let projects = environments.flatMap { environment in
       (environment.snapshot["projects"]?.array ?? []).map { (environment: environment.key, project: $0) }
     }
-    let groups = ProjectGrouping.groups(projects, mode: groupingMode, preferredEnvironment: preferredEnvironment)
+    let groups = ProjectGrouping.groups(projects, mode: groupingMode, overrides: groupingOverrides, preferredEnvironment: preferredEnvironment)
     return shelves(
       groups: groups, environments: environments, now: now, workingShelf: workingShelf, sortOrder: sortOrder, options: options)
   }

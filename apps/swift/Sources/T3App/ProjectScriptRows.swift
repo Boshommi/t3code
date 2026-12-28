@@ -15,38 +15,53 @@ struct ScriptIcon: View {
   var body: some View { Icon(Self.all.first { $0.id == icon }?.icon ?? .play, size: size) }
 }
 
-/// useProjectScriptEditing.ts: a project's actions, saved in the server's settings and keybindings.
+/// useProjectScriptEditing.ts: the actions of a project's checkouts, or an environment's default ones, saved in the
+/// server's settings and keybindings.
 @MainActor struct ProjectScriptStore {
-  let app: AppModel
-  let projectId: String
+  /// At least one; the first is the one whose actions show.
+  let targets: [SettingsScope.Target]
 
-  var scripts: [ProjectScript] {
-    ProjectScripts.resolve(settings: app.serverSettings, projectId: projectId, project: app.project(projectId))
+  init(app: AppModel, projectId: String) { targets = [.init(model: app, projectId: projectId)] }
+  init(targets: [SettingsScope.Target]) { self.targets = targets }
+
+  var app: AppModel { targets[0].model }
+  var scripts: [ProjectScript] { Self.scripts(targets[0]) }
+
+  static func scripts(_ target: SettingsScope.Target) -> [ProjectScript] {
+    let project = target.projectId.flatMap(target.model.project)
+    return ProjectScripts.resolve(settings: target.model.serverSettings, projectId: target.projectId ?? "", project: project)
   }
 
-  func keybinding(_ script: ProjectScript) -> KeybindingRule? {
-    app.rules.last { $0.command == script.keyCommand && $0.when == nil }
+  private var environments: [AppModel] {
+    targets.reduce(into: []) { list, target in if !list.contains(where: { $0 === target.model }) { list.append(target.model) } }
+  }
+
+  func keybinding(_ script: ProjectScript, on app: AppModel? = nil) -> KeybindingRule? {
+    (app ?? self.app).rules.last { $0.command == script.keyCommand && $0.when == nil }
   }
 
   /// The saved script, or the reason it was not saved. `keybinding` nil leaves the shortcut alone.
   func save(_ draft: ProjectScript, keybinding: String?) async -> Result<ProjectScript, ScriptFailure> {
     var script = draft
-    let scripts = scripts
     if script.id.isEmpty {
-      let projects = app.sections.flatMap(\.members).filter { $0.environment == app.key }.compactMap { app.project($0.projectId) }
-      script.id = ProjectScripts.nextId(
-        script.name, taken: ProjectScripts.ids(settings: app.serverSettings, projects: projects).union(scripts.map(\.id)))
+      let taken = environments.map { app in
+        let projects = app.sections.flatMap(\.members).filter { $0.environment == app.key }.compactMap { app.project($0.projectId) }
+        return ProjectScripts.ids(settings: app.serverSettings, projects: projects)
+      }
+      script.id = ProjectScripts.nextId(script.name, taken: taken.reduce(Set(targets.flatMap(Self.scripts).map(\.id))) { $0.union($1) })
     }
-    if let error = await write(ProjectScripts.saving(script, in: scripts)) { return .failure(error) }
-    if let keybinding, let error = await bind(script, to: keybinding) { return .failure(error) }
+    if let error = await write({ ProjectScripts.saving(script, in: $0) }) { return .failure(error) }
+    if let keybinding {
+      for app in environments { if let error = await bind(script, to: keybinding, on: app) { return .failure(error) } }
+    }
     return .success(script)
   }
 
   func delete(_ script: ProjectScript) async {
-    var error = await write(scripts.filter { $0.id != script.id })
-    let settings = app.serverSettings
-    let kept = ProjectScripts.ids(settings: settings, projects: []).contains(script.id)
-    if error == nil, !kept { error = await bind(script, to: "") }
+    var error = await write { $0.filter { $0.id != script.id } }
+    for app in environments where error == nil && !ProjectScripts.ids(settings: app.serverSettings, projects: []).contains(script.id) {
+      error = await bind(script, to: "", on: app)
+    }
     if let error {
       WebToasts.show(.error, "Could not delete action", description: error.message, stacked: true)
     } else {
@@ -54,18 +69,26 @@ struct ScriptIcon: View {
     }
   }
 
-  private func write(_ scripts: [ProjectScript]) async -> ScriptFailure? {
-    let supported = app.config["environment"]?["capabilities"]?["projectSettingsOverrides"]?.bool == true
-    let patch = ProjectScripts.patch(scripts, projectId: projectId, settings: app.serverSettings, supportsOverrides: supported)
-    if await app.updateSettings(patch) { return nil }
-    defer { app.actionError = nil }
-    return ScriptFailure(message: app.actionError ?? "Failed to save action.")
+  private func write(_ change: ([ProjectScript]) -> [ProjectScript]) async -> ScriptFailure? {
+    for target in targets {
+      let app = target.model
+      let scripts = change(Self.scripts(target))
+      let patch =
+        target.projectId.map { id in
+          ProjectScripts.patch(
+            scripts, projectId: id, settings: app.serverSettings, supportsOverrides: app.supports("projectSettingsOverrides"))
+        } ?? SettingsPatch.set("defaultProjectScripts", .array(scripts.map(\.json)))
+      if await app.updateSettings(patch) { continue }
+      defer { app.actionError = nil }
+      return ScriptFailure(message: app.actionError ?? "Failed to save action.")
+    }
+    return nil
   }
 
   private static func target(_ rule: KeybindingRule) -> JSON { ["command": .string(rule.command), "key": .string(rule.shortcut.input)] }
 
-  private func bind(_ script: ProjectScript, to value: String) async -> ScriptFailure? {
-    let old = keybinding(script)
+  private func bind(_ script: ProjectScript, to value: String, on app: AppModel) async -> ScriptFailure? {
+    let old = keybinding(script, on: app)
     guard value != (old?.shortcut.input ?? ""), let connection = app.viewConnection else { return nil }
     do {
       if value.isEmpty {

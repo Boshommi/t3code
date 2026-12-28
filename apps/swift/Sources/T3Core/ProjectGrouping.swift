@@ -29,8 +29,9 @@ public struct ProjectGroup: Equatable, Sendable {
 /// `buildProjectGroups` (scratch projects are never grouped in the sidebar).
 public enum ProjectGrouping {
   /// `repository`, `repository_path` or `separate` (SidebarProjectGroupingMode).
+  /// `overrides` has a mode of their own for some checkouts, by `physicalKey`.
   public static func groups(
-    _ projects: [(environment: String, project: JSON)], mode: String, preferredEnvironment: String? = nil
+    _ projects: [(environment: String, project: JSON)], mode: String, overrides: [String: String] = [:], preferredEnvironment: String? = nil
   ) -> [ProjectGroup] {
     var physicalOrder: [String] = []
     var byPhysical: [String: [(environment: String, project: JSON)]] = [:]
@@ -49,7 +50,7 @@ public enum ProjectGrouping {
         replaces(current.project, candidate.project) ? candidate : current
       }
       let identity = identitySource(candidates.map(\.project), winner: winner.project)
-      let logical = logicalKey(identity, environment: winner.environment, mode: mode)
+      let logical = logicalKey(identity, environment: winner.environment, mode: overrides[physical] ?? mode)
       logicalByPhysical[physical] = logical
       if winners[logical] == nil { groupOrder.append(logical) }
       winners[logical, default: []].append(
@@ -107,7 +108,7 @@ public enum ProjectGrouping {
     return project["hasCustomTitle"]?.bool != true || project["title"]?.string == "No project" ? "No project" : nil
   }
 
-  static func physicalKey(_ environment: String, _ project: JSON) -> String {
+  public static func physicalKey(_ environment: String, _ project: JSON) -> String {
     "\(environment):\(normalizePath(project["workspaceRoot"]?.string ?? ""))"
   }
 
