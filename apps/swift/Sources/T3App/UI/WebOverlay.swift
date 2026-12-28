@@ -323,7 +323,7 @@ private struct WebOverlayRoot: View {
           .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { model.frame = $0 }
           .accessibilityElement(children: .contain).accessibilityAddTraits(.isModal)
           .opacity(model.shown ? 1 - 0.1 * Double(model.nested) : 0)
-          .padding(.top, role == .command ? commandTop(box.size.height) : 0)
+          .padding(.top, role == .command ? WebCommandViewport.top(box.size.height) : 0)
       }
       .animation(still || Debug.unseen ? nil : .easeInOut(duration: 0.2), value: model.shown)
       .animation(still || Debug.unseen ? nil : .easeInOut(duration: 0.2), value: model.nested)
@@ -338,11 +338,6 @@ private struct WebOverlayRoot: View {
     }
   }
 
-  /// `--command-viewport-top` in command.tsx.
-  private func commandTop(_ height: CGFloat) -> CGFloat {
-    max(min(height * 0.25, height * 0.9 - Zoom.px(420)), height * 0.1, Zoom.px(16)).rounded()
-  }
-
   @ViewBuilder private func popup(in size: CGSize) -> some View {
     switch role {
     case .sheet(let edge):
@@ -352,8 +347,8 @@ private struct WebOverlayRoot: View {
     case .media:
       content.frame(maxWidth: size.width * 0.92, maxHeight: size.height * 0.92).fixedSize().scaleEffect(scale)
     case .command:
-      WebHugHeight(limit: min(Zoom.px(420), size.height * 0.9 - commandTop(size.height))) { content }
-        .frame(width: min(Zoom.px(width ?? 576), size.width - Zoom.px(32)))
+      WebHugHeight(limit: WebCommandViewport.limit(size.height)) { content }
+        .frame(width: WebCommandViewport.width(size.width))
         .scaleEffect(scale)
     case .dialog, .alert:
       content
@@ -365,6 +360,16 @@ private struct WebOverlayRoot: View {
   }
 
   private var scale: CGFloat { (1 - 0.1 * CGFloat(model.nested)) * (model.shown ? 1 : 0.98) }
+}
+
+/// `COMMAND_VIEWPORT_CLASS`: where the palette and the recent-thread list hang.
+enum WebCommandViewport {
+  static func top(_ height: CGFloat) -> CGFloat {
+    max(min(height * 0.25, height * 0.9 - Zoom.px(420)), height * 0.1, Zoom.px(16)).rounded()
+  }
+
+  static func limit(_ height: CGFloat) -> CGFloat { min(Zoom.px(420), height * 0.9 - top(height)) }
+  static func width(_ width: CGFloat) -> CGFloat { min(Zoom.px(576), width - Zoom.px(32)) }
 }
 
 // MARK: - Presenting

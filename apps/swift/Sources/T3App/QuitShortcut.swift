@@ -1,4 +1,5 @@
 import AppKit
+import SwiftUI
 
 /// apps/desktop/src/window/QuitHold.ts: ⌘Q quits only when held (default)
 /// or pressed twice, so a stray ⌘Q does not end running agents' UI.
@@ -18,7 +19,9 @@ final class QuitShortcut {
   private var holdStartedAt: Date?
   private var lastPressAt: Date?
   private var cancel: DispatchWorkItem?
-  private var hint: NSPanel?
+  private var hint: (view: WebFloat, message: String)?
+  /// The hold hint stays a moment after ⌘Q is let go.
+  private static let hintLinger: TimeInterval = 1.2
 
   func install() {
     guard monitor == nil else { return }
@@ -51,8 +54,14 @@ final class QuitShortcut {
     default:
       // A held key proves itself by auto-repeat; macOS drops the Q key-up while ⌘ is down.
       if !event.isARepeat || holdStartedAt == nil {
+        if !event.isARepeat, let last = lastPressAt, now.timeIntervalSince(last) <= Self.doublePressWindow {
+          reset()
+          NSApplication.shared.terminate(nil)
+          return true
+        }
+        if !event.isARepeat { lastPressAt = now }
         holdStartedAt = now
-        show("Hold ⌘Q to quit")
+        show("Hold ⌘Q or press twice to quit")
         scheduleCancel(after: max(0.6, NSEvent.keyRepeatDelay + 0.15))
         return true
       }
@@ -68,47 +77,46 @@ final class QuitShortcut {
 
   private func scheduleCancel(after delay: TimeInterval) {
     cancel?.cancel()
-    let item = DispatchWorkItem { [weak self] in self?.reset() }
+    let item = DispatchWorkItem { [weak self] in self?.reset(lingering: self?.holdStartedAt != nil) }
     cancel = item
     DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: item)
   }
 
-  private func reset() {
+  private func reset(lingering: Bool = false) {
     cancel?.cancel()
     cancel = nil
     holdStartedAt = nil
+    if !lingering { return hideHint() }
+    let item = DispatchWorkItem { [weak self] in self?.hideHint() }
+    cancel = item
+    DispatchQueue.main.asyncAfter(deadline: .now() + Self.hintLinger, execute: item)
+  }
+
+  private func hideHint() {
     lastPressAt = nil
-    hint?.orderOut(nil)
+    hint?.view.close()
+    hint = nil
   }
 
-  private func show(_ text: String) {
-    let panel = hint ?? makePanel()
-    hint = panel
-    (panel.contentView?.subviews.first as? NSTextField)?.stringValue = text
-    let anchor = NSApplication.shared.keyWindow?.frame ?? NSScreen.main?.visibleFrame ?? .zero
-    panel.setFrameOrigin(NSPoint(x: anchor.midX - panel.frame.width / 2, y: anchor.midY - panel.frame.height / 2))
-    panel.orderFrontRegardless()
+  /// QuitHoldOverlay.tsx.
+  private func show(_ message: String) {
+    guard hint?.message != message else { return }
+    hint?.view.close()
+    hint = WebFloat(clickThrough: true) { QuitHint(message: message) }.map { ($0, message) }
   }
+}
 
-  private func makePanel() -> NSPanel {
-    let panel = NSPanel(
-      contentRect: NSRect(x: 0, y: 0, width: 220, height: 44), styleMask: [.borderless, .nonactivatingPanel],
-      backing: .buffered, defer: true)
-    panel.isOpaque = false
-    panel.backgroundColor = .clear
-    panel.level = .floating
-    panel.ignoresMouseEvents = true
-    let background = NSVisualEffectView(frame: panel.contentRect(forFrameRect: panel.frame))
-    background.material = .hudWindow
-    background.state = .active
-    background.wantsLayer = true
-    background.layer?.cornerRadius = 10
-    let label = NSTextField(labelWithString: "")
-    label.font = .systemFont(ofSize: 13, weight: .medium)
-    label.alignment = .center
-    label.frame = background.bounds.insetBy(dx: 8, dy: 12)
-    background.addSubview(label)
-    panel.contentView = background
-    return panel
+private struct QuitHint: View {
+  let message: String
+
+  var body: some View {
+    GeometryReader { box in
+      Text(message).textStyle(.xl2, .bold).foregroundStyle(Theme.background).fixedSize()
+        .padding(.horizontal, Zoom.px(32)).padding(.vertical, Zoom.px(16))
+        .background(Theme.foreground.opacity(0.95), in: Capsule())
+        .background { Capsule().fill(.clear).boxShadow(.xl, radius: Zoom.px(32)) }
+        .frame(maxWidth: .infinity)
+        .padding(.top, box.size.height * 0.22)
+    }
   }
 }

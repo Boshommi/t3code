@@ -387,13 +387,13 @@ private struct PaletteFooter: View {
     let verb = entry.map { $0.footerVerb(highlighted: session.highlighted) } ?? page?.verb ?? "Select"
     HStack(spacing: Zoom.px(12)) {
       HStack(spacing: Zoom.px(4)) {
-        key { Icon(.arrowUp, size: 12) }
-        key { Icon(.arrowDown, size: 12) }
+        PaletteKey { Icon(.arrowUp, size: 12) }
+        PaletteKey { Icon(.arrowDown, size: 12) }
         Text("Navigate").textStyle(.sm, .medium)
       }
-      if let verb { hint("Enter", verb) }
-      if nested { hint("Backspace", "Back") }
-      hint("Esc", nested ? "Back" : "Close")
+      if let verb { PaletteHint(name: "Enter", action: verb) }
+      if nested { PaletteHint(name: "Backspace", action: "Back") }
+      PaletteHint(name: "Esc", action: nested ? "Back" : "Close")
       Spacer(minLength: 0)
       if let entry, entry.opensFinder {
         Button("Open in Finder", action: entry.pickInFinder).buttonStyle(.webInline(.muted)).textStyle(.xs, .medium)
@@ -402,23 +402,40 @@ private struct PaletteFooter: View {
         Text(note).textStyle(.xs)
       }
     }
-    .foregroundStyle(Theme.mutedForeground).lineLimit(1)
-    .padding(.horizontal, Zoom.px(16)).padding(.top, Theme.borderWidth)
-    .frame(height: Zoom.px(entry?.opensFinder == true ? 44 : 40) + Theme.borderWidth)
-    .background { Theme.foreground.opacity(0.025).divider(.top, Theme.foreground.opacity(0.07)) }
+    .paletteFooter(height: entry?.opensFinder == true ? 44 : 40)
   }
+}
 
-  private func hint(_ name: String, _ action: String) -> some View {
+/// A key and what it does, in a `CommandFooter`.
+struct PaletteHint: View {
+  let name: String
+  let action: String
+
+  var body: some View {
     HStack(spacing: Zoom.px(4)) {
-      key { Text(name).textStyle(.xs, .medium) }
+      PaletteKey { Text(name).textStyle(.xs, .medium) }
       Text(action).textStyle(.sm, .medium)
     }
     .fixedSize()
   }
+}
 
-  private func key(@ViewBuilder _ content: () -> some View) -> some View {
-    content().foregroundStyle(Theme.foreground)
+struct PaletteKey<Content: View>: View {
+  @ViewBuilder let content: Content
+
+  var body: some View {
+    content.foregroundStyle(Theme.foreground)
       .padding(.horizontal, Zoom.px(4)).frame(minWidth: Zoom.px(20), minHeight: Zoom.px(20))
       .background(Theme.foreground.opacity(0.08), in: rounded(Theme.Radius.sm))
+  }
+}
+
+extension View {
+  /// `CommandFooter`'s bar around the hints.
+  func paletteFooter(height: CGFloat = 40) -> some View {
+    foregroundStyle(Theme.mutedForeground).lineLimit(1)
+      .padding(.horizontal, Zoom.px(16)).padding(.top, Theme.borderWidth)
+      .frame(height: Zoom.px(height) + Theme.borderWidth)
+      .background { Theme.foreground.opacity(0.025).divider(.top, Theme.foreground.opacity(0.07)) }
   }
 }
