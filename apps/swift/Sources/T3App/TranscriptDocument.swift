@@ -197,7 +197,8 @@ struct TranscriptDocument: NSViewRepresentable {
       (openLink, linkMenu) = (next.openLink, next.linkMenu)
       connection = next.connection
       rail.select = next.jump
-      if next.layout != layout {
+      let reinset = next.layout != layout
+      if reinset {
         layout = next.layout
         adjusting = true
         defer { adjusting = false }
@@ -211,6 +212,14 @@ struct TranscriptDocument: NSViewRepresentable {
       let restyled = applyLane()
       adjusting = false
       apply(next.segments, rebuildAll: restyled)
+      if reinset, following {
+        // The composer is measured after the first scroll and grows later (a banner, a long
+        // draft). AppKit keeps the old offset then, which leaves the last lines under it.
+        adjusting = true
+        scrollToBottom()
+        adjusting = false
+        refreshRail()
+      }
       if let reveal = next.reveal, reveal != self.reveal { show(reveal) }
       reveal = next.reveal
       if next.find != find || restyled {
