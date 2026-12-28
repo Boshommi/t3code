@@ -99,8 +99,8 @@ struct WebEmpty<Action: View>: View {
   var body: some View {
     let compact = size == .compact
     VStack(spacing: Zoom.px(compact ? 16 : 24)) {
+      if let icon { WebEmptyMedia(icon).padding(.bottom, compact ? 0 : Zoom.px(24)) }
       VStack(spacing: 0) {
-        if let icon { WebEmptyMedia(icon).padding(.bottom, compact ? 0 : Zoom.px(24)) }
         Text(title)
           .textStyle(size == .hero ? .xl3 : compact ? TextStyle(size: 17, lineHeight: 24) : .xl, .semibold)
           .foregroundStyle(Theme.foreground).accessibilityAddTraits(.isHeader)

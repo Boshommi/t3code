@@ -204,6 +204,11 @@ struct ThreadView: View {
     }
   }
 
+  private var emptyThread: some View {
+    WebEmpty("No messages yet", icon: .messageSquare, description: "Send a message to start the conversation.", size: .compact)
+      .padding(onLane(0)).padding(.bottom, composerHeight).allowsHitTesting(false)
+  }
+
   private var detailsKey: String { (model.app?.key ?? "") + model.threadId }
 
   @ViewBuilder private func detailsPanel(_ maxHeight: CGFloat) -> some View {
@@ -300,6 +305,7 @@ struct ThreadView: View {
           }
         }
         .task { await Debug.scriptedScroll() }
+        .overlay { if model.isEmpty { emptyThread } }
         .onChange(of: model.rows.isEmpty, initial: true) { openAtLastPrompt() }
         .onChange(of: found.entryId) { _, entry in
           guard let entry else { return }

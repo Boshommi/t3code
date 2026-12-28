@@ -190,7 +190,7 @@ struct SideThreadHost: ViewModifier {
       ThreadOrganiser.shared.handingOff = nil
       movingThread = true
     }
-    .sheet(isPresented: $movingThread) { HandoffSheet(thread: thread) { movingThread = false } }
+    .webDialog(isPresented: $movingThread) { HandoffDialog(thread: thread) }
     // Restored after the first layout, so the pane's keys mount over the browser panel's.
     .onAppear {
       guard !inSidePane, thread.side == nil else { return }

@@ -1163,6 +1163,8 @@ final class ThreadModel {
   private(set) var pendingSend: (at: Double, latestRunId: String?)?
   /// The "Working for" row shows from the send, as on the web.
   var working: Bool { running || pendingSend != nil }
+  /// Loaded, and nothing was said yet.
+  var isEmpty: Bool { settings != nil && rows.isEmpty && !working && !hasMoreHistory && !deleted }
   var error: String?
   var deleted = false
   var settings: ComposerSettings?
