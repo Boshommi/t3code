@@ -2,13 +2,14 @@ import AppKit
 import SwiftUI
 import T3Core
 
-/// The web's `MarkdownCodeBlockFrame`: a language header with a copy button
-/// over wrapped, highlighted code (the web wraps by default).
+/// The web's `MarkdownCodeBlockFrame`: a strip with the language, wrap and copy over highlighted code.
 struct MarkdownCodeBlock: View {
   let language: String
   let code: String
   @State private var copied = false
+  @State private var wraps = true
   @Environment(\.findMark) private var findMark
+  @Environment(\.colorScheme) private var scheme
 
   private var highlighted: AttributedString {
     let value = MarkdownCache.code(code, language: language)
@@ -16,48 +17,44 @@ struct MarkdownCodeBlock: View {
   }
 
   var body: some View {
+    let dark = scheme == .dark
+    let size = FontSettings.shared.codeSize
+    let text = Text(highlighted).textStyle(TextStyle(size: size, lineHeight: size * TextStyle.snug), mono: true)
+      .foregroundStyle(Theme.foreground).padding(.horizontal, Zoom.px(14.4)).padding(.vertical, Zoom.px(12.8))
     VStack(alignment: .leading, spacing: 0) {
-      HStack(spacing: Zoom.px(4)) {
-        Text(language.isEmpty ? "text" : language)
-          .font(.scaled(11, design: .monospaced))
-          .lineLimit(1)
+      HStack(spacing: Zoom.px(2)) {
+        if let file = TranscriptTextBuilder.fileName(for: language) {
+          FileTypeIcon(path: file, size: 14).rowHelp(language)
+        } else {
+          Text(language.isEmpty ? "text" : language).textStyle(.px(11), mono: true).foregroundStyle(Theme.foreground.opacity(0.72)).lineLimit(1)
+        }
         Spacer(minLength: 0)
-        if copied { Text("Copied").font(.scaled(11)) }
-        Button(copied ? "Copied" : "Copy code", icon: copied ? .check : .copy, action: copy)
-          .labelStyle(.iconOnly)
-          .buttonStyle(.borderless)
-          .font(.scaled(11))
-          .frame(width: Zoom.px(22), height: Zoom.px(22))
-          .rowHelp(copied ? "Copied" : "Copy code")
+        WebButton(
+          icon: .textWrap, label: wraps ? "Disable line wrap" : "Wrap lines", variant: .ghostMuted, size: .iconXs, iconSize: 12, pressed: wraps
+        ) { wraps.toggle() }
+        WebButton(icon: copied ? .check : .copy, label: copied ? "Copied" : "Copy code", variant: .ghostMuted, size: .iconXs, iconSize: 12) {
+          Pasteboard.copy(code)
+          copied = true
+        }
       }
-      .foregroundStyle(Theme.foreground.opacity(0.72))
-      .padding(.leading, Zoom.px(12))
-      .padding(.trailing, Zoom.px(6))
-      .padding(.top, Zoom.px(4))
+      .padding(.leading, Zoom.px(12)).padding(.trailing, Zoom.px(6))
+      .frame(height: Zoom.px(30))
+      .background(Theme.code)
       .textSelection(.disabled)
-
-      Text(highlighted)
-        .font(Theme.Text.mono)
-        .lineSpacing(Zoom.px(3))
-        .foregroundStyle(Theme.foreground)
-        .padding(.horizontal, Zoom.px(12))
-        .padding(.top, Zoom.px(2))
-        .padding(.bottom, Zoom.px(10))
-        .frame(maxWidth: .infinity, alignment: .leading)
+      if wraps {
+        text.frame(maxWidth: .infinity, alignment: .leading)
+      } else {
+        ScrollView(.horizontal) { text.fixedSize() }
+      }
     }
-    .background(Theme.accent, in: RoundedRectangle(cornerRadius: Zoom.px(8)))
-    .overlay { RoundedRectangle(cornerRadius: Zoom.px(8)).strokeBorder(Theme.border.opacity(0.7)) }
+    .background(dark ? Theme.input.opacity(0.32) : Theme.secondary)
+    .clipShape(rounded(Theme.Radius.lg))
+    .overlay { if !dark { rounded(Theme.Radius.lg).strokeBorder(Theme.border.opacity(0.7)) } }
     .task(id: copied) {
       guard copied else { return }
       try? await Task.sleep(for: .seconds(1.2))
       copied = false
     }
-  }
-
-  private func copy() {
-    NSPasteboard.general.clearContents()
-    NSPasteboard.general.setString(code, forType: .string)
-    copied = true
   }
 }
 
@@ -103,6 +100,8 @@ enum SyntaxColors {
     case .tag: "tag"
     case .added: "diff.plus"
     case .removed: "diff.minus"
+    case .punctuation: "punctuation"
+    case .operator: "operator"
     }
   }
 }

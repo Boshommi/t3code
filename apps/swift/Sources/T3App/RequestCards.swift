@@ -3,30 +3,38 @@ import SwiftUI
 import T3Core
 import T3Net
 
-/// The surface of a card that waits for the reader inside the transcript.
-struct RequestCardSurface<Content: View>: View {
+/// The card of a request that waits for the reader: a title over an inset panel.
+struct RequestCardSurface<Trailing: View, Content: View>: View {
   let icon: Lucide
   let title: String
-  var trailing = ""
-  var tint = Theme.warning
+  var tint = Theme.mutedForeground
+  @ViewBuilder var trailing: Trailing
   @ViewBuilder let content: Content
 
   var body: some View {
-    VStack(alignment: .leading, spacing: Zoom.px(10)) {
+    VStack(alignment: .leading, spacing: 0) {
       HStack(spacing: Zoom.px(8)) {
-        Icon(icon, size: 14).foregroundStyle(tint).accessibilityHidden(true)
-        Text(title).font(Theme.Text.sm.weight(.semibold)).lineLimit(2)
+        Icon(icon, size: 16).foregroundStyle(tint).accessibilityHidden(true)
+        Text(title).textStyle(.sm, .medium).foregroundStyle(Theme.foreground).lineLimit(1)
         Spacer(minLength: 0)
-        if !trailing.isEmpty { Text(trailing).font(Theme.Text.xs).foregroundStyle(Theme.mutedForeground).monospacedDigit() }
+        trailing
       }
-      content
+      .frame(minHeight: Zoom.px(36))
+      .padding(.horizontal, Zoom.px(10))
+      VStack(alignment: .leading, spacing: Zoom.px(10)) { content }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal, Zoom.px(11)).padding(.top, Zoom.px(9)).padding(.bottom, Zoom.px(11))
+        .box(Theme.background, border: Theme.border, radius: Theme.Radius.lg)
     }
-    .font(Theme.Text.sm)
-    .foregroundStyle(Theme.foreground)
-    .padding(Zoom.px(12))
-    .frame(maxWidth: .infinity, alignment: .leading)
-    .background(Theme.card, in: RoundedRectangle(cornerRadius: Theme.Radius.xl))
-    .overlay { RoundedRectangle(cornerRadius: Theme.Radius.xl).strokeBorder(tint.opacity(0.35)) }
+    .padding(Zoom.px(5))
+    .box(Theme.card, border: Theme.border.opacity(0.6), radius: Theme.Radius.xl)
+    .accessibilityElement(children: .contain).accessibilityLabel(title)
+  }
+}
+
+extension RequestCardSurface where Trailing == EmptyView {
+  init(icon: Lucide, title: String, @ViewBuilder content: () -> Content) {
+    self.init(icon: icon, title: title, trailing: { EmptyView() }, content: content)
   }
 }
 
@@ -53,74 +61,158 @@ extension SessionScopes {
   }
 }
 
-private struct GoneNote: View {
-  var body: some View {
-    Text("Provider process is gone. Interrupt or restart the run to respond.").foregroundStyle(Theme.mutedForeground)
-  }
-}
-
 struct ApprovalCard: View {
   let id: String
   let approval: ApprovalRequest
   let gone: Bool
   let thread: ThreadModel
+  @State private var explaining = false
+
+  var body: some View {
+    VStack(alignment: .leading, spacing: Zoom.px(10)) {
+      HStack(alignment: .top, spacing: Zoom.px(8)) {
+        Icon(.shield, size: 16).foregroundStyle(Theme.warning).padding(.top, Zoom.px(2)).accessibilityHidden(true)
+        Text(approval.title).textStyle(.sm, .medium).foregroundStyle(Theme.foreground)
+        if let app = approval.appName {
+          Text(app).textStyle(.xs).foregroundStyle(Theme.mutedForeground).lineLimit(1).padding(.top, Zoom.px(3))
+        }
+        Spacer(minLength: 0)
+        if let explanation = approval.overrideExplanation {
+          Button("Why am I being asked this?") { explaining = true }
+            .buttonStyle(.webInline(.muted)).textStyle(.xs)
+            .webTooltip(explanation, side: .top)
+            .webPopover(isPresented: $explaining, side: .top, width: 320, padding: .compact) { Text(explanation).textStyle(.xs) }
+        }
+      }
+      ApprovalDetail(approval: approval)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal, Zoom.px(11)).padding(.vertical, Zoom.px(9))
+        .box(Theme.background, border: Theme.border, radius: Theme.Radius.lg)
+      if let reason = approval.reason {
+        Text(reason).textStyle(.xs).foregroundStyle(Theme.mutedForeground).textSelection(.enabled)
+      }
+      if gone {
+        Text("Provider process is gone. Interrupt or restart the run to respond.").textStyle(.xs).foregroundStyle(Theme.warningForeground)
+      } else {
+        HStack(spacing: Zoom.px(8)) {
+          Spacer(minLength: 0)
+          ApprovalActions(id: id, approval: approval, thread: thread)
+        }
+      }
+    }
+    .padding(Zoom.px(13))
+    .box(Theme.card, border: Theme.border.opacity(0.6), radius: Theme.Radius.xl)
+    .padding(.vertical, Zoom.px(6))
+    .accessibilityElement(children: .contain).accessibilityLabel(approval.title)
+  }
+}
+
+/// What an approval would run, as it will run.
+private struct ApprovalDetail: View {
+  let approval: ApprovalRequest
+
+  var body: some View {
+    VStack(alignment: .leading, spacing: Zoom.px(8)) {
+      if let hooks = approval.pushHooks {
+        Text("Run this repository's push hooks?").textStyle(.xs).foregroundStyle(Theme.foreground)
+        Grid(alignment: .topLeading, horizontalSpacing: Zoom.px(12), verticalSpacing: Zoom.px(2)) {
+          row("Branch", code: hooks.branch)
+          ForEach(Array(hooks.files.enumerated()), id: \.offset) { row("Hook file", code: $1) }
+          ForEach(Array(hooks.commands.enumerated()), id: \.offset) { row("Configured hook", name: $1.name, code: $1.command) }
+        }
+      } else {
+        ApprovalTextView(text: approval.prompt.isEmpty ? approval.title : approval.prompt, code: approval.kind == "command")
+      }
+    }
+  }
+
+  private func row(_ label: String, name: String = "", code: String) -> some View {
+    GridRow {
+      Text(label).textStyle(.xs).foregroundStyle(Theme.foreground.opacity(0.8)).gridColumnAlignment(.leading)
+      HStack(alignment: .top, spacing: Zoom.px(8)) {
+        if !name.isEmpty { Text(name).textStyle(.xs) }
+        Text(ApprovalTextView.styled(ApprovalText.parts(code).head)).textStyle(.xs, mono: true)
+      }
+      .foregroundStyle(Theme.foreground).textSelection(.enabled)
+    }
+  }
+}
+
+/// ApprovalText.tsx: characters a screen would not draw are shown by name, and a note says when the
+/// text runs past its box.
+private struct ApprovalTextView: View {
+  let text: String
+  var code = true
+  @State private var clipped = false
+  @State private var endClipped = false
+
+  var body: some View {
+    let (head, hidden, tail) = ApprovalText.parts(text)
+    box(head, clipped: $clipped)
+    if hidden > 0 {
+      note("… \(hidden.formatted()) \(hidden == 1 ? "character in the middle is" : "characters in the middle are") not shown. The text ends with:")
+      box(tail, clipped: $endClipped).defaultScrollAnchor(.bottom)
+      if clipped || endClipped { note("Scroll each part to read all of it.") }
+    } else if clipped {
+      note("Scroll to read all of it.")
+    }
+  }
+
+  private func box(_ parts: [ApprovalText.Part], clipped: Binding<Bool>) -> some View {
+    ScrollView {
+      Text(Self.styled(parts)).textStyle(.xs.leading(20), mono: code)
+        .foregroundStyle(code ? Theme.foreground : Theme.mutedForeground).textSelection(.enabled)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .onGeometryChange(for: Bool.self) { $0.size.height > Zoom.px(160) + 1 } action: { clipped.wrappedValue = $0 }
+    }
+    .frame(maxHeight: Zoom.px(160)).fixedSize(horizontal: false, vertical: true)
+  }
+
+  private func note(_ text: String) -> some View { Text(text).textStyle(.xs).foregroundStyle(Theme.warningForeground) }
+
+  static func styled(_ parts: [ApprovalText.Part]) -> AttributedString {
+    parts.reduce(into: AttributedString()) { result, part in
+      var piece = AttributedString(part.text)
+      if part.named {
+        piece.foregroundColor = Theme.warningForeground
+        piece.backgroundColor = Theme.warningSurface
+      }
+      result += piece
+    }
+  }
+}
+
+/// ComposerPendingApprovalActions.tsx: decline and approve; the wider grants sit behind the dots.
+private struct ApprovalActions: View {
+  let id: String
+  let approval: ApprovalRequest
+  let thread: ThreadModel
   @State private var sending = false
 
   var body: some View {
-    RequestCardSurface(icon: .shieldQuestion, title: approval.title) {
-      if let reason = approval.reason { Text(reason).fixedSize(horizontal: false, vertical: true) }
-      if let hooks = approval.pushHooks { pushHooks(hooks) }
-      if !approval.prompt.isEmpty {
-        ScrollView { prompt }
-        .frame(maxHeight: Zoom.px(220))
-        .background(Theme.muted.opacity(0.6), in: RoundedRectangle(cornerRadius: Theme.Radius.md))
-      }
-      if let explanation = approval.overrideExplanation {
-        DisclosureGroup("Why it still asks in full access") {
-          Text(explanation).foregroundStyle(Theme.mutedForeground).fixedSize(horizontal: false, vertical: true)
-            .frame(maxWidth: .infinity, alignment: .leading).padding(.top, Zoom.px(4))
-        }
-        .font(Theme.Text.xs)
-      }
-      if gone { GoneNote() } else { actions }
+    let main = approval.options.filter { ["accept", "decline"].contains($0.decision) }
+    let more = approval.options.filter { option in
+      !main.contains(option) && (!option.project || SessionScopes.shared.allows("settings:write", on: thread.connection))
     }
-  }
-
-  private var prompt: some View {
-    Text(Self.text(approval.prompt)).font(Theme.Text.mono).textSelection(.enabled)
-      .frame(maxWidth: .infinity, alignment: .leading).padding(Zoom.px(8))
-  }
-
-  private func pushHooks(_ hooks: ApprovalRequest.PushHooks) -> some View {
-    VStack(alignment: .leading, spacing: Zoom.px(4)) {
-      if !hooks.branch.isEmpty { Text("Branch \(hooks.branch)") }
-      ForEach(Array(hooks.commands.enumerated()), id: \.offset) { Text(Self.text($1)).font(Theme.Text.mono) }
-      if !hooks.files.isEmpty {
-        Text("From " + hooks.files.joined(separator: ", ")).font(Theme.Text.xs).foregroundStyle(Theme.mutedForeground)
-      }
-    }
-    .textSelection(.enabled)
-  }
-
-  /// Decline and the plain approval are buttons; the wider grants sit behind "More".
-  private var actions: some View {
-    let options = approval.options.filter { !$0.project || SessionScopes.shared.allows("settings:write", on: thread.connection) }
-    let accept = options.first { $0.decision == "accept" } ?? options.first { !$0.declines }
-    let decline = options.first { $0.decision == "decline" } ?? options.first { $0.declines }
-    let more = options.filter { $0.id != accept?.id && $0.id != decline?.id }
-    return HStack(spacing: Zoom.px(8)) {
-      if let accept { Button(accept.label) { respond(accept) }.buttonStyle(.borderedProminent).help(accept.warning ?? "") }
-      if let decline { Button(decline.label) { respond(decline) }.buttonStyle(.bordered) }
-      if !more.isEmpty {
-        Menu("More") {
-          ForEach(more) { option in
-            Button(option.label) { respond(option) }
-            if let warning = option.warning { Text(warning) }
+    Group {
+      ForEach(main) { option in
+        Button { respond(option) } label: {
+          HStack(spacing: Zoom.px(6)) {
+            if option.warning != nil { Icon(.triangleAlert, size: 12) }
+            Text(option.label)
           }
         }
-        .menuStyle(.button).buttonStyle(.bordered).fixedSize()
+        .buttonStyle(.web(option.decision == "accept" ? .default : .outline, size: .smMultiline))
+        .webTooltip(option.warning ?? "")
       }
-      if sending { ProgressView().controlSize(.small) }
+      if !more.isEmpty {
+        WebMenu(side: .top, align: .end) {
+          for option in more {
+            WebMenuItem(option.label, icon: option.warning == nil ? nil : .triangleAlert, description: option.warning) { respond(option) }
+          }
+        } label: { WebButtonLabel(icon: .ellipsis) }
+        .buttonStyle(.web(.outline, size: .iconSm)).accessibilityLabel("More approval options")
+      }
     }
     .disabled(sending)
   }
@@ -132,28 +224,9 @@ struct ApprovalCard: View {
       sending = false
     }
   }
-
-  /// The request's text with characters that would not show named in the warning color.
-  static func text(_ value: String) -> AttributedString {
-    let (head, hidden, tail) = ApprovalText.parts(value)
-    let join = { (parts: [ApprovalText.Part]) in
-      parts.reduce(into: AttributedString()) { result, part in
-        var piece = AttributedString(part.text)
-        if part.named {
-          piece.foregroundColor = Theme.warning
-          piece.backgroundColor = Theme.warning.opacity(0.15)
-        }
-        result += piece
-      }
-    }
-    guard hidden > 0 else { return join(head) }
-    var gap = AttributedString("\n… \(hidden.formatted()) characters not shown …\n")
-    gap.foregroundColor = Theme.warning
-    return join(head) + gap + join(tail)
-  }
 }
 
-/// ChildThreadApprovals.tsx: a subagent's request, answered from the thread that started it.
+/// ChildThreadApprovals.tsx: a subagent's approval, answered from the thread that started it.
 /// Its thread is followed only while this is on screen.
 struct ChildRequestView: View {
   let request: ChildRequest
@@ -163,19 +236,30 @@ struct ChildRequestView: View {
 
   var body: some View {
     VStack(alignment: .leading, spacing: Zoom.px(8)) {
-      HStack(spacing: 0) {
-        Text("\(request.isApproval ? "Approval" : "Answer") needed from ")
-        Button(request.title) { open(request.threadId) }.buttonStyle(.webInline()).lineLimit(1)
+      HStack(spacing: Zoom.px(4)) {
+        Text("Approval needed from").textStyle(.xs, .medium)
+        Button(request.title) { open(request.threadId) }.buttonStyle(.webInline()).textStyle(.xs, .medium).lineLimit(1)
       }
-      .textStyle(.xs, .medium)
       if let child {
-        ForEach(child.pendingRequests) { RequestCard(request: $0, thread: child) }
-        if let error = child.error { Text(error).textStyle(.xs).foregroundStyle(Theme.destructiveForeground) }
+        ForEach(child.pendingRequests) { pending in
+          if case .approval(let approval) = pending.kind {
+            ApprovalDetail(approval: approval)
+            ForEach([approval.appName, approval.reason, approval.overrideExplanation].compactMap { $0 }, id: \.self) {
+              Text($0).textStyle(.xs).foregroundStyle(Theme.mutedForeground)
+            }
+            if pending.gone {
+              Text("Provider process is gone. Interrupt or restart the child thread to respond.").textStyle(.xs).foregroundStyle(Theme.warning)
+            } else {
+              HStack(spacing: Zoom.px(8)) { ApprovalActions(id: pending.id, approval: approval, thread: child) }
+            }
+          }
+        }
+        if let error = child.error { Text(error).textStyle(.xs).foregroundStyle(Theme.destructive) }
       }
     }
-    .padding(Zoom.px(12))
-    .background(Theme.background, in: rounded(Theme.Radius.lg))
-    .overlay { rounded(Theme.Radius.lg).strokeBorder(Theme.border, lineWidth: Theme.borderWidth) }
+    .padding(Zoom.px(13)).frame(maxWidth: .infinity, alignment: .leading)
+    .box(Theme.background, border: Theme.border, radius: Theme.Radius.lg)
+    .frame(maxWidth: Theme.chatContentMaxWidth).padding(.horizontal, Zoom.px(16))
     // A reconnect brings the parent a new connection, and this thread needs it too.
     .task(id: ObjectIdentifier(parent.connection)) {
       child?.stop()
@@ -187,24 +271,5 @@ struct ChildRequestView: View {
       child?.stop()
       child = nil
     }
-  }
-}
-
-/// Over the composer while the request's own card is out of sight.
-struct RequestAttentionRow: View {
-  let request: PendingRequest
-  let show: () -> Void
-
-  var body: some View {
-    HStack(spacing: Zoom.px(4)) {
-      ComposerBannerRow(icon: request.noun == "Approval" ? .shieldQuestion : .messageCircleQuestion, iconColor: Theme.warning) {
-        Text("\(request.noun) needed").fontWeight(.medium)
-      } actions: {
-        WebButton("Show", variant: .ghost, size: .xs, action: show)
-      }
-    }
-    .textStyle(.xs)
-    .padding(.horizontal, Zoom.px(4)).padding(.vertical, Zoom.px(5))
-    .background { Color.clear.glass(.composer, radius: Theme.Radius.xl2) }
   }
 }

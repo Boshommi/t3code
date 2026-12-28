@@ -1,7 +1,7 @@
 import SwiftUI
 import T3Core
 
-/// The web's chat table: 12px text, semibold one-line headers, row rules
+/// The web's chat table: semibold one-line headers, row rules
 /// only, cells wrapping at 24rem. A table that fits fills the lane; a wider
 /// one scrolls sideways at its natural width.
 struct MarkdownTableView: View {
@@ -21,8 +21,7 @@ struct MarkdownTableView: View {
         }
       }
     }
-    .font(.scaled(12))
-    .lineSpacing(Zoom.px(2))
+    .textStyle(.sm.leading(times: TextStyle.relaxed))
   }
 
   private func grid(fill: Bool) -> some View {
@@ -31,13 +30,13 @@ struct MarkdownTableView: View {
         cell(Text(MarkdownView.inline(table.header[column], marking: findMark)).fixedSize(), column: column)
           .fontWeight(.semibold)
           .foregroundStyle(Theme.foreground)
-          .padding(.vertical, Zoom.px(9))
+          .padding(.vertical, Zoom.px(8.5))
           .modifier(BottomRule())
       }
       ForEach(table.rows.indices, id: \.self) { row in
         ForEach(table.header.indices, id: \.self) { column in
           cell(Text(MarkdownView.inline(table.rows[row][column], marking: findMark)), column: column)
-            .padding(.vertical, Zoom.px(7))
+            .padding(.vertical, Zoom.px(7.2))
             .modifier(BottomRule())
         }
       }
@@ -49,7 +48,7 @@ struct MarkdownTableView: View {
     return CappedWidth(width: Zoom.px(384)) {
       text.multilineTextAlignment(alignment == .center ? .center : alignment == .trailing ? .trailing : .leading)
     }
-    .padding(.horizontal, Zoom.px(12))
+    .padding(.leading, column == 0 ? 0 : Zoom.px(12)).padding(.trailing, column == table.header.count - 1 ? Zoom.px(5.6) : Zoom.px(12))
     .frame(
       maxWidth: .infinity, maxHeight: .infinity,
       alignment: alignment == .center ? .top : alignment == .trailing ? .topTrailing : .topLeading)

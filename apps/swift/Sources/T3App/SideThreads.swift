@@ -73,7 +73,7 @@ extension ThreadModel {
   var canSideChat: Bool { app?.allows("orchestration:operate") != false && can("sideChats") && !details.isSideChat && !extras.isSubagent && details.started }
 
   /// useSideChat.ts: a hidden fork beside this thread, asked `text` or left empty for its composer.
-  @discardableResult func openSideChat(asking text: String? = nil) async -> Bool {
+  @discardableResult func openSideChat(asking text: String? = nil, citing citation: AssistantCitation? = nil) async -> Bool {
     let target = UUID().uuidString.lowercased()
     guard await dispatch(ThreadCommands.startSideChat(sourceThreadId: threadId, targetThreadId: target)) else { return false }
     if let text, !text.isEmpty {
@@ -89,6 +89,10 @@ extension ThreadModel {
         error = reason
         return false
       }
+    }
+    if let citation, let app {
+      let chip = "“\(citation.label)”"
+      ComposerDrafts.keep(.init(text: chip + " ", images: [], tokens: [chip: citation.serialized], keys: [], allowed: []), for: app.key + target)
     }
     side = .thread(target, fromAgents: false)
     return true

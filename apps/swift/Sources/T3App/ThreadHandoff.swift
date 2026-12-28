@@ -46,7 +46,7 @@ struct HandoffNotice: View {
     case "failed":
       ThreadNotice(
         icon: .triangleAlert, title: "Could not move to \(machine)", detail: handoff["lastError"]?.string,
-        tint: Theme.error
+        tint: Theme.destructive
       ) {
         if thread.canHandOff { Button("Try again") { Shortcuts.shared.menu(SideCommand.handoff) } }
         Button("Dismiss", action: cancel).disabled(busy)

@@ -51,8 +51,6 @@ struct TranscriptRow: Identifiable, Equatable {
   var agent: Agent?
   /// Page rows: the page an agent published with `html_render`.
   var page: HtmlPage?
-  /// A subagent group's agents, this row first (`grouped(_:agents:activeRunId:)`).
-  var members: [TranscriptRow] = []
   /// Changes whenever the source item does. SwiftUI diffs rows on every
   /// publish; comparing a streaming message's full text each time would cost
   /// O(length) per row per frame.
@@ -61,7 +59,6 @@ struct TranscriptRow: Identifiable, Equatable {
   static func == (left: TranscriptRow, right: TranscriptRow) -> Bool {
     left.id == right.id && left.revision == right.revision && left.kind == right.kind
       && left.title == right.title && left.streaming == right.streaming && left.agent == right.agent
-      && left.members == right.members
   }
 
   init(item: JSON) {
@@ -141,7 +138,7 @@ struct TranscriptRow: Identifiable, Equatable {
       (kind, title, body) = (.divider, "Context handoff", sources.isEmpty ? target : "\(sources.joined(separator: ", ")) → \(target)")
     case "todo_list":
       let steps = item["steps"]?.array?.map { step in
-        let mark = step["status"]?.string == "completed" ? "☑" : step["status"]?.string == "running" ? "◐" : "☐"
+        let mark = step["status"]?.string == "completed" ? "✓" : step["status"]?.string == "running" ? "◉" : "○"
         return "\(mark) \(step["text"]?.string ?? "")"
       }
       (kind, title, body) = (.todo, item["explanation"]?.string ?? "To-do", steps?.joined(separator: "\n") ?? "")
@@ -1220,7 +1217,7 @@ final class ThreadModel {
   private(set) var connection: RpcConnection
   @ObservationIgnored let capabilities: JSON
   @ObservationIgnored private var task: Task<Void, Never>?
-  @ObservationIgnored private var activeRunId: String?
+  @ObservationIgnored private(set) var activeRunId: String?
   @ObservationIgnored let environment: String
   @ObservationIgnored private var savedSequence: Double?
 

@@ -186,6 +186,32 @@ private struct WebHover<Popup: View>: ViewModifier {
   }
 }
 
+/// The tooltip of something no view stands for, such as a word in a text view: `key` says which one the
+/// pointer is on, nil for none.
+struct WebTooltipAnchor: View {
+  let key: Int?
+  let text: String
+  var variant = WebTooltipVariant.default
+  @State private var id = UUID()
+  @State private var open = false
+
+  var body: some View {
+    Color.clear
+      .background {
+        if open {
+          WebPopupAnchor(
+            kind: .tooltip, placement: WebPopupPlacement(side: .top, align: .center, offset: 4),
+            content: AnyView(WebTooltipBox(variant: variant) { Text(text) }), close: { WebHoverClock.shared.close(id) })
+        }
+      }
+      .onChange(of: key) { _, key in
+        WebHoverClock.shared.leave(id)
+        if key != nil { WebHoverClock.shared.enter(id, delay: 0.6) { open = $0 } }
+      }
+      .onDisappear { WebHoverClock.shared.close(id) }
+  }
+}
+
 enum WebTooltipVariant { case `default`, glass, code, path }
 
 /// The tooltip's box, for showing one without hover.

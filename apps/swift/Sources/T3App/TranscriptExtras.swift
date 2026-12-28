@@ -2,107 +2,6 @@ import AppKit
 import SwiftUI
 import T3Core
 
-/// TimelineSystemDivider.tsx: a centered label between two hairlines, as a
-/// pill button when it has an action.
-struct SystemDividerRow: View {
-  let icon: Lucide
-  let label: String
-  var detail = ""
-  var danger = false
-  var actionLabel: String?
-  /// Shown in the pill, for an action the label alone does not suggest.
-  var actionText: String?
-  /// Shown after the label in place of `detail`, without its "·".
-  var accessory: AnyView?
-  var action: (() -> Void)?
-  @State private var hovering = false
-
-  var body: some View {
-    HStack(spacing: Zoom.px(8)) {
-      line
-      if let action {
-        Button(action: action) {
-          content
-            .padding(.horizontal, Zoom.px(10)).padding(.vertical, Zoom.px(4))
-            .background(hovering ? Theme.accent : Theme.background, in: Capsule())
-            .overlay(Capsule().strokeBorder(Theme.border.opacity(0.7)))
-            .contentShape(Capsule())
-        }
-        .buttonStyle(.plain)
-        .onHover { hovering = $0 }
-        .rowHelp(actionLabel ?? label)
-        .accessibilityLabel(actionLabel ?? label)
-        .layoutPriority(1)
-      } else {
-        content.padding(.horizontal, Zoom.px(8)).padding(.vertical, Zoom.px(4)).layoutPriority(1)
-      }
-      line
-    }
-    .font(.scaled(11))
-    .foregroundStyle(danger ? Theme.error : Theme.mutedForeground)
-    .padding(.vertical, Zoom.px(4))
-  }
-
-  private var line: some View {
-    Rectangle().fill(Theme.border.opacity(0.7)).frame(height: 1).accessibilityHidden(true)
-  }
-
-  private var content: some View {
-    HStack(spacing: Zoom.px(6)) {
-      Icon(icon, size: 12).accessibilityHidden(true)
-      Text(label).fontWeight(.medium).fixedSize()
-      if let accessory {
-        accessory
-      } else if !detail.isEmpty {
-        // Wraps to a second line before truncating; the hairlines take only what is left.
-        CappedWidth(width: Zoom.px(320)) {
-          Text("· \(detail)").opacity(0.7).lineLimit(2).truncationMode(.tail)
-            .fixedSize(horizontal: false, vertical: true)
-        }
-        .layoutPriority(1)
-      }
-      if let actionText {
-        Text("· \(actionText)").fontWeight(.semibold).foregroundStyle(Theme.foreground).fixedSize()
-      }
-    }
-  }
-}
-
-/// MessagesTimeline.tsx message actions: shown while the pointer is on the
-/// message, in a strip that always keeps its height so rows never jump.
-struct MessageActionsBar: View {
-  struct Action: Identifiable {
-    let label: String
-    let icon: Lucide
-    let run: () -> Void
-    var id: String { label }
-  }
-
-  let actions: [Action]
-  let visible: Bool
-  var alignment = Alignment.leading
-
-  var body: some View {
-    HStack(spacing: Zoom.px(2)) {
-      ForEach(actions) { action in
-        Button(action: action.run) {
-          Icon(action.icon, size: 14)
-            .frame(width: Zoom.px(24), height: Zoom.px(24))
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .foregroundStyle(Theme.mutedForeground)
-        .rowHelp(action.label)
-        .accessibilityLabel(action.label)
-      }
-    }
-    .frame(maxWidth: .infinity, alignment: alignment)
-    .frame(height: Zoom.px(24))
-    .opacity(visible ? 1 : 0)
-    .allowsHitTesting(visible)
-  }
-}
-
 /// ProviderSubagentBar.tsx: a provider's own subagent takes no messages, so
 /// this status bar stands where the composer would.
 struct SubagentFooterBar: View {
@@ -182,7 +81,7 @@ struct FindMark: Hashable {
     while searchStart < attributed.endIndex,
       let range = attributed[searchStart...].range(of: query, options: [.caseInsensitive, .diacriticInsensitive])
     {
-      attributed[range].backgroundColor = Color.orange.opacity(active ? 0.55 : 0.3)
+      attributed[range].backgroundColor = active ? Theme.searchMatchActive : Theme.searchMatch
       searchStart = range.upperBound
     }
     return attributed
@@ -201,17 +100,11 @@ extension EnvironmentValues {
 }
 
 extension View {
-  /// A soft tint behind a row with find matches, stronger on the active one,
-  /// for rows that do not mark the matching words themselves.
+  /// Marks a row with find matches that does not mark the matching words itself.
   func findTint(_ mark: FindMark?) -> some View {
     background {
       if let mark {
-        RoundedRectangle(cornerRadius: Zoom.px(8))
-          .fill(Color.orange.opacity(mark.active ? 0.14 : 0.06))
-          .overlay {
-            if mark.active { RoundedRectangle(cornerRadius: Zoom.px(8)).strokeBorder(Color.orange.opacity(0.6)) }
-          }
-          .padding(Zoom.px(-6))
+        rounded(Theme.Radius.lg).fill(mark.active ? Theme.searchMatchActive : Theme.searchMatch).opacity(0.35).padding(Zoom.px(-6))
       }
     }
   }

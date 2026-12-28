@@ -106,7 +106,7 @@ struct TextStyle: Hashable, Sendable {
 
 /// Where the baseline sits in a CSS line box: Blink rounds ascent and descent to whole pixels and
 /// gives the odd pixel of what is left to the bottom.
-private func cssBaseline(_ font: NSFont, lineHeight: CGFloat) -> CGFloat {
+func cssBaseline(_ font: NSFont, lineHeight: CGFloat) -> CGFloat {
   let ascent = font.ascender.rounded()
   return ascent + ((lineHeight - ascent + font.descender.rounded()) / 2).rounded(.down)
 }

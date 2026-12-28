@@ -235,7 +235,7 @@ private struct QuestionOption: View {
       .opacity(enabled ? 1 : 0.5)
       .accessibilityAddTraits(selected ? .isSelected : [])
       if !option.preview.isEmpty {
-        MarkdownView(text: option.preview, font: .scaled(12)).foregroundStyle(Theme.foreground.opacity(0.7))
+        MarkdownView(text: option.preview, prose: .xs.leading(times: TextStyle.relaxed)).foregroundStyle(Theme.foreground.opacity(0.7))
           .padding(.leading, Zoom.px(32)).padding(.trailing, Zoom.px(8)).padding(.bottom, Zoom.px(6))
       }
     }

@@ -1,12 +1,37 @@
 import Foundation
 import T3Core
 
-/// One transcript entry: a row, or a finished turn's folded work
+/// One transcript entry: a row, consecutive steps behind one line, or a finished turn's folded work
 /// (MessagesTimeline.logic.ts `deriveTurnFolds`, simplified).
 struct TimelineItem: Identifiable, Equatable {
   let id: String
-  let row: TranscriptRow?
-  let fold: Fold?
+  var row: TranscriptRow?
+  var fold: Fold?
+  /// Steps in a row that share a line.
+  var group: [TranscriptRow] = []
+
+  /// Consecutive steps of one run share a line; a step on its own stays a row.
+  static func grouping(_ items: [TimelineItem]) -> [TimelineItem] {
+    var result: [TimelineItem] = []
+    result.reserveCapacity(items.count)
+    for item in items {
+      guard let row = item.row, row.steps, let last = result.last else {
+        result.append(item)
+        continue
+      }
+      if let first = last.group.first, first.runId == row.runId {
+        result[result.count - 1].group.append(row)
+      } else if let previous = last.row, previous.steps, previous.runId == row.runId {
+        result[result.count - 1] = TimelineItem(id: "work:" + previous.id, group: [previous, row])
+      } else {
+        result.append(item)
+      }
+    }
+    return result
+  }
+
+  /// The rows this entry stands for, folded away or not.
+  var rows: [TranscriptRow] { fold?.hidden ?? (row.map { [$0] } ?? group) }
 
   struct Fold: Equatable {
     let label: String
@@ -69,7 +94,7 @@ struct TimelineItem: Identifiable, Equatable {
       }
       if !hiddenIds.contains(row.id) { items.append(TimelineItem(id: row.id, row: row, fold: nil)) }
     }
-    return items
+    return grouping(items)
   }
 
   private static let foldable: Set<TranscriptRow.Kind> = [.assistant, .reasoning, .tool, .notice, .todo, .subagent]
@@ -84,7 +109,8 @@ struct TimelineItem: Identifiable, Equatable {
     let start = group.compactMap { $0.startedAt.flatMap(Sidebar.parse) }.min()
     let end = group.compactMap { $0.endedAt.flatMap(Sidebar.parse) }.max()
     guard let start, let end, end >= start else { return "Worked" }
-    return "Worked for \(duration(end - start))"
+    // `formatWholeSecondsDuration`.
+    return "Worked for \(duration(max(1_000, ((end - start) / 1_000).rounded(.down) * 1_000)))"
   }
 
   /// packages/shared/src/orchestrationTiming.ts `formatDuration`.
@@ -92,12 +118,12 @@ struct TimelineItem: Identifiable, Equatable {
     if ms < 1_000 { return "\(max(1, Int(ms.rounded())))ms" }
     if ms < 10_000 {
       let tenths = (ms / 100).rounded() / 10
-      return tenths >= 10 ? "10s" : String(format: "%.1fs", tenths)
+      return tenths >= 10 ? "10s" : tenths == tenths.rounded() ? "\(Int(tenths))s" : String(format: "%.1fs", tenths)
     }
     let total = Int((ms / 1_000).rounded())
     if total < 60 { return "\(total)s" }
     let (hours, minutes, seconds) = (total / 3_600, total % 3_600 / 60, total % 60)
-    return [hours > 0 ? "\(hours)h" : nil, minutes > 0 ? "\(minutes)m" : nil, seconds > 0 ? "\(seconds)s" : nil]
+    return [hours > 0 ? "\(hours)h" : nil, minutes > 0 ? "\(minutes)m" : nil, seconds > 0 || minutes > 0 ? "\(seconds)s" : nil]
       .compactMap { $0 }.joined(separator: " ")
   }
 }
@@ -161,8 +187,7 @@ extension TranscriptRow {
     static func live(_ status: String) -> Bool { ["pending", "running", "waiting"].contains(status) }
   }
 
-  /// MessagesTimeline.logic.ts: consecutive subagents of one provider turn
-  /// share a group row, each with its live state from `projection.subagents`.
+  /// Subagent rows with their live state from `projection.subagents`.
   /// The active run's consecutive thoughts become one "Thinking" row showing
   /// the latest, as the web's live activity row does, under the first
   /// thought's id so the row updates in place.
@@ -184,18 +209,11 @@ extension TranscriptRow {
         hasher.combine(agent.completedAt)
         row.revision = hasher.finalize()
       }
-      guard var previous = result.last, previous.kind == row.kind, previous.runId == row.runId else {
+      guard let previous = result.last, previous.kind == row.kind, previous.runId == row.runId else {
         result.append(row)
         continue
       }
-      if row.kind == .subagent, previous.agent?.providerTurnId == row.agent?.providerTurnId {
-        if previous.members.isEmpty { previous.members = [previous] }
-        previous.members.append(row)
-        var hasher = Hasher()
-        previous.members.forEach { hasher.combine($0.revision) }
-        previous.revision = hasher.finalize()
-        result[result.count - 1] = previous
-      } else if row.kind == .reasoning, row.runId != nil, row.runId == activeRunId {
+      if row.kind == .reasoning, row.runId != nil, row.runId == activeRunId {
         var hasher = Hasher()
         hasher.combine(previous.revision)
         hasher.combine(row.revision)

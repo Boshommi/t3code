@@ -2,15 +2,12 @@ import AppKit
 import SwiftUI
 import T3Core
 
-/// The timeline minimap (MessagesTimeline.tsx `TimelineMinimap`): one tick per
-/// prompt at the transcript's left edge, always shown (the web hides it in
-/// gutters under 48px; the lane here always leaves that gutter). Ticks of prompts in view are bright;
-/// hovering fans the ticks out around the pointer and shows the prompt with a
-/// preview of its reply; a click jumps there. Wheel events fall through to
-/// the transcript, which is this view's superview.
+/// TimelineMinimap.tsx: one tick per prompt in the gutter left of the lane. Ticks of turns in view
+/// are bright; the pointer fans them out and shows the prompt with the start of its reply; a click
+/// jumps there. Wheel events fall through to the transcript, which is this view's superview.
 ///
-/// AppKit owns events so hit testing passes through everywhere but the rail
-/// and its card; the drawing is SwiftUI over `PromptRailState`.
+/// AppKit owns events so hit testing passes through everywhere but the rail;
+/// the drawing is SwiftUI over `PromptRailState`.
 @MainActor final class PromptRailView: NSView {
   struct Item: Equatable {
     let id: String
@@ -20,7 +17,7 @@ import T3Core
 
   private let state = PromptRailState()
   private var items: [Item] = []
-  private var hitStripWidth: CGFloat = 0
+  private var gutter: CGFloat = 0
   private var zoom: CGFloat = 1
   /// Each prompt's row in the transcript table; prompts outside the loaded window are -1.
   private var rows: [Int] = []
@@ -46,72 +43,72 @@ import T3Core
 
   // MARK: Inputs
 
-  func update(items: [Item], rows: [Int], hitStripWidth: Double, zoom: CGFloat) {
-    let countChanged = items.count != self.items.count
-    if countChanged || hitStripWidth != self.hitStripWidth || zoom != self.zoom { window?.invalidateCursorRects(for: self) }
+  /// `gutter` is the room left of the lane, in CSS pixels.
+  func update(items: [Item], rows: [Int], gutter: Double, zoom: CGFloat) {
+    if items.count != self.items.count || gutter != self.gutter || zoom != self.zoom { needsLayout = true }
     self.items = items
     self.rows = rows
-    self.hitStripWidth = hitStripWidth
+    self.gutter = gutter
     self.zoom = zoom
     if state.zoom != zoom { state.zoom = zoom }
-    let navigation = PromptRail.navigationInteractive(hitStripWidth: hitStripWidth)
+    let (_, width) = PromptRail.hitStrip(sideGutter: gutter)
+    let navigation = PromptRail.navigationInteractive(hitStripWidth: width)
     if state.navigationInteractive != navigation { state.navigationInteractive = navigation }
-    if countChanged {
+    let persistent = PromptRail.hasPersistentGutter(gutter)
+    if state.persistent != persistent { state.persistent = persistent }
+    if state.count != items.count {
       state.count = items.count
       if let active = state.active, active >= items.count { setActive(nil) }
-      needsLayout = true
     }
     if let active = state.active { state.preview = preview(active) }
-    visibleRows.map(setVisible)
+    visibleRows.map { setVisible($0, atEnd: state.atEnd) }
   }
 
   /// The table rows in view; called on scroll, cheap when nothing changes.
-  func setVisible(_ visible: ClosedRange<Int>) {
+  func setVisible(_ visible: ClosedRange<Int>, atEnd: Bool) {
     visibleRows = visible
-    var first: Int?
-    var last: Int?
-    for (index, row) in rows.enumerated() where visible.contains(row) {
-      first = first ?? index
-      last = index
-    }
-    let inView = first.flatMap { first in last.map { first...$0 } }
+    // A turn spans its prompt up to the next one, so a long reply keeps its tick lit.
+    let first = rows.lastIndex { $0 >= 0 && $0 <= visible.lowerBound } ?? rows.firstIndex { visible.contains($0) }
+    let last = rows.lastIndex { $0 >= 0 && $0 <= visible.upperBound }
+    let inView = first.flatMap { first in last.map { first...max(first, $0) } }
     if state.inView != inView { state.inView = inView }
     let current = PromptRail.currentIndex(visible: visible, rowIndices: rows)
     if state.current != current { state.current = current }
+    if state.atEnd != atEnd { state.atEnd = atEnd }
   }
 
   // MARK: Geometry
 
-  /// The tick strip, centered on the canvas (`canvasHeight` from this view's
-  /// top; the web centers the rail over the transcript and composer together).
-  var canvasHeight: CGFloat = 0 { didSet { if canvasHeight != oldValue { needsLayout = true } } }
-
+  /// Centered on the whole pane, its header above this view included.
   override func layout() {
     super.layout()
-    let viewport = (window?.contentView?.bounds.height ?? bounds.height) / zoom
-    let height = px(PromptRail.height(itemCount: items.count, viewportHeight: viewport))
-    let center = min(canvasHeight > 0 ? canvasHeight / 2 : bounds.midY, bounds.height - height / 2)
-    let rail = CGRect(x: px(12), y: (center - height / 2).rounded(), width: px(24), height: max(1, height))
+    let header = window?.contentView.map { max(0, $0.convert($0.bounds, to: nil).maxY - convert(bounds, to: nil).maxY) } ?? 0
+    let pane = header + (paneHeight > 0 ? paneHeight : bounds.height)
+    let height = px(PromptRail.height(itemCount: items.count, paneHeight: pane / zoom))
+    let (left, width) = PromptRail.hitStrip(sideGutter: gutter)
+    let rail = CGRect(x: px(left), y: (pane - height) / 2 - header, width: px(width), height: max(1, height))
     if state.rail != rail { state.rail = rail }
     window?.invalidateCursorRects(for: self)
   }
 
+  /// The transcript and composer together; this view ends where its scroll view does.
+  var paneHeight: CGFloat = 0 { didSet { if paneHeight != oldValue { needsLayout = true } } }
+
   private var stripRect: CGRect {
-    guard hitStripWidth > 0, items.count >= PromptRail.minItems else { return .null }
-    let width = state.active == nil ? px(hitStripWidth) : px(PromptRail.expandedHitStripWidth)
-    return CGRect(x: state.rail.minX, y: state.rail.minY, width: width, height: state.rail.height)
+    guard state.rail.width > 0, items.count >= PromptRail.minItems else { return .null }
+    return state.rail.insetBy(dx: 0, dy: -px(4))
   }
 
   private func navigationRect(previous: Bool) -> CGRect {
     guard state.navigationInteractive, items.count >= PromptRail.minItems else { return .null }
     let size = px(20)
-    let y = previous ? state.rail.minY - px(2) - size : state.rail.maxY + px(2)
+    let y = previous ? state.rail.minY - px(6) - size : state.rail.maxY + px(6)
     return CGRect(x: state.rail.minX + px(4) - size / 2, y: y, width: size, height: size)
   }
 
   override func hitTest(_ point: NSPoint) -> NSView? {
     let local = convert(point, from: superview)
-    let targets = [stripRect, state.cardFrame, navigationRect(previous: true), navigationRect(previous: false)]
+    let targets = [stripRect, navigationRect(previous: true), navigationRect(previous: false)]
     return targets.contains { $0.contains(local) } ? self : nil
   }
 
@@ -153,9 +150,7 @@ import T3Core
     let point = convert(event.locationInWindow, from: nil)
     let navigation = (navigationRect(previous: true).contains(point), navigationRect(previous: false).contains(point))
     if state.hoveredNavigation != navigation { state.hoveredNavigation = navigation }
-    // Over the card the preview stays put, so it can be read.
-    if state.cardFrame.contains(point) { return }
-    if stripRect.contains(point) { setActive(pointerIndex(point)) } else if window?.firstResponder !== self { setActive(nil) }
+    if stripRect.contains(point), NSEvent.pressedMouseButtons == 0 { setActive(pointerIndex(point)) } else if window?.firstResponder !== self { setActive(nil) }
   }
 
   override func mouseMoved(with event: NSEvent) { track(event) }
@@ -177,8 +172,8 @@ import T3Core
     if navigationRect(previous: true).contains(point) {
       if current > 0 { select(items[current - 1].id) }
     } else if navigationRect(previous: false).contains(point) {
-      if current + 1 < items.count { select(items[current + 1].id) }
-    } else if !state.cardFrame.contains(point), stripRect.contains(point), let index = pointerIndex(point) {
+      if current + 1 < items.count, !state.atEnd { select(items[current + 1].id) }
+    } else if stripRect.contains(point), let index = pointerIndex(point) {
       select(items[index].id)
     }
   }
@@ -210,6 +205,7 @@ import T3Core
     case .upArrow: setActive(max(0, (state.active ?? 0) - 1))
     case .home: setActive(0)
     case .end: setActive(last)
+    case _ where event.keyCode == 53 && state.active != nil: setActive(nil)
     case .carriageReturn, .enter: if let active = state.active { select(items[active].id) }
     default:
       if event.charactersIgnoringModifiers == " ", let active = state.active {
@@ -237,16 +233,14 @@ import T3Core
   var inView: ClosedRange<Int>?
   var preview: Preview?
   var focused = false
+  var persistent = true
+  var atEnd = true
   var navigationInteractive = false
   var hoveredNavigation = (false, false)
   var zoom: CGFloat = 1
-  /// Where the hover card was laid out, for hit testing.
-  var cardFrame = CGRect.null
-  var cardHeight: CGFloat = 0
 }
 
-/// Pixel sizes and colors from `TimelineMinimap`; everything is drawn, nothing
-/// here takes events.
+/// Drawn only; nothing here takes events.
 private struct PromptRailContent: View {
   let state: PromptRailState
 
@@ -255,87 +249,65 @@ private struct PromptRailContent: View {
   var body: some View {
     let rail = state.rail
     let count = state.count
-    ZStack(alignment: .topLeading) {
-      if count >= PromptRail.minItems {
-        Rectangle().fill(Theme.border.opacity(0.15))
-          .frame(width: 1, height: rail.height)
-          .offset(x: rail.minX + px(12), y: rail.minY)
-        ForEach(0..<count, id: \.self) { index in
-          tick(index, rail: rail, count: count)
+    if count >= PromptRail.minItems {
+      let marks = PromptRail.markCount(itemCount: count, railHeight: rail.height / state.zoom)
+      let mark = { PromptRail.markIndex($0, itemCount: count, markCount: marks) }
+      let active = state.active.map(mark)
+      let inView = state.inView.map { mark($0.lowerBound)...mark($0.upperBound) }
+      let shown = state.persistent || state.active != nil || state.focused || state.hoveredNavigation != (false, false)
+      ZStack(alignment: .topLeading) {
+        ForEach(0..<marks, id: \.self) { index in
+          tick(distance: active.map { abs(index - $0) }, inView: inView?.contains(index) == true)
+            .offset(x: rail.minX, y: rail.minY + rail.height * PromptRail.topFraction(index, itemCount: marks) - px(1))
         }
         if state.focused {
-          Rectangle().strokeBorder(Theme.foreground.opacity(0.3), lineWidth: px(2))
-            .frame(width: px(PromptRail.expandedHitStripWidth), height: rail.height)
+          Rectangle().strokeBorder(Theme.ring.opacity(0.7), lineWidth: px(2))
+            .frame(width: rail.width, height: rail.height)
             .offset(x: rail.minX, y: rail.minY)
         }
         navigationButton(previous: true, rail: rail)
         navigationButton(previous: false, rail: rail)
         if let preview = state.preview { card(preview, rail: rail, count: count) }
       }
+      .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+      .opacity(shown ? 1 : 0)
+      .animation(.easeInOut(duration: 0.15), value: shown)
+      .allowsHitTesting(false)
     }
-    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-    .coordinateSpace(name: Self.space)
-    .allowsHitTesting(false)
   }
 
-  private func tick(_ index: Int, rail: CGRect, count: Int) -> some View {
-    let distance = state.active.map { abs(index - $0) }
-    let inView = state.inView?.contains(index) == true
-    return Capsule()
-      .fill(Theme.mutedForeground.opacity(distance == 0 ? 0.75 : 0.35))
-      .overlay(Capsule().fill(Theme.foreground.opacity(0.9)).opacity(inView ? 1 : 0))
+  private func tick(distance: Int?, inView: Bool) -> some View {
+    Capsule()
+      .fill(Theme.mutedForeground.opacity(distance == 0 ? 0.6 : 0.25))
+      .overlay(Capsule().fill(Theme.foreground.opacity(0.55)).opacity(inView ? 1 : 0))
       .frame(width: px(24), height: px(2))
       .scaleEffect(x: PromptRail.tickScale(distanceFromActive: distance), y: 1, anchor: .leading)
       .animation(.easeInOut(duration: 0.15), value: distance)
       .animation(.easeInOut(duration: 0.15), value: inView)
-      .offset(x: rail.minX, y: rail.minY + rail.height * PromptRail.topFraction(index, itemCount: count) - px(1))
   }
 
   private func navigationButton(previous: Bool, rail: CGRect) -> some View {
     let hovered = previous ? state.hoveredNavigation.0 : state.hoveredNavigation.1
-    let current = state.current
-    let enabled = current.map { previous ? $0 > 0 : $0 + 1 < state.count } ?? false
+    let enabled = state.current.map { previous ? $0 > 0 : $0 + 1 < state.count && !state.atEnd } ?? false
     let size = px(20)
-    return Icon(previous ? .chevronUp : .chevronDown, size: 14)
+    return Icon(previous ? .chevronUp : .chevronDown, size: 16)
       .foregroundStyle(Theme.foreground.opacity(0.9))
       .frame(width: size, height: size)
-      .background(hovered && enabled ? Theme.accent : .clear, in: RoundedRectangle(cornerRadius: Theme.Radius.md))
+      .background(enabled ? Theme.accent : .clear, in: rounded(Theme.Radius.sm))
       .opacity(state.navigationInteractive && hovered ? (enabled ? 1 : 0.64) : 0)
       .animation(.easeInOut(duration: 0.15), value: hovered)
-      .offset(x: rail.minX + px(4) - size / 2, y: previous ? rail.minY - px(2) - size : rail.maxY + px(2))
+      .offset(x: rail.minX + px(4) - size / 2, y: previous ? rail.minY - px(6) - size : rail.maxY + px(6))
   }
 
-  /// `dropdown-glass rounded-xl p-3 shadow-xl shadow-black/25`, `w-80`,
-  /// pinned to the hovered tick: top-aligned at the first, bottom at the last.
   private func card(_ preview: PromptRailState.Preview, rail: CGRect, count: Int) -> some View {
-    let shape = RoundedRectangle(cornerRadius: px(12), style: .continuous)
-    let anchor = rail.minY + rail.height * PromptRail.topFraction(preview.index, itemCount: count)
-    let shift: CGFloat = preview.index == 0 ? 0 : preview.index == count - 1 ? 1 : 0.5
-    return VStack(alignment: .leading, spacing: px(4)) {
-      Text(preview.user)
-        .font(.scaled(14, weight: .medium))
-        .foregroundStyle(Theme.foreground)
-        .lineLimit(1)
-        .truncationMode(.tail)
-      if let reply = preview.reply {
-        Text(reply)
-          .font(.scaled(14))
-          .foregroundStyle(Theme.mutedForeground)
-          .lineLimit(3)
-      }
+    VStack(alignment: .leading, spacing: px(4)) {
+      Text(preview.user).textStyle(.sm, .medium).foregroundStyle(Theme.popoverForeground).lineLimit(1)
+      if let reply = preview.reply { Text(reply).textStyle(.sm).foregroundStyle(Theme.mutedForeground).lineLimit(3) }
     }
-    .lineSpacing(px(20) - 14 * state.zoom * 1.2)
     .padding(px(12))
     .frame(width: px(320), alignment: .leading)
-    .glassCard(cornerRadius: shape.cornerSize.width)
-    // Placed like the ticks, by offset from the rail: alignment guides left it at the top.
-    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { state.cardHeight = $0 }
-    .offset(x: rail.minX + px(32), y: anchor - state.cardHeight * shift)
-    .onChange(of: CGRect(x: rail.minX + px(32), y: anchor - state.cardHeight * shift, width: px(320), height: state.cardHeight), initial: true) {
-      state.cardFrame = $1
-    }
-    .onDisappear { state.cardFrame = .null }
+    .glass(.dropdown, radius: Theme.Radius.xl)
+    .frame(height: 0)
+    .offset(x: rail.minX + px(32), y: rail.minY + rail.height * PromptRail.topFraction(preview.index, itemCount: count))
   }
-
-  static let space = "promptRail"
 }

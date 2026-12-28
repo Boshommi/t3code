@@ -39,6 +39,8 @@ struct PendingRequest: Identifiable, Equatable {
     }
   }
 
+  var isApproval: Bool { if case .approval = kind { true } else { false } }
+
   var noun: String {
     if case .approval = kind { return "Approval" }
     return "Answer"
@@ -50,7 +52,26 @@ struct ChildRequest: Identifiable, Equatable {
   let threadId: String
   let title: String
   let isApproval: Bool
+  let isSideChat: Bool
   var id: String { threadId }
+
+  /// Nil when the thread waits for nothing.
+  init?(_ thread: JSON) {
+    isApproval = Sidebar.hasPendingApprovals(thread)
+    guard let id = thread.id, isApproval || Sidebar.hasPendingUserInput(thread) else { return nil }
+    threadId = id
+    isSideChat = thread["lineage"]?["sideChat"]?.bool == true
+    title = thread["title"]?.string ?? "Subagent"
+  }
+
+  /// threadShell.ts `childThreadInputsTitle`.
+  static func title(_ requests: [ChildRequest]) -> String {
+    let approvals = requests.filter(\.isApproval).count
+    let need = approvals == 0 ? "input" : approvals == requests.count ? "approval" : "you"
+    let chats = requests.filter(\.isSideChat).count
+    let kind = chats == requests.count ? "side chat" : chats == 0 ? "subagent" : "thread"
+    return requests.count == 1 ? "\(kind.prefix(1).uppercased() + kind.dropFirst()) needs \(need)" : "\(requests.count) \(kind)s need \(need)"
+  }
 }
 
 extension ThreadModel {
@@ -74,9 +95,7 @@ extension ThreadModel {
       let byId = Dictionary(threads.compactMap { thread in thread.id.map { ($0, thread) } }, uniquingKeysWith: { _, last in last })
       requests = waiting.compactMap { child in
         guard let id = child.id, id != threadId, descends(child, in: byId) else { return nil }
-        let approval = Sidebar.hasPendingApprovals(child)
-        guard approval || Sidebar.hasPendingUserInput(child) else { return nil }
-        return ChildRequest(threadId: id, title: child["title"]?.string ?? "Subagent", isApproval: approval)
+        return ChildRequest(child)
       }
     }
     if requests != childRequests { childRequests = requests }

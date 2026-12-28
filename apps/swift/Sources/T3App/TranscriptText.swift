@@ -7,11 +7,31 @@ struct TranscriptStyle: Equatable {
   var laneWidth: CGFloat
   var zoom: CGFloat
   var theme: String
+  var dark: Bool
 
-  func px(_ value: CGFloat) -> CGFloat { (value * zoom).rounded() }
+  /// CSS pixels as points, unrounded: the web's spacing adds up in fractions.
+  func px(_ value: CGFloat) -> CGFloat { value * zoom }
 
   func font(_ size: CGFloat, weight: NSFont.Weight = .regular, mono: Bool = false) -> NSFont {
     FontSettings.shared.nsFont(size * zoom, weight: weight, mono: mono)
+  }
+
+  func line(_ text: TextStyle, _ weight: NSFont.Weight = .regular, mono: Bool = false) -> TranscriptLineBox {
+    TranscriptLineBox(font: font(text.size, weight: weight, mono: mono), height: text.lineHeight * zoom)
+  }
+
+  /// `text-sm leading-relaxed`, the size of prose and of work rows.
+  var prose: TranscriptLineBox { line(.sm.leading(times: TextStyle.relaxed)) }
+}
+
+/// A CSS line box: every line of the paragraph is `height` tall with its baseline where the browser puts it.
+struct TranscriptLineBox {
+  let font: NSFont
+  let height: CGFloat
+  let baseline: CGFloat
+
+  init(font: NSFont, height: CGFloat, baseline: CGFloat? = nil) {
+    (self.font, self.height, self.baseline) = (font, height, baseline ?? cssBaseline(font, lineHeight: height))
   }
 }
 
@@ -24,28 +44,47 @@ struct TranscriptMenuItem {
 /// Builds one segment's attributed text. Action links get the `t3doc` scheme
 /// and a key into `links`; the document runs them on click.
 @MainActor struct TranscriptTextBuilder {
+  /// A view of its own inside the text, for what must scroll or play.
+  struct Embed {
+    let key: String
+    let offset: Int
+    let width: CGFloat
+    let content: () -> AnyView
+  }
+
   let style: TranscriptStyle
   let id: String
+  /// Renders the segment again, after an action changed how it looks.
+  var refresh: () -> Void = {}
   private(set) var text = NSMutableAttributedString()
   private(set) var links: [String: () -> Void] = [:]
+  private(set) var embeds: [Embed] = []
+  /// The boxes around what is appended next, and its insets inside the innermost one.
+  var blocks: [NSTextBlock] = []
+  var leading: CGFloat
+  var trailing: CGFloat
+  /// The room inside the innermost box, or the lane.
+  var width: CGFloat
+  /// Space owed before the next line. Adjoining CSS margins collapse to the larger one; padding adds up.
+  private var owed: (margin: CGFloat, padding: CGFloat) = (0, 0)
+  private var blockCount = 0
+  /// Where the innermost box's text starts.
+  private(set) var boxStart: Int?
 
-  init(style: TranscriptStyle, id: String) {
+  init(style: TranscriptStyle, id: String, inset: CGFloat = 4) {
     self.style = style
     self.id = id
+    leading = style.px(inset)
+    trailing = style.px(inset)
+    width = style.laneWidth
   }
 
   static let scheme = "t3doc"
 
-  var body: NSFont { style.font(14) }
   var foreground: NSColor { Theme.ns(.foreground) }
   var muted: NSColor { Theme.ns(.mutedForeground) }
-
-  func paragraph(lineSpacing: CGFloat = 0, _ change: (NSMutableParagraphStyle) -> Void = { _ in }) -> NSParagraphStyle {
-    let style = NSMutableParagraphStyle()
-    style.lineSpacing = lineSpacing
-    change(style)
-    return style
-  }
+  /// The room for text between the insets.
+  var measure: CGFloat { max(1, width - leading - trailing) }
 
   mutating func link(_ action: @escaping () -> Void) -> URL {
     let key = "\(links.count)"
@@ -55,262 +94,196 @@ struct TranscriptMenuItem {
   }
 
   /// Appends one paragraph; `content` must not end with a newline.
-  mutating func append(_ content: NSAttributedString, _ paragraph: NSParagraphStyle) {
+  mutating func append(
+    _ content: NSAttributedString, _ line: TranscriptLineBox, _ change: (NSMutableParagraphStyle) -> Void = { _ in }
+  ) {
+    flushGap()
+    let paragraph = NSMutableParagraphStyle()
+    paragraph.minimumLineHeight = line.height
+    paragraph.maximumLineHeight = line.height
+    paragraph.lineBreakStrategy = []
+    paragraph.firstLineHeadIndent = leading
+    paragraph.headIndent = leading
+    // Native glyph runs measure a hair wider than the browser's; a full line must not lose its last word to that.
+    paragraph.tailIndent = -max(0, trailing - 1)
+    paragraph.textBlocks = blocks
+    change(paragraph)
     let start = text.length
     text.append(content)
-    text.append(NSAttributedString(string: "\n", attributes: [.font: style.font(1)]))
-    text.addAttribute(.paragraphStyle, value: paragraph, range: NSRange(location: start, length: text.length - start))
+    text.append(NSAttributedString(string: "\n", attributes: [.font: line.font]))
+    text.addAttributes(
+      [.paragraphStyle: paragraph, .transcriptBaseline: line.baseline], range: NSRange(location: start, length: text.length - start))
   }
 
-  mutating func append(_ string: String, font: NSFont, color: NSColor, _ paragraph: NSParagraphStyle) {
-    append(NSAttributedString(string: string, attributes: [.font: font, .foregroundColor: color]), paragraph)
+  mutating func append(
+    _ string: String, _ line: TranscriptLineBox, color: NSColor, _ change: (NSMutableParagraphStyle) -> Void = { _ in }
+  ) {
+    append(NSAttributedString(string: string, attributes: [.font: line.font, .foregroundColor: color]), line, change)
   }
 
-  /// Empty space of exactly `height`, selectable as a blank line.
-  mutating func space(_ height: CGFloat) {
+  /// A margin: collapses with the one before it.
+  mutating func margin(_ height: CGFloat) { owed.margin = max(owed.margin, height) }
+  /// Padding: always added.
+  mutating func space(_ height: CGFloat) { owed.padding += height }
+
+  /// Numbers the code blocks and tables, which keep state under their number.
+  mutating func nextBlock() -> Int {
+    blockCount += 1
+    return blockCount
+  }
+
+  /// Sets an attribute on everything appended since `start`.
+  mutating func mark(_ key: NSAttributedString.Key, _ value: Any, from start: Int) {
+    text.addAttribute(key, value: value, range: NSRange(location: start, length: text.length - start))
+  }
+
+  /// Space under the paragraph before, which stays one line break in copied text.
+  mutating func spaceAfterLast(_ height: CGFloat) {
+    owed = (0, 0)
+    guard text.length > 0 else { return }
+    var range = NSRange()
+    guard let style = text.attribute(
+      .paragraphStyle, at: text.length - 1, longestEffectiveRange: &range, in: NSRange(location: 0, length: text.length)) as? NSParagraphStyle,
+      let paragraph = style.mutableCopy() as? NSMutableParagraphStyle
+    else { return }
+    paragraph.paragraphSpacing = height
+    text.addAttribute(.paragraphStyle, value: paragraph, range: range)
+  }
+
+  /// Cuts the paragraph at `end` short there, and all after it.
+  mutating func truncate(to end: Int) {
+    owed = (0, 0)
+    guard end > 0, end < text.length else { return }
+    let newline = text.attributedSubstring(from: NSRange(location: text.length - 1, length: 1)).attributes(at: 0, effectiveRange: nil)
+    let last = text.attributes(at: end - 1, effectiveRange: nil)
+    text.deleteCharacters(in: NSRange(location: end, length: text.length - end))
+    var attributes = newline
+    for key in [NSAttributedString.Key.paragraphStyle, .transcriptBaseline] { attributes[key] = last[key] }
+    text.append(NSAttributedString(string: "\n", attributes: attributes))
+  }
+
+  /// Drops margins at the start and end of a box, where the web resets them.
+  mutating func dropMargin() { owed.margin = 0 }
+
+  /// Puts the space owed into the text.
+  mutating func flushGap() {
+    let height = owed.margin + owed.padding
+    owed = (0, 0)
     guard height > 0 else { return }
     let paragraph = NSMutableParagraphStyle()
     paragraph.minimumLineHeight = height
     paragraph.maximumLineHeight = height
-    text.append(NSAttributedString(string: "\n", attributes: [.font: style.font(1), .paragraphStyle: paragraph]))
+    paragraph.textBlocks = blocks
+    text.append(NSAttributedString(string: "\n", attributes: [.font: style.font(1), .paragraphStyle: paragraph, .transcriptBaseline: height, .transcriptGap: true]))
   }
 
-  // MARK: Inline
+  /// Runs `build` inside `box`, whose padding is on the box itself.
+  mutating func inside(_ box: DecoratedBlock, width inner: CGFloat, _ build: (inout TranscriptTextBuilder) -> Void) {
+    flushGap()
+    let outer = (blocks, leading, trailing, width, boxStart)
+    boxStart = text.length
+    blocks.append(box)
+    (leading, trailing, width) = (0, 0, inner)
+    build(&self)
+    dropMargin()
+    flushGap()
+    (blocks, leading, trailing, width, boxStart) = outer
+  }
 
-  /// Converts inline Markdown (or highlighted code) to AppKit attributes.
-  func inline(_ value: AttributedString, font: NSFont, color: NSColor) -> NSMutableAttributedString {
-    let result = NSMutableAttributedString()
-    for run in value.runs {
-      var runFont = font
-      var attributes: [NSAttributedString.Key: Any] = [:]
-      if let intent = run.inlinePresentationIntent {
-        if intent.contains(.code) {
-          runFont = FontSettings.shared.nsFont(font.pointSize * 0.9, mono: true)
-          attributes[.transcriptCode] = NSObject()
-        }
-        if intent.contains(.stronglyEmphasized) { runFont = NSFontManager.shared.convert(runFont, toHaveTrait: .boldFontMask) }
-        if intent.contains(.emphasized) { runFont = NSFontManager.shared.convert(runFont, toHaveTrait: .italicFontMask) }
-        if intent.contains(.strikethrough) { attributes[.strikethroughStyle] = NSUnderlineStyle.single.rawValue }
-      }
-      attributes[.font] = runFont
-      if let link = run.link {
-        attributes[.link] = link
-        attributes[.foregroundColor] = Theme.ns(.primary)
-      } else if let tint = run[AttributeScopes.SwiftUIAttributes.ForegroundColorAttribute.self] {
-        attributes[.foregroundColor] = NSColor(tint)
-      } else {
-        attributes[.foregroundColor] = color
-      }
-      result.append(NSAttributedString(string: String(value[run.range].characters), attributes: attributes))
-    }
+  /// A box from the left inset, `measure` wide by default, with the given padding.
+  func box(
+    _ decoration: DecoratedBlock.Decoration, padding: NSEdgeInsets, width full: CGFloat? = nil, x: CGFloat? = nil
+  ) -> (box: DecoratedBlock, inner: CGFloat) {
+    let block = DecoratedBlock(decoration)
+    let inner = max(1, (full ?? measure) - padding.left - padding.right)
+    block.setValue(inner, type: .absoluteValueType, for: .width)
+    block.setWidth(padding.left, type: .absoluteValueType, for: .padding, edge: .minX)
+    block.setWidth(padding.right, type: .absoluteValueType, for: .padding, edge: .maxX)
+    block.setWidth(padding.top, type: .absoluteValueType, for: .padding, edge: .minY)
+    block.setWidth(padding.bottom, type: .absoluteValueType, for: .padding, edge: .maxY)
+    block.setWidth(x ?? leading, type: .absoluteValueType, for: .margin, edge: .minX)
+    return (block, inner)
+  }
+
+  /// A view `width` wide at the left inset, as tall as it measures.
+  mutating func embed(_ key: String, width: CGFloat? = nil, _ content: @escaping () -> some View) {
+    flushGap()
+    let paragraph = NSMutableParagraphStyle()
+    paragraph.firstLineHeadIndent = leading
+    paragraph.textBlocks = blocks
+    embeds.append(Embed(key: key, offset: text.length, width: width ?? measure) { AnyView(content()) })
+    text.append(NSAttributedString(string: "\u{FFFC}\n", attributes: [.font: style.font(1), .paragraphStyle: paragraph, .transcriptGap: true]))
+  }
+
+  // MARK: Pieces
+
+  /// An icon in a box of its own, its bottom `below` the baseline.
+  func icon(
+    _ image: NSImage, box: CGFloat, below: CGFloat, leading: CGFloat = 0, trailing: CGFloat = 0, opacity: CGFloat = 1
+  ) -> NSAttributedString {
+    let cell = TranscriptIconCell(image: image, box: box, below: below, opacity: opacity)
+    (cell.leading, cell.trailing) = (leading, trailing)
+    return attachment(cell)
+  }
+
+  /// A `ghost-muted` `icon-xs` button drawn by the text, with a `size-3` icon.
+  mutating func button(
+    _ icon: Lucide, label: String, pressed: Bool = false, filled: Bool = false, below: CGFloat, trailing: CGFloat = 0,
+    confirms: Bool = false, reveals: Bool = false, _ action: @escaping () -> Void
+  ) -> NSAttributedString {
+    let color = pressed || filled ? Theme.ns(.secondaryForeground) : muted
+    let cell = TranscriptButtonCell(
+      image: Icon.image(icon, size: style.px(12), color: color, strokeWidth: 2, filled: filled),
+      hoverImage: Icon.image(icon, size: style.px(12), color: foreground, strokeWidth: 2, filled: filled),
+      confirmation: confirms ? Icon.image(.check, size: style.px(12), color: foreground, strokeWidth: 2) : nil,
+      box: style.px(24), below: below, radius: style.px(8), pressed: pressed)
+    cell.trailing = trailing
+    cell.reveals = reveals
+    let result = NSMutableAttributedString(attributedString: attachment(cell))
+    result.addAttributes([.transcriptSkip: true, .link: link(action), .toolTip: label], range: NSRange(location: 0, length: 1))
     return result
   }
 
-  // MARK: Markdown
-
-  /// MarkdownView's `.chat-markdown` look: 14px at relaxed leading, 80%
-  /// foreground, 10px between blocks.
-  mutating func markdown(_ source: String) {
-    let color = foreground.opacity(0.8)
-    let gap = style.px(10)
-    let leading = style.px(5)
-    for (index, block) in MarkdownCache.blocks(source).enumerated() {
-      if index > 0 { space(gap) }
-      switch block {
-      case .heading(let level, let value):
-        let size: CGFloat = level == 1 ? 20 : level == 2 ? 18 : level == 3 ? 16 : 14
-        if index > 0 { space(style.px(6)) }
-        append(
-          inline(MarkdownCache.inline(value), font: style.font(size, weight: .semibold), color: level == 6 ? muted : foreground),
-          paragraph(lineSpacing: leading))
-      case .paragraph(let value):
-        append(inline(MarkdownCache.inline(value), font: body, color: color), paragraph(lineSpacing: leading))
-      case .listItem(let marker, let indent, let value):
-        let start = style.px(CGFloat(indent) * 20)
-        let bullet =
-          marker == "[x]" ? "☑" : marker == "[ ]" ? "☐" : indent > 0 && marker == "•" ? "◦" : marker
-        let line = NSMutableAttributedString(string: bullet + "\t", attributes: [.font: body, .foregroundColor: color])
-        line.append(inline(MarkdownCache.inline(value), font: body, color: color))
-        append(
-          line,
-          paragraph(lineSpacing: leading) { paragraph in
-            paragraph.firstLineHeadIndent = start
-            paragraph.headIndent = start + style.px(20)
-            paragraph.tabStops = [NSTextTab(textAlignment: .left, location: start + style.px(20))]
-          })
-      case .quote(let value):
-        let block = DecoratedBlock(.leftBar(Theme.ns(.border)))
-        block.setWidth(style.px(12), type: .absoluteValueType, for: .padding, edge: .minX)
-        append(
-          inline(MarkdownCache.inline(value), font: body, color: muted),
-          paragraph(lineSpacing: leading) { $0.textBlocks = [block] })
-      case .code(let language, let code):
-        self.code(code, language: language)
-      case .table(let table):
-        self.table(table)
-      case .rule:
-        let block = DecoratedBlock(.midLine(Theme.ns(.border)))
-        append(NSAttributedString(string: " ", attributes: [.font: style.font(4)]), paragraph { $0.textBlocks = [block] })
-      }
-    }
+  private func attachment(_ cell: NSTextAttachmentCell) -> NSAttributedString {
+    let attachment = NSTextAttachment()
+    attachment.attachmentCell = cell
+    let text = NSMutableAttributedString(attachment: attachment)
+    text.addAttributes([.font: style.font(1), .transcriptSkip: true], range: NSRange(location: 0, length: text.length))
+    return text
   }
 
-  /// MarkdownCodeBlock: a language header with a copy link over wrapped,
-  /// highlighted code on the accent surface.
-  mutating func code(_ code: String, language: String) {
-    let block = DecoratedBlock(
-      .box(fill: Theme.ns(.accent), stroke: Theme.ns(.border).opacity(0.7), radius: style.px(8)))
-    block.setWidth(style.px(12), type: .absoluteValueType, for: .padding, edge: .minX)
-    block.setWidth(style.px(12), type: .absoluteValueType, for: .padding, edge: .maxX)
-    block.setWidth(style.px(4), type: .absoluteValueType, for: .padding, edge: .minY)
-    block.setWidth(style.px(10), type: .absoluteValueType, for: .padding, edge: .maxY)
-    let small = style.font(11, mono: true)
-    let header = NSMutableAttributedString(
-      string: (language.isEmpty ? "text" : language) + "\t",
-      attributes: [.font: small, .foregroundColor: foreground.opacity(0.72)])
-    let copy = link {
-      NSPasteboard.general.clearContents()
-      NSPasteboard.general.setString(code, forType: .string)
-    }
-    header.append(
-      NSAttributedString(
-        string: "Copy", attributes: [.font: style.font(11), .foregroundColor: foreground.opacity(0.72), .link: copy]))
-    let right = max(0, style.laneWidth - style.px(26))
-    append(
-      header,
-      paragraph { paragraph in
-        paragraph.textBlocks = [block]
-        paragraph.tabStops = [NSTextTab(textAlignment: .right, location: right)]
-        paragraph.paragraphSpacing = style.px(4)
-      })
-    let highlighted = inline(MarkdownCache.code(code, language: language), font: style.font(12, mono: true), color: foreground)
-    append(highlighted, paragraph(lineSpacing: style.px(3)) { $0.textBlocks = [block] })
+  /// A line under a prompt's bubble.
+  mutating func note(_ value: String, action: (() -> Void)? = nil) {
+    space(style.px(4))
+    caption(value, action: action)
   }
 
-  /// MarkdownTableView: 12px cells, semibold header, a rule under each row.
-  /// A table too wide for the lane wraps its cells instead of scrolling.
-  mutating func table(_ table: MarkdownBlock.Table) {
-    let start = text.length
-    let grid = NSTextTable()
-    grid.numberOfColumns = table.header.count
-    grid.layoutAlgorithm = .automaticLayoutAlgorithm
-    grid.collapsesBorders = true
-    grid.setContentWidth(100, type: .percentageValueType)
-    let font = style.font(12)
-    let rule = Theme.ns(.border).opacity(0.6)
-    let rows = [table.header] + table.rows
-    for (row, cells) in rows.enumerated() {
-      for column in 0..<grid.numberOfColumns {
-        let cell = NSTextTableBlock(table: grid, startingRow: row, rowSpan: 1, startingColumn: column, columnSpan: 1)
-        cell.setWidth(style.px(12), type: .absoluteValueType, for: .padding, edge: .minX)
-        cell.setWidth(style.px(12), type: .absoluteValueType, for: .padding, edge: .maxX)
-        cell.setWidth(style.px(row == 0 ? 9 : 7), type: .absoluteValueType, for: .padding, edge: .minY)
-        cell.setWidth(style.px(row == 0 ? 9 : 7), type: .absoluteValueType, for: .padding, edge: .maxY)
-        cell.setWidth(1, type: .absoluteValueType, for: .border, edge: .maxY)
-        cell.setBorderColor(rule, for: .maxY)
-        let value = column < cells.count ? cells[column] : ""
-        let alignment = column < table.alignments.count ? table.alignments[column] : .leading
-        append(
-          inline(
-            MarkdownCache.inline(value), font: row == 0 ? style.font(12, weight: .semibold) : font,
-            color: row == 0 ? foreground : foreground.opacity(0.8)),
-          paragraph(lineSpacing: style.px(2)) { paragraph in
-            paragraph.textBlocks = [cell]
-            paragraph.alignment = alignment == .center ? .center : alignment == .trailing ? .right : .left
-          })
-      }
-    }
-    text.addAttribute(.transcriptTable, value: TableBox(table), range: NSRange(location: start, length: text.length - start))
-  }
-
-  // MARK: Rows
-
-  /// A small right-aligned caption line, as over a user bubble.
-  mutating func caption(_ value: String, action: (() -> Void)? = nil) {
-    var attributes: [NSAttributedString.Key: Any] = [.font: style.font(11), .foregroundColor: muted.opacity(0.8)]
+  /// A right-aligned line of small print.
+  mutating func caption(_ value: String, small: Bool = false, action: (() -> Void)? = nil) {
+    let line = style.line(small ? .xs2 : .xs)
+    var attributes: [NSAttributedString.Key: Any] = [.font: line.font, .foregroundColor: small ? muted.opacity(0.7) : muted]
     if let action { attributes[.link] = link(action) }
-    append(NSAttributedString(string: value, attributes: attributes), paragraph { $0.alignment = .right })
+    append(NSAttributedString(string: value, attributes: attributes), line) { $0.alignment = .right }
   }
 
-  /// TurnFoldRow: "Worked for 28s ›" over a hairline.
-  mutating func fold(_ label: String, expanded: Bool, toggle: @escaping () -> Void) {
-    let block = DecoratedBlock(.bottomLine(Theme.ns(.border).opacity(0.6)))
-    block.setWidth(style.px(4), type: .absoluteValueType, for: .padding, edge: .minY)
-    block.setWidth(style.px(8), type: .absoluteValueType, for: .padding, edge: .maxY)
-    block.setWidth(style.px(4), type: .absoluteValueType, for: .padding, edge: .minX)
+  /// TurnFoldRow: "Worked for 28s ›" over a hairline across the whole lane.
+  mutating func fold(_ label: String, time: String?, expanded: Bool, toggle: @escaping () -> Void) {
+    let padding = NSEdgeInsets(top: style.px(4), left: leading, bottom: style.px(9), right: trailing)
+    let (box, inner) = box(.bottomLine(Theme.ns(.border).opacity(0.6)), padding: padding, width: width, x: 0)
     let target = link(toggle)
-    append(
-      NSAttributedString(
-        string: label + (expanded ? "  ⌄" : "  ›"),
-        attributes: [.font: style.font(14), .foregroundColor: muted, .link: target]),
-      paragraph { $0.textBlocks = [block] })
-  }
-
-  /// A tool, notice or changed-files line: a mono title over a small body.
-  /// With `open`, the title is a link.
-  mutating func notice(title: String, body detail: String, open: (() -> Void)? = nil) {
-    let line = NSMutableAttributedString(
-      string: title, attributes: [.font: style.font(12, mono: true), .foregroundColor: muted])
-    if let open { line.addAttribute(.link, value: link(open), range: NSRange(location: 0, length: line.length)) }
-    append(line, paragraph(lineSpacing: style.px(2)))
-    if !detail.isEmpty { append(detail, font: style.font(13), color: muted, paragraph(lineSpacing: style.px(2))) }
-  }
-
-  /// TranscriptRow `.todo`: a titled card on the muted surface.
-  mutating func card(title: String, body detail: String) {
-    let block = DecoratedBlock(.box(fill: Theme.ns(.muted), stroke: Theme.ns(.border), radius: Theme.Radius.lg))
-    for edge in [NSRectEdge.minX, .maxX, .minY, .maxY] {
-      block.setWidth(style.px(10), type: .absoluteValueType, for: .padding, edge: edge)
+    let line = style.prose
+    let size = style.px(14)
+    let content = NSMutableAttributedString(string: label, attributes: [.font: line.font, .foregroundColor: muted])
+    content.append(NSAttributedString(string: " ", attributes: [.font: style.font(1), .kern: style.px(4) - style.font(1).advancement(forGlyph: 3).width]))
+    content.append(icon(Icon.image(expanded ? .chevronDown : .chevronRight, size: size, color: muted), box: size, below: line.baseline - (line.height + size) / 2))
+    content.addAttributes([.link: target, .transcriptHoverInk: foreground], range: NSRange(location: 0, length: content.length))
+    if let time {
+      content.append(
+        NSAttributedString(
+          string: "\t" + time,
+          attributes: [.font: style.font(12), .foregroundColor: NSColor.clear, .transcriptReveal: muted, .transcriptSkip: true]))
     }
-    append(title, font: style.font(13, weight: .medium), color: foreground, paragraph { $0.textBlocks = [block] })
-    append(
-      detail, font: style.font(13), color: foreground.opacity(0.8),
-      paragraph(lineSpacing: style.px(2)) { $0.textBlocks = [block] })
-  }
-}
-
-/// A text block that draws its own background: a rounded box, a bar down its
-/// left edge (quotes), a hairline under it (folds) or through it (rules).
-final class DecoratedBlock: NSTextBlock {
-  enum Decoration {
-    case box(fill: NSColor?, stroke: NSColor?, radius: CGFloat)
-    case leftBar(NSColor)
-    case bottomLine(NSColor)
-    case midLine(NSColor)
-  }
-
-  let decoration: Decoration
-
-  init(_ decoration: Decoration) {
-    self.decoration = decoration
-    super.init()
-    // Without a width, TextKit 1 drops a block that spans several paragraphs.
-    setValue(100, type: .percentageValueType, for: .width)
-  }
-
-  @available(*, unavailable) required init?(coder: NSCoder) { fatalError() }
-
-  override func drawBackground(
-    withFrame frameRect: NSRect, in controlView: NSView?, characterRange: NSRange, layoutManager: NSLayoutManager
-  ) {
-    let frame = NSRect(
-      x: frameRect.minX + width(for: .margin, edge: .minX), y: frameRect.minY + width(for: .margin, edge: .minY),
-      width: frameRect.width - width(for: .margin, edge: .minX) - width(for: .margin, edge: .maxX),
-      height: frameRect.height - width(for: .margin, edge: .minY) - width(for: .margin, edge: .maxY))
-    switch decoration {
-    case .box(let fill, let stroke, let radius):
-      let path = NSBezierPath(roundedRect: frame.insetBy(dx: 0.5, dy: 0.5), xRadius: radius, yRadius: radius)
-      if let fill { fill.setFill(); path.fill() }
-      if let stroke { stroke.setStroke(); path.lineWidth = 1; path.stroke() }
-    case .leftBar(let color):
-      color.setFill()
-      NSRect(x: frame.minX, y: frame.minY, width: 2, height: frame.height).fill()
-    case .bottomLine(let color):
-      color.setFill()
-      NSRect(x: frame.minX, y: frame.maxY - 1, width: frame.width, height: 1).fill()
-    case .midLine(let color):
-      color.setFill()
-      NSRect(x: frame.minX, y: frame.midY.rounded(), width: frame.width, height: 1).fill()
-    }
+    let end = inner - style.px(2)
+    inside(box, width: inner) { $0.append(content, line) { $0.tabStops = [NSTextTab(textAlignment: .right, location: end)] } }
   }
 }

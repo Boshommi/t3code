@@ -186,7 +186,8 @@ extension TranscriptRow {
   private static func isHidden(_ item: JSON) -> Bool {
     switch item["type"]?.string {
     case "run_interrupt_request": true
-    case "checkpoint": (item["files"]?.array ?? []).isEmpty
+    // The details card and an edit's row lead to a turn's diff.
+    case "checkpoint": true
     case "command_execution": item["input"]?.string == "Preparing workspace"
     case "assistant_message":
       // Withdrawn before it said anything.
@@ -195,54 +196,5 @@ extension TranscriptRow {
     case "user_message": item["inputIntent"]?.string == "queued_turn" && item["status"]?.string == "pending"
     default: false
     }
-  }
-}
-
-extension TranscriptTextBuilder {
-  /// One quiet line: symbol, label, detail, and a link to the thread it is about.
-  mutating func line(_ line: TranscriptLine, open: (() -> Void)? = nil, expanded: Bool = false, toggle: (() -> Void)? = nil) {
-    let font = style.font(13)
-    let strong = line.tone == .quiet ? muted : line.color
-    let text = NSMutableAttributedString(attributedString: symbol(line.icon, color: line.color))
-    text.append(
-      NSAttributedString(
-        string: "\u{2002}" + line.text, attributes: [.font: style.font(13, weight: .medium), .foregroundColor: strong]))
-    if !line.detail.isEmpty {
-      text.append(NSAttributedString(string: " · " + line.detail, attributes: [.font: font, .foregroundColor: muted]))
-    }
-    if let toggle {
-      text.append(NSAttributedString(string: expanded ? "  ⌄" : "  ›", attributes: [.font: font, .foregroundColor: muted]))
-      text.addAttribute(.link, value: link(toggle), range: NSRange(location: 0, length: text.length))
-    }
-    if let open {
-      text.append(NSAttributedString(string: "   ", attributes: [.font: font]))
-      text.append(
-        NSAttributedString(
-          string: line.linkLabel,
-          attributes: [.font: style.font(12, weight: .medium), .foregroundColor: Theme.ns(.primary), .link: link(open)]))
-    }
-    append(text, paragraph(lineSpacing: style.px(2)) { $0.headIndent = style.px(20) })
-    if expanded, !line.more.isEmpty {
-      space(style.px(4))
-      append(line.more, font: font, color: muted, inset())
-    }
-  }
-
-  /// Under a line's label, past its symbol.
-  func inset() -> NSParagraphStyle {
-    paragraph(lineSpacing: style.px(3)) { paragraph in
-      paragraph.firstLineHeadIndent = style.px(20)
-      paragraph.headIndent = style.px(20)
-    }
-  }
-
-  func symbol(_ icon: Lucide, color: NSColor, size: CGFloat = 14) -> NSAttributedString {
-    let attachment = NSTextAttachment()
-    let image = Icon.image(icon, size: style.px(size), color: color)
-    attachment.image = image
-    attachment.bounds = NSRect(x: 0, y: -style.px(2), width: image.size.width, height: image.size.height)
-    let text = NSMutableAttributedString(attachment: attachment)
-    text.addAttribute(.font, value: style.font(13), range: NSRange(location: 0, length: text.length))
-    return text
   }
 }

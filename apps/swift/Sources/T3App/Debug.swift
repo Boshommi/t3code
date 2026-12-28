@@ -413,7 +413,21 @@ enum Debug {
         if let event = NSEvent.mouseEvent(
           with: type, location: point, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
           windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1), !WebPopup.handle(event)
-        { window.sendEvent(event) }
+        {
+          // A text view waits inside its mouse down for the release, so that has to be in the queue already.
+          if let text = view.superview?.hitTest(point) as? TranscriptTextView {
+            if type == .leftMouseDown, let up = NSEvent.mouseEvent(
+              with: .leftMouseUp, location: point, modifierFlags: [], timestamp: event.timestamp + 0.05, windowNumber: window.windowNumber,
+              context: nil, eventNumber: 0, clickCount: 1, pressure: 0)
+            {
+              NSApp.postEvent(up, atStart: true)
+              text.mouseDown(with: event)
+              trace("click in the transcript")
+            }
+          } else {
+            window.sendEvent(event)
+          }
+        }
       }
     } else {
       let keys: [String: (String, UInt16)] = [

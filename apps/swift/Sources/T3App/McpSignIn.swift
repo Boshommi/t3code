@@ -41,35 +41,52 @@ struct McpSignInRow: View {
     let quiet = dismissed || listed("dismissedMcpSignIns").contains(target.server)
     let allowed = target.providerThreadId != nil && SessionScopes.shared.allows("orchestration:operate", on: connection)
     let mayChange = SessionScopes.shared.allows("settings:write", on: connection)
-    if target.requested, !done, !off {
-      RequestCardSurface(icon: .keyRound, title: "Sign in to \(target.server)", tint: Theme.info) {
+    if target.requested, !done, !off, allowed {
+      VStack(alignment: .leading, spacing: Zoom.px(12)) {
+        HStack(spacing: Zoom.px(12)) {
+          Icon(.globe, size: 20).foregroundStyle(Theme.mutedForeground)
+            .frame(width: Zoom.px(36), height: Zoom.px(36))
+            .box(Theme.background, border: Theme.border.opacity(0.6), radius: Theme.Radius.lg)
+          Text("Sign in to \(target.server)").textStyle(.sm, .medium).foregroundStyle(Theme.foreground).lineLimit(1)
+          Spacer(minLength: 0)
+          WebButton("Sign in", size: .xs, action: signIn)
+        }
         Text("The agent needs this sign-in to use the server. You'll finish it in your browser.")
-          .foregroundStyle(Theme.mutedForeground).fixedSize(horizontal: false, vertical: true)
-        if allowed { Button("Sign in", action: signIn).buttonStyle(.borderedProminent) }
+          .textStyle(.sm).foregroundStyle(Theme.mutedForeground)
       }
+      .padding(Zoom.px(17))
+      .box(Theme.card, border: Theme.border.opacity(0.6), radius: Theme.Radius.xl)
     } else {
-      HStack(alignment: .firstTextBaseline, spacing: Zoom.px(8)) {
-        Icon(done ? .circleCheck : line.icon, size: 14).accessibilityHidden(true)
-        Text(done ? "Signed in to \(target.server)" : line.text).fontWeight(.medium).fixedSize(horizontal: false, vertical: true)
-        if off {
-          Text("Turned off")
-        } else if !done, !quiet {
+      HStack(alignment: .top, spacing: Zoom.px(8)) {
+        Icon(target.requested ? .globe : line.icon, size: target.requested ? 16 : 14)
+          .foregroundStyle(Theme.mutedForeground).frame(width: Zoom.px(16), height: Zoom.px(20)).accessibilityHidden(true)
+        Text(!target.requested ? line.text : done ? "Signed in to \(target.server)" : "\(target.server) needs a sign-in in T3 Code")
+          .textStyle(.sm)
+        if done, target.requested {
+          Icon(.check, size: 14).foregroundStyle(Theme.successForeground).frame(height: Zoom.px(20))
+        } else if done {
+          Text("Signed in").textStyle(.sm).foregroundStyle(Theme.successForeground).fixedSize()
+        } else if off {
+          Text("Turned off").textStyle(.sm).fixedSize()
+        } else {
           Group {
-            if allowed { Button("Sign in", action: signIn) }
-            if mayChange {
+            if allowed { Button("Sign in", action: signIn).accessibilityLabel("Sign in to \(target.server)") }
+            // A dotted name is a provider's connector, which agents can't be kept from loading here.
+            if mayChange, !target.server.contains(".") {
               Button("Turn off") { patch("disabledAgentMcpServers") { turnedOff = true } }
-                .help("Stop starting \(target.server) with agents")
+                .accessibilityLabel("Turn off \(target.server) for agents in T3 Code")
+            } else if mayChange, !quiet {
               Button("Don't ask again") { patch("dismissedMcpSignIns") { dismissed = true } }
-                .help("Don't ask to sign in to \(target.server) again")
+                .accessibilityLabel("Don't ask to sign in to \(target.server) again")
             }
           }
-          .buttonStyle(.link).fixedSize()
+          .buttonStyle(.webInline()).textStyle(.sm).fixedSize()
         }
-        if let error { Text(error).foregroundStyle(Theme.error) }
+        if let error { Text(error).textStyle(.sm).foregroundStyle(Theme.destructive) }
         Spacer(minLength: 0)
       }
-      .font(.scaled(13))
-      .foregroundStyle(done || quiet || off || line.tone == .quiet ? Theme.mutedForeground : Theme.warning)
+      .foregroundStyle(Theme.mutedForeground)
+      .padding(.vertical, Zoom.px(2))
     }
   }
 
@@ -105,36 +122,41 @@ struct AgentSignInSheet: View {
   @State private var error: String?
   @State private var attempt = 0
 
+  @State private var copied = false
+
   var body: some View {
-    VStack(alignment: .leading, spacing: Zoom.px(12)) {
-      Text("Sign in to \(target.server)").font(.ui(.headline))
-      if let page {
-        Text("Approve access in your browser. It then opens a page that may not load: copy that page's address and paste it here.")
-          .fixedSize(horizontal: false, vertical: true)
-        HStack {
-          Button("Open sign-in page") { NSWorkspace.shared.open(page) }
-          Button("Copy link") {
-            NSPasteboard.general.clearContents()
-            NSPasteboard.general.setString(page.absoluteString, forType: .string)
+    WebDialog(
+      "Sign in to \(target.server)",
+      description: "Approve access in your browser. It then opens a page that may not load: copy that page's address and paste it here.",
+      footerStyle: .bare
+    ) {
+      VStack(alignment: .leading, spacing: Zoom.px(16)) {
+        if let page {
+          HStack(spacing: Zoom.px(8)) {
+            WebButton("Open sign-in page", icon: .externalLink, variant: .outline, size: .sm) { NSWorkspace.shared.open(page) }
+            WebButton("Copy link", icon: copied ? .check : .copy, variant: .ghost, size: .sm) {
+              Pasteboard.copy(page.absoluteString)
+              copied = true
+            }
           }
+          VStack(alignment: .leading, spacing: Zoom.px(6)) {
+            Text("Address of the page your browser opened").textStyle(.sm)
+            WebInput(text: $callback).onSubmit(finish).disabled(busy)
+          }
+        } else if busy {
+          Text("Starting the sign-in…").textStyle(.sm).foregroundStyle(Theme.mutedForeground)
         }
-        TextField("Address of the page your browser opened", text: $callback).textFieldStyle(.roundedBorder).onSubmit(finish)
+        if let error { Text(error).textStyle(.sm).foregroundStyle(Theme.destructiveForeground) }
       }
-      if let error { Text(error).foregroundStyle(Theme.error).fixedSize(horizontal: false, vertical: true) }
-      HStack {
-        if busy { ProgressView().controlSize(.small) }
-        Spacer()
-        if error != nil, page == nil { Button("Try again") { attempt += 1 } }
-        Button("Cancel", role: .cancel) { close(false) }.keyboardShortcut(.cancelAction)
-        if page != nil {
-          Button("Finish sign-in", action: finish).keyboardShortcut(.defaultAction)
-            .disabled(busy || callback.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-        }
+    } footer: {
+      WebDialogClose()
+      if error != nil, page == nil {
+        WebButton("Try again") { attempt += 1 }
+      } else {
+        WebDialogAction("Finish sign-in", loading: page != nil && busy, action: finish)
+          .disabled(page == nil || busy || callback.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
       }
     }
-    .font(Theme.Text.sm)
-    .padding(Zoom.px(20))
-    .frame(width: Zoom.px(460))
     .task(id: attempt) { await start() }
   }
 

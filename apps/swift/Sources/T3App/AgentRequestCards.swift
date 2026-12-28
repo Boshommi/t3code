@@ -39,6 +39,13 @@ enum AgentRequestFailure {
   }
 }
 
+struct CardError: View {
+  let message: String
+  init(_ message: String) { self.message = message }
+
+  var body: some View { Text(message).textStyle(.xs).foregroundStyle(Theme.destructive).padding(.horizontal, Zoom.px(4)) }
+}
+
 /// SecretRequestCard.tsx: the reader types a value the agent asked for, or names where a
 /// password manager keeps it. Typed values live in this view and nowhere else.
 struct SecretRequestCard: View {
@@ -51,6 +58,7 @@ struct SecretRequestCard: View {
   @State private var shown: Set<String> = []
   @State private var source: AnswerSecretSource?
   @State private var reference = ""
+  @State private var explaining = false
   @State private var sending = false
   @State private var error: String?
 
@@ -67,59 +75,81 @@ struct SecretRequestCard: View {
   }
 
   var body: some View {
-    RequestCardSurface(icon: .keyRound, title: request.label, trailing: request.privacyLabel, tint: Theme.info) {
-      if !request.reason.isEmpty { Text(MarkdownCache.inline(request.reason)).fixedSize(horizontal: false, vertical: true) }
-      if let page = request.page { Link(page.host ?? page.absoluteString, destination: page).help(page.absoluteString) }
-      if !offered.isEmpty {
-        Picker("Answer with", selection: $source) {
-          Text("Type it here").tag(AnswerSecretSource?.none)
-          ForEach(offered) { Text($0.label).tag(AnswerSecretSource?.some($0)) }
+    RequestCardSurface(icon: .keyRound, title: request.label, tint: Theme.warning) {
+      Button { explaining = true } label: {
+        HStack(spacing: Zoom.px(6)) {
+          Icon(.shieldCheck, size: 14)
+          Text(request.privacyLabel).textStyle(.xs).lineLimit(1)
+        }
+      }
+      .buttonStyle(.webInline(.muted))
+      .webTooltip(request.privacyNote, side: .top, align: .end)
+      .webPopover(isPresented: $explaining, side: .top, align: .end, width: 256, padding: .compact) {
+        Text(request.label).textStyle(.sm, .medium)
+        Text(request.privacyNote).textStyle(.xs).foregroundStyle(Theme.mutedForeground)
+      }
+    } content: {
+      if !request.reason.isEmpty || request.page != nil {
+        Text(reason).textStyle(.sm).foregroundStyle(Theme.mutedForeground).tint(Theme.foreground).padding(.horizontal, Zoom.px(4))
+          .webTooltip(request.page?.absoluteString ?? "", side: .bottom)
+      }
+      if request.hasFields {
+        VStack(alignment: .leading, spacing: Zoom.px(8)) { ForEach(request.inputs) { field($0) } }
+      }
+      HStack(spacing: Zoom.px(6)) {
+        if !offered.isEmpty {
+          WebSelect(
+            "Answer with", selection: $source,
+            options: [.init(AnswerSecretSource?.none, "Type it here")] + offered.map { .init(AnswerSecretSource?.some($0), $0.label) })
+        }
+        if request.hasFields {
+          Spacer(minLength: 0)
+        } else if source != nil {
+          WebInput(AnswerSecretSource.placeholder, text: $reference, mono: true, invalid: badReference).onSubmit(send)
+        } else {
+          ForEach(request.inputs) { field($0) }
+        }
+        HStack(spacing: Zoom.px(4)) {
+          WebButton("Save securely", action: send).disabled(answer == nil)
+          WebButton("Decline", variant: .ghostMuted) { submit(TimelinePayload.decline) }
         }
         .fixedSize()
       }
-      if let source {
-        TextField("\(source.label) reference", text: $reference, prompt: Text(AnswerSecretSource.placeholder))
-          .textFieldStyle(.roundedBorder).font(Theme.Text.mono).onSubmit(send)
-        if badReference { Text(AnswerSecretSource.invalid).font(Theme.Text.xs).foregroundStyle(Theme.error) }
-      } else {
-        ForEach(request.inputs) { field($0) }
-      }
-      Label(request.privacyNote, icon: .lock).font(Theme.Text.xs).foregroundStyle(Theme.mutedForeground)
-      if let error { Text(error).foregroundStyle(Theme.error) }
-      HStack(spacing: Zoom.px(8)) {
-        Button("Save securely", action: send).buttonStyle(.borderedProminent).disabled(answer == nil)
-        Button("Decline") { submit(TimelinePayload.decline) }.buttonStyle(.bordered)
-        if sending { ProgressView().controlSize(.small) }
-      }
+      if let error = error ?? (source != nil && badReference ? AnswerSecretSource.invalid : nil) { CardError(error) }
     }
     .disabled(sending)
+  }
+
+  /// The reason with its page as a link inside it, or after it.
+  private var reason: AttributedString {
+    var text = AttributedString(request.reason)
+    guard let page = request.page else { return text }
+    var link = AttributedString("\(page.host ?? page.absoluteString) ↗")
+    (link.link, link.underlineStyle, link.foregroundColor) = (page, .single, Theme.foreground)
+    link.font = TextStyle.sm.font(.medium)
+    if let range = text.range(of: page.absoluteString) {
+      text.replaceSubrange(range, with: link)
+    } else {
+      text += AttributedString(request.reason.isEmpty ? "" : " ") + link
+    }
+    return text
   }
 
   private func field(_ input: SecretRequest.Input) -> some View {
     let text = Binding(get: { values[input.key] ?? "" }, set: { values[input.key] = $0 })
     let visible = !input.secret || shown.contains(input.key)
     return VStack(alignment: .leading, spacing: Zoom.px(4)) {
-      if request.hasFields { Text(input.label).font(Theme.Text.xs).foregroundStyle(Theme.mutedForeground) }
-      HStack(spacing: Zoom.px(6)) {
-        Group {
-          if visible {
-            TextField(input.label, text: text, prompt: Text(input.placeholder)).autocorrectionDisabled()
-          } else {
-            SecureField(input.label, text: text, prompt: Text(input.placeholder))
-          }
-        }
-        .labelsHidden().textFieldStyle(.roundedBorder).onSubmit(send)
+      if request.hasFields {
+        Text(input.label).textStyle(.xs, .medium).foregroundStyle(Theme.mutedForeground).padding(.horizontal, Zoom.px(4))
+      }
+      WebInput(input.placeholder, text: text, secure: !visible, invalid: error != nil) {
         if input.secret {
-          Button {
+          WebButton(icon: visible ? .eyeOff : .eye, label: "Show \(input.label)", size: .iconXs) {
             if shown.remove(input.key) == nil { shown.insert(input.key) }
-          } label: {
-            Icon(visible ? .eyeOff : .eye, size: 14).frame(width: Zoom.px(20))
           }
-          .buttonStyle(.borderless)
-          .help(visible ? "Hide" : "Show")
-          .accessibilityLabel("\(visible ? "Hide" : "Show") \(input.label)")
         }
       }
+      .autocorrectionDisabled().onSubmit(send)
     }
   }
 
@@ -155,63 +185,49 @@ struct FeedbackRequestCard: View {
   @State private var sending = false
   @State private var error: String?
 
-  private static let kinds = [
-    "bug": "Bug", "confusing": "Confusing", "missing_capability": "Missing capability", "wrong_docs": "Wrong docs",
-  ]
-
   var body: some View {
     let preview = item["preview"] ?? .null
-    let conversation = item["conversationTrace"]
+    let conversation = item["conversationTrace"].flatMap { $0.object == nil ? nil : $0 }
     let trace = includesConversation ? conversation : preview["trace"]
-    RequestCardSurface(icon: .send, title: "Send this report to the T3 team?", tint: Theme.info) {
+    let allowed = SessionScopes.shared.allows("orchestration:operate", on: connection)
+    RequestCardSurface(icon: .messageSquare, title: "Send this report to the T3 team?") {
       Text("This is everything that leaves your machine. Nothing is sent unless you press Send.")
-        .foregroundStyle(Theme.mutedForeground).fixedSize(horizontal: false, vertical: true)
-      Grid(alignment: .topLeading, horizontalSpacing: Zoom.px(12), verticalSpacing: Zoom.px(6)) {
-        row("Kind", Self.kinds[preview["kind"]?.string ?? ""] ?? "Other")
-        row("About", preview["subject"]?.string)
-        row("Expected", preview["expected"]?.string)
-        row("Happened", preview["actual"]?.string)
-        row("Did instead", preview["workaround"]?.string)
-      }
-      .textSelection(.enabled)
-      if conversation?.object != nil { Toggle("Include the conversation", isOn: $includesConversation).toggleStyle(.checkbox) }
-      if let trace, trace.object != nil {
-        DisclosureGroup("\(includesConversation ? "Conversation" : "Outline") of \(trace["turns"]?.int ?? 0) recent turns") {
-          ScrollView {
-            Text(Self.outline(trace)).font(Theme.Text.mono).textSelection(.enabled)
-              .frame(maxWidth: .infinity, alignment: .leading).padding(Zoom.px(8))
+        .textStyle(.xs).foregroundStyle(Theme.mutedForeground).padding(.horizontal, Zoom.px(4))
+      if let conversation {
+        HStack(spacing: Zoom.px(12)) {
+          VStack(alignment: .leading, spacing: 0) {
+            Text("Include the conversation").textStyle(.sm).foregroundStyle(Theme.foreground)
+            Text("Adds the text of your messages and the agent's replies in the last \(Self.count(Self.textTurns(conversation), "turn")).")
+              .textStyle(.xs).foregroundStyle(Theme.mutedForeground)
           }
-          .frame(maxHeight: Zoom.px(220))
+          Spacer(minLength: 0)
+          WebSwitch(isOn: $includesConversation, label: "Include the conversation", size: .sm)
         }
+        .padding(.horizontal, Zoom.px(4))
       }
-      if let error { Text(error).foregroundStyle(Theme.error) }
-      HStack(spacing: Zoom.px(8)) {
-        Button("Send") { answer(true) }.buttonStyle(.borderedProminent)
-        Button("Don't send") { answer(false) }.buttonStyle(.bordered)
-        if sending { ProgressView().controlSize(.small) }
+      FeedbackPreview(preview: preview, trace: trace.flatMap { $0.object == nil ? nil : $0 }).padding(.horizontal, Zoom.px(4))
+      if let error {
+        CardError(error)
+      } else if !allowed {
+        Text("Only someone who can run agents on this machine can send or decline it.")
+          .textStyle(.xs).foregroundStyle(Theme.mutedForeground).padding(.horizontal, Zoom.px(4))
       }
+      HStack(spacing: Zoom.px(4)) {
+        Spacer(minLength: 0)
+        WebButton("Send") { answer(true) }
+        WebButton("Don't send", variant: .ghostMuted) { answer(false) }
+      }
+      .disabled(!allowed)
     }
     .disabled(sending)
   }
 
-  @ViewBuilder private func row(_ label: String, _ value: String?) -> some View {
-    if let value, !value.isEmpty {
-      GridRow {
-        Text(label).foregroundStyle(Theme.mutedForeground).gridColumnAlignment(.leading)
-        Text(value).fixedSize(horizontal: false, vertical: true)
-      }
-    }
-  }
+  static func count(_ number: Int, _ noun: String) -> String { number == 1 ? noun : "\(number) \(noun)s" }
 
-  static func outline(_ trace: JSON) -> String {
-    (trace["entries"]?.array ?? []).map { entry in
-      let parts = [
-        "Turn \(entry["turn"]?.int ?? 0)", entry["tool"]?.string ?? entry["type"]?.string, entry["outcome"]?.string,
-        entry["durationMs"]?.number.map { "\(JSON.format(($0 / 100).rounded() / 10))s" },
-        entry["length"]?.int.map { "\($0) characters" },
-      ]
-      return parts.compactMap { $0 }.joined(separator: " · ") + (entry["text"]?.string.map { "\n\($0)" } ?? "")
-    }.joined(separator: "\n")
+  /// The turns the message text spans, counted from the end.
+  static func textTurns(_ trace: JSON) -> Int {
+    let first = (trace["entries"]?.array ?? []).filter { $0["text"]?.string != nil }.compactMap { $0["turn"]?.int }.min()
+    return first.map { (trace["turns"]?.int ?? 0) - $0 + 1 } ?? 0
   }
 
   private func answer(_ send: Bool) {
@@ -232,6 +248,79 @@ struct FeedbackRequestCard: View {
   }
 }
 
+/// What a report says, and the outline of the turns it is about.
+struct FeedbackPreview: View {
+  let preview: JSON
+  let trace: JSON?
+  @State private var open = false
+
+  private static let kinds = [
+    "bug": "Bug", "confusing": "Confusing", "missing_capability": "Missing capability", "wrong_docs": "Wrong docs",
+  ]
+
+  var body: some View {
+    VStack(alignment: .leading, spacing: Zoom.px(8)) {
+      Grid(alignment: .topLeading, horizontalSpacing: Zoom.px(12), verticalSpacing: Zoom.px(4)) {
+        row("Kind", Self.kinds[preview["kind"]?.string ?? ""] ?? "Other")
+        row("About", preview["subject"]?.string)
+        row("Expected", preview["expected"]?.string)
+        row("Happened", preview["actual"]?.string)
+        row("Did instead", preview["workaround"]?.string)
+      }
+      .textSelection(.enabled)
+      if let trace {
+        Button { open.toggle() } label: {
+          HStack(spacing: Zoom.px(4)) {
+            Icon(.chevronDown, size: 14)
+            Text(Self.summary(trace)).textStyle(.xs)
+          }
+        }
+        .buttonStyle(.webInline(.muted))
+        if open {
+          ScrollView {
+            Text(Self.outline(trace)).textStyle(.xs, mono: true).foregroundStyle(Theme.mutedForeground).textSelection(.enabled)
+              .frame(maxWidth: .infinity, alignment: .leading)
+          }
+          .frame(maxHeight: Zoom.px(320)).fixedSize(horizontal: false, vertical: true)
+        }
+      }
+    }
+  }
+
+  @ViewBuilder private func row(_ label: String, _ value: String?) -> some View {
+    if let value, !value.isEmpty {
+      GridRow {
+        Text(label).textStyle(.sm).foregroundStyle(Theme.mutedForeground).gridColumnAlignment(.leading)
+        Text(value).textStyle(.sm).foregroundStyle(Theme.foreground)
+      }
+    }
+  }
+
+  static func summary(_ trace: JSON) -> String {
+    let (turns, texts) = (trace["turns"]?.int ?? 0, FeedbackRequestCard.textTurns(trace))
+    let text = texts == 0 ? "no message text" : "message text of the last \(FeedbackRequestCard.count(texts, "turn"))"
+    return "Outline of \(turns) recent turn\(turns == 1 ? "" : "s"), \(text)\(trace["truncated"]?.bool == true ? ", shortened to fit" : "")"
+  }
+
+  static func outline(_ trace: JSON) -> AttributedString {
+    (trace["entries"]?.array ?? []).enumerated().reduce(into: AttributedString()) { result, next in
+      let (index, entry) = next
+      let what =
+        entry["type"]?.string == "tool"
+        ? [
+          entry["tool"]?.string ?? "tool", entry["outcome"]?.string,
+          entry["durationMs"]?.number.map { String(format: $0 < 10_000 ? "%.1f s" : "%.0f s", $0 / 1_000) },
+        ].compactMap { $0 }.joined(separator: " · ")
+        : "\(entry["type"]?.string == "user" ? "You" : "Agent") · \(entry["length"]?.int ?? 0) character\(entry["length"]?.int == 1 ? "" : "s")"
+      result += AttributedString("\(index == 0 ? "" : "\n")Turn \(entry["turn"]?.int ?? 0) · \(what)")
+      guard let text = entry["text"]?.string else { return }
+      var body = AttributedString("\n\(text)")
+      body.foregroundColor = Theme.foreground
+      result += body
+    }
+  }
+}
+
 /// A link or move an agent asked for. Granting either means choosing a machine and its access,
 /// which this app has no picker for, so the card says where to do it and offers the way out.
 struct MachineRequestCard: View {
@@ -245,32 +334,52 @@ struct MachineRequestCard: View {
   private var isLink: Bool { item["type"]?.string == "link_request" }
 
   private var title: String {
+    guard isLink else { return "Move this thread to another machine?" }
     // Beside a `url`, the label is whatever answered there, so only the address is shown.
-    let target = item["url"]?.string ?? item["label"]?.string
-    return isLink
-      ? "Link \(target ?? "a machine") to this environment" : "Move this thread to \(item["label"]?.string ?? "another machine")"
+    return "Link \(item["url"]?.string ?? item["label"]?.string ?? "a machine") to this environment"
+  }
+
+  private var elsewhere: String {
+    "Open this thread in the T3 Code web or desktop app to choose the machine\(isLink ? " and its access" : "")."
   }
 
   var body: some View {
-    RequestCardSurface(icon: isLink ? .link : .arrowRightLeft, title: title, tint: Theme.info) {
-      if let reason = item["reason"]?.string ?? item["continuationPrompt"]?.string, !reason.isEmpty {
-        Text(reason).fixedSize(horizontal: false, vertical: true)
+    if isLink {
+      VStack(alignment: .leading, spacing: Zoom.px(12)) {
+        VStack(alignment: .leading, spacing: Zoom.px(4)) {
+          Text(title).textStyle(.sm, .medium).foregroundStyle(Theme.foreground)
+          if let reason = item["reason"]?.string, !reason.isEmpty { Text(reason).textStyle(.sm).foregroundStyle(Theme.mutedForeground) }
+          note(elsewhere)
+        }
+        answers
       }
-      Text("Open this thread in the T3 Code web or desktop app to choose the machine\(isLink ? " and its access" : "").")
-        .foregroundStyle(Theme.mutedForeground).fixedSize(horizontal: false, vertical: true)
-      if let error { Text(error).foregroundStyle(Theme.error) }
-      if SessionScopes.shared.allows(isLink ? "access:write" : "orchestration:operate", on: connection) {
-        Button(isLink ? "Decline" : "Not now", action: decline).buttonStyle(.bordered).disabled(sending)
-      } else {
-        Text(
-          isLink
-            ? "Only a session that manages access here can answer this."
-            : "Only someone who can run agents on this machine can move it or decline."
-        )
-        .foregroundStyle(Theme.mutedForeground)
+      .padding(Zoom.px(17)).frame(maxWidth: .infinity, alignment: .leading)
+      .box(Theme.card, border: Theme.border.opacity(0.6), radius: Theme.Radius.xl)
+    } else {
+      RequestCardSurface(icon: .monitorUp, title: title) {
+        note("It moves with its conversation and its code, uncommitted changes included. This copy becomes read-only.")
+        note(elsewhere)
+        answers
       }
     }
   }
+
+  @ViewBuilder private var answers: some View {
+    if let error { CardError(error) }
+    if SessionScopes.shared.allows(isLink ? "access:write" : "orchestration:operate", on: connection) {
+      HStack {
+        Spacer(minLength: 0)
+        WebButton(isLink ? "Decline" : "Not now", variant: .ghostMuted, size: isLink ? .xs : .default, action: decline).disabled(sending)
+      }
+    } else {
+      note(
+        isLink
+          ? "Only a session that manages access here can answer this."
+          : "Only someone who can run agents on this machine can move it or decline.")
+    }
+  }
+
+  private func note(_ text: String) -> some View { Text(text).textStyle(.xs).foregroundStyle(Theme.mutedForeground) }
 
   private func decline() {
     guard let connection else { return }

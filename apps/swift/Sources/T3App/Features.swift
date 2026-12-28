@@ -234,6 +234,7 @@ func threadTitleSeed(_ text: String, images: Int = 0) -> String {
 /// A checkpoint the diff and restore actions can target.
 struct CheckpointSummary: Equatable {
   let scopeId: String
+  let runId: String?
   let turnCount: Int
   let status: String
   let capturedAt: String?
@@ -245,7 +246,7 @@ struct CheckpointSummary: Equatable {
         !(checkpoint["runId"] ?? .null).isNull
       else { continue }
       result[id] = CheckpointSummary(
-        scopeId: checkpoint["scopeId"]?.string ?? "", turnCount: Int(ordinal),
+        scopeId: checkpoint["scopeId"]?.string ?? "", runId: checkpoint["runId"]?.string, turnCount: Int(ordinal),
         status: checkpoint["status"]?.string ?? "ready", capturedAt: checkpoint["capturedAt"]?.string)
     }
     return result
@@ -327,20 +328,26 @@ enum AttachmentImages {
 
   static func image(id: String, name: String, mimeType: String, connection: RpcConnection) async -> NSImage? {
     if let hit = cache.object(forKey: id as NSString) { return hit }
-    guard
-      let result = try? await connection.call(
-        "assets.createUrl",
-        payload: [
-          "resource": [
-            "_tag": "attachment", "attachmentId": .string(id), "fileName": .string(name),
-            "mimeType": .string(mimeType), "disposition": "inline",
-          ]
-        ]),
-      let relative = result["relativeUrl"]?.string, let url = connection.resolve(relative),
-      let (data, _) = try? await URLSession.shared.data(from: url), let image = NSImage(data: data)
+    guard let data = try? await data(id: id, name: name, mimeType: mimeType, connection: connection), let image = NSImage(data: data)
     else { return nil }
     cache.setObject(image, forKey: id as NSString)
     return image
+  }
+
+  /// The attachment's bytes.
+  static func data(id: String, name: String, mimeType: String, connection: RpcConnection) async throws -> Data {
+    let result = try await connection.call(
+      "assets.createUrl",
+      payload: [
+        "resource": [
+          "_tag": "attachment", "attachmentId": .string(id), "fileName": .string(name),
+          "mimeType": .string(mimeType), "disposition": "inline",
+        ]
+      ])
+    guard let relative = result["relativeUrl"]?.string, let url = connection.resolve(relative) else { throw URLError(.badServerResponse) }
+    let (data, response) = try await URLSession.shared.data(from: url)
+    guard (response as? HTTPURLResponse)?.statusCode ?? 200 < 300 else { throw URLError(.badServerResponse) }
+    return data
   }
 }
 
