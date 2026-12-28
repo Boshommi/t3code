@@ -62,7 +62,9 @@ vi.mock("../../state/projects", () => ({
 }));
 vi.mock("../../state/session", () => ({
   environmentSession: { sessionStateAtom: mocks.session },
+  readEnvironmentScope: () => false,
 }));
+vi.mock("../../state/server", () => ({ serverEnvironment: {} }));
 vi.mock("../../state/presentation", () => ({
   useEnvironmentConnection: mocks.presentation,
 }));

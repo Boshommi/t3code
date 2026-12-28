@@ -5,7 +5,7 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Stream from "effect/Stream";
 
-import migration from "./persistence/Migrations/169_PromptStash.ts";
+import migration from "./persistence/Migrations/191_PromptStash.ts";
 import * as PromptStash from "./promptStash.ts";
 
 const entry = (id: string): PromptStashEntry => ({

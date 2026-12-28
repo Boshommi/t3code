@@ -2983,7 +2983,8 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
   };
   const onComposerMenuItemHighlightedStable = useStableCallback(onComposerMenuItemHighlighted);
   const onDismissComposerMenuStable = useStableCallback(() => {
-    dismissComposerTrigger(composerTrigger);
+    if (promptSearch.open) promptSearch.close();
+    else dismissComposerTrigger(composerTrigger);
   });
 
   const nudgeComposerMenuHighlight = (key: "ArrowDown" | "ArrowUp") => {

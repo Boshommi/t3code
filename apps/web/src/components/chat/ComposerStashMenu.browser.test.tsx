@@ -174,7 +174,7 @@ it("shows a listed model mention in a stashed prompt as its slug and leaves othe
             id: "models",
             createdAt: "2026-10-01T00:00:00.000Z",
             prompt: `Compare ${formatComposerModelMention("codex", "gpt-6.1")} with (${formatComposerModelMention("opencode", "anthropic/opus")}). on data model:a/b`,
-            attachments: [],
+            imageCount: 0,
             droppedImageNames: [],
           },
         ]}

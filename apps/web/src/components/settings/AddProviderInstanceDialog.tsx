@@ -105,7 +105,7 @@ const choiceKey = (choice: Choice): string =>
     : choice.kind === "agent"
       ? `agent:${choice.agent.id}`
       : choice.kind === "command" && choice.preset
-        ? `command:${choice.preset.commandPath}`
+        ? `command-${choice.preset.commandPath}`
         : choice.kind;
 
 interface Draft {

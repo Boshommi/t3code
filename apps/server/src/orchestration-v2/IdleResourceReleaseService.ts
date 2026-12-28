@@ -1,8 +1,6 @@
-import {
-  type OrchestrationV2ThreadShell,
-  type PreviewSessionSnapshot,
-  ThreadId,
-} from "@t3tools/contracts";
+import { ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { OrchestrationV2ThreadShell } from "@t3tools/contracts/orchestrationV2";
+import type { PreviewSessionSnapshot } from "@t3tools/contracts/preview";
 import * as Cause from "effect/Cause";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";

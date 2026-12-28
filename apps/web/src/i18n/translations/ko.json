@@ -2321,10 +2321,7 @@
   "716ef26e12985ba7": [["count", "plural", { "=1": "만료된 터미널 컨텍스트가 메시지에서 제외됨", "other": "만료된 터미널 컨텍스트가 메시지에서 제외됨" }]],
   "6aed0a2e75355ad4": [["count", "plural", { "=1": "해당 터미널 출력을 포함하려면 다시 추가하세요.", "other": "해당 터미널 출력을 포함하려면 다시 추가하세요." }]],
   "0fd35563b422c75d": "Failed to create a new worktree.",
-  "39c5ebe30967e6f4": [
-    ["_gt_1"],
-    " Turn off \"Start from origin\" to use your local branch instead."
-  ],
+  "39c5ebe30967e6f4": [["_gt_1"], " Turn off \"Start from origin\" to use your local branch instead."],
   "9d59aa4eedcd3496": "Could not create worktree",
   "145baffff9aafcf6": "제공자를 전환하려면 새 채팅을 시작하세요",
   "7b703205a4518826": "이 스레드는 시작된 후 제공자 전환을 지원하지 않습니다.",
@@ -3940,7 +3937,6 @@
   "0a4cf0287cf73528": "임시 저장함 닫기",
   "3c51ba8c9b444cd9": "임시 저장한 프롬프트",
   "8fcbb4ede44956b3": ["임시 저장한 프롬프트 복원: ", ["snippet"]],
-  "8f629b89edf71eeb": [["count", "plural", { "other": ["이미지 ", ["count"], "개 저장하는 중…"] }]],
   "22af3201c266f61c": [["count", "plural", { "other": ["이미지 ", ["count"], "개 제외됨"] }]],
   "2835d616ab00b6b4": "임시 저장한 프롬프트 삭제",
   "ba51fc72b9110bac": "모두 복사할 위치",
@@ -5054,36 +5050,9 @@
   "742ce4cd7cd769fd": "일부 첨부 파일이 복원되지 않았습니다",
   "6ca648b265e746d8": "임시 저장함 항목이 다시 나타날 수 있습니다",
   "cd9c131e64cb3194": "삭제가 저장되지 않아 이 프롬프트가 다시 나타날 수 있습니다. 다시 시도하세요.",
-  "89b2e0248d1aa9ef": [
-    [
-      "count",
-      "plural",
-      {
-        "one": [["count"], " prompt with uploaded files stayed here."],
-        "other": [["count"], " prompts with uploaded files stayed here."]
-      }
-    ]
-  ],
-  "51260817f8baa2fe": [
-    [
-      "count",
-      "plural",
-      {
-        "one": [["count"], " prompt could not be copied."],
-        "other": [["count"], " prompts could not be copied."]
-      }
-    ]
-  ],
-  "d05aa6dbd639d051": [
-    [
-      "count",
-      "plural",
-      {
-        "one": ["Copied ", ["count"], " stashed prompt to ", ["environment"]],
-        "other": ["Copied ", ["count"], " stashed prompts to ", ["environment"]]
-      }
-    ]
-  ],
+  "89b2e0248d1aa9ef": [["count", "plural", { "one": [["count"], " prompt with uploaded files stayed here."], "other": [["count"], " prompts with uploaded files stayed here."] }]],
+  "51260817f8baa2fe": [["count", "plural", { "one": [["count"], " prompt could not be copied."], "other": [["count"], " prompts could not be copied."] }]],
+  "d05aa6dbd639d051": [["count", "plural", { "one": ["Copied ", ["count"], " stashed prompt to ", ["environment"]], "other": ["Copied ", ["count"], " stashed prompts to ", ["environment"]] }]],
   "fca93266dde179b4": "임시 보관하기 전에 대기 중인 키를 보호하거나 삭제하세요.",
   "b345a9b725d6628f": "칩이 확인되면 다시 임시 저장하세요.",
   "eb62502ae9bd9efb": "붙여 넣은 이미지를 아직 압축하는 중입니다.",
@@ -5099,7 +5068,6 @@
   "c5e3b93b2b397f27": "브라우저 저장소를 사용할 수 없어 이 임시 저장함은 이번 세션 동안 메모리에만 유지됩니다.",
   "1586b1f2961d2466": "프롬프트를 임시 저장함",
   "a21d680b7ee9d112": "최신 초안은 작성기에 남겨 두었습니다.",
-  "261365d87de40a75": [["count", "plural", { "other": ["이미지 ", ["count"], "개 저장이 끝나기 전에 해당 프롬프트가 복원되거나 삭제되었습니다. 아직 필요하면 다시 첨부하세요."] }]],
   "c9cebcbb002b8170": "첨부 파일을 이 머신에 유지",
   "57c5c4fe882f1167": "자동 라우팅을 선택하기 전에 첨부 파일을 제거한 다음, 선택한 머신에서 다시 첨부하세요.",
   "f7f2709e6c390635": "머신을 전환할 수 없습니다",
@@ -6986,14 +6954,7 @@
   "90084d8fffa782d8": "내가 연결함",
   "d7ed527e069220cf": "이 스레드에서 생성됨",
   "8f6d43742110dd63": "에이전트가 연결함",
-  "a3d03da7c8b9912e": [
-    {
-      "i": 1,
-      "v": "v"
-    },
-    " ",
-    "연결됨"
-  ],
+  "a3d03da7c8b9912e": [{ "i": 1, "v": "v" }, " ", "연결됨"],
   "3b86a20ad2f01d95": "스택에서 발견됨",
   "edd5611a96a67013": "무시됨",
   "3d6039f3e56f6448": "호스트 상태 대기 중",
@@ -7008,24 +6969,8 @@
   "4b45e056cfaefaf6": "스레드에서 제외",
   "5f029a6440de2840": "연결된 항목을 사용할 수 없음",
   "f4c3f09d10b451b3": "스레드의 환경을 사용할 수 없습니다.",
-  "d2645d42c8609ac7": [
-    [
-      "count",
-      "plural",
-      {
-        "other": [["count"], "개 연결됨"]
-      }
-    ]
-  ],
-  "5b244ccb8a5d771e": [
-    [
-      "count",
-      "plural",
-      {
-        "other": [["count"], "개 열림"]
-      }
-    ]
-  ],
+  "d2645d42c8609ac7": [["count", "plural", { "other": [["count"], "개 연결됨"] }]],
+  "5b244ccb8a5d771e": [["count", "plural", { "other": [["count"], "개 열림"] }]],
   "106c1bf3308a8c33": "지켜보는 중: 검사가 끝나거나, 누군가 댓글을 달거나, 브랜치가 충돌하면 에이전트가 깨어납니다",
   "15a560968264b0ed": "열기",
   "a4e0e1e0bad3dcd8": "연결된 풀 리퀘스트 없음",
@@ -7456,15 +7401,7 @@
   "e05df18a60c4310e": "공유 정책",
   "1a242d5421628927": "구독한 간격이 도래한 후 백그라운드 작업 실행 여부를 제어합니다.",
   "77fdf9a4e5c0285d": "백그라운드에서 원격 브랜치 상태를 새로 고칩니다.",
-  "f611fca39aa67e8f": [
-    [
-      "count",
-      "plural",
-      {
-        "other": "초"
-      }
-    ]
-  ],
+  "f611fca39aa67e8f": [["count", "plural", { "other": "초" }]],
   "ec045fc4902f8611": "제공자 상태 확인 간격",
   "bae66b38e31db722": "제공자 사용 가능 여부, 버전, 인증 상태를 새로 고칩니다. 모델 카탈로그 업데이트는 제공자 업데이트 확인을 따릅니다.",
   "4105164e21ea3baf": "호스트 전원 모니터",
@@ -8909,7 +8846,6 @@
   "66de5cd574abe427": "모델을 끄면 모델 선택기에 표시되지 않습니다.",
   "b6ad307ba765d6f4": "이름 및 옵션 편집",
   "6dd647ab5f06aad0": "실행 인수",
-  "73bd4689ed33c473": "Account directory",
   "edc61db5a86061b3": "자동 압축 기준",
   "7fd508716da071e1": "유휴 스레드 압축",
   "a1ec7bc698dcd42b": "서버 URL",
@@ -8919,7 +8855,6 @@
   "2d451f6a5f3aa80f": "Atlassian 계정 이메일",
   "c70da95957fbc4d7": "API 토큰",
   "1d089571ab447acf": "토큰",
-  "a0dce04008001274": "Account-specific Claude config directory. Keeps this login separate while sharing conversations and settings from the CLAUDE_CONFIG_DIR path.",
   "b0da3250ca08b8a4": "프로젝트와 함께 지정해야 합니다.",
   "da416e6391e24b47": "ACP Registry의 ID입니다(예: devin).",
   "fcbc7f7fe0d10ae4": "레지스트리의 프로그램 대신 실행합니다.",
@@ -11088,9 +11023,8 @@
   "712489f7d888b1d7": "캡처 소리",
   "6cd876a197a18762": "캡처 깜박임",
   "5984818f07f6decd": "캡처 애니메이션",
-  "146d6c45267caf84": "에이전트 CLI Codex Claude Cursor Grok fx Kiro OpenCode Antigravity Google 로그인 로그아웃 설치 구독 인스턴스 인증 API 키 모델 구성 바이너리 경로 구성 디렉터리 codex_home 섀도 홈 엔드포인트 인수 환경 변수 표시 이름 강조 색상 사용자 지정 즐겨찾기 숨김 자동 압축 네이티브 세션 가져오기 재개 deepseek harness dsh",
   "b4b040ea31e8cc1f": "사용량에 표시",
-  "f6457c64a3cc42bc": "에이전트 CLI Codex Claude Cursor Grok fx Kiro OpenCode github copilot Antigravity Google 로그인 로그아웃 설치 구독 인스턴스 인증 API 키 모델 구성 바이너리 경로 구성 디렉터리 codex_home 섀도 홈 엔드포인트 인수 환경 변수 표시 이름 강조 색상 사용자 지정 즐겨찾기 숨김 자동 압축 네이티브 세션 가져오기 재개",
+  "75bd8934920483f4": "agents cli codex claude cursor grok fx kiro opencode github copilot antigravity deepseek harness dsh google sign in sign out install subscription instances authentication api key models configuration binary path config directory codex_home shadow home endpoint arguments environment variables display name accent color custom favorite hidden auto compact native sessions import resume",
   "6979c1e59fade2f9": "사용량 소스",
   "a1a6a5996a7a0957": "사용량 제공자 소스 CLIProxyAPI CLI 프록시 허브 HTTP 할당량 구독 한도 관리 키 Bearer 토큰 추가 편집 제거",
   "9064800223f7e641": "텍스트 생성기",
@@ -12308,43 +12242,11 @@
   "f98a3eced4876b0c": "취미와 생활",
   "99787fcc8906b220": "이모지",
   "9f218771174cc38d": "모노그램",
-  "d181b3bad4079daa": [
-    [
-      "count",
-      "plural",
-      {
-        "other": ["T3 피드백 ", ["count"], "건을 작성함"]
-      }
-    ]
-  ],
-  "e7c9da1231bedb7a": [
-    [
-      "count",
-      "plural",
-      {
-        "other": ["T3 피드백 ", ["count"], "건 작성 시도"]
-      }
-    ]
-  ],
+  "d181b3bad4079daa": [["count", "plural", { "other": ["T3 피드백 ", ["count"], "건을 작성함"] }]],
+  "e7c9da1231bedb7a": [["count", "plural", { "other": ["T3 피드백 ", ["count"], "건 작성 시도"] }]],
   "99d5c1ebf7b55fa5": [["status", "select", { "completed": "T3 피드백 작성 완료", "declined": "T3 피드백 작성 거부됨", "failed": "T3 피드백 작성 실패", "inProgress": "T3 피드백 작성 중", "other": "T3 피드백 작성 중", "stopped": "T3 피드백 작성 중지됨" }]],
-  "7691b8f075264bbf": [
-    [
-      "count",
-      "plural",
-      {
-        "other": ["T3 도구 ", ["count"], "회 검색함"]
-      }
-    ]
-  ],
-  "8da6d26f2524bdc3": [
-    [
-      "count",
-      "plural",
-      {
-        "other": ["T3 도구 검색 ", ["count"], "회 시도"]
-      }
-    ]
-  ],
+  "7691b8f075264bbf": [["count", "plural", { "other": ["T3 도구 ", ["count"], "회 검색함"] }]],
+  "8da6d26f2524bdc3": [["count", "plural", { "other": ["T3 도구 검색 ", ["count"], "회 시도"] }]],
   "0bbbf11cb77ddc50": [["status", "select", { "completed": "T3 도구 검색 완료", "declined": "T3 도구 검색 거부됨", "failed": "T3 도구 검색 실패", "inProgress": "T3 도구 검색 중", "other": "T3 도구 검색 중", "stopped": "T3 도구 검색 중지됨" }]],
   "b4ed5e8267765416": [["count", "plural", { "other": ["홈 화면 위젯 ", ["count"], "회 설정함"] }]],
   "47aa325158f38dbc": [["count", "plural", { "other": ["홈 화면 위젯 설정 ", ["count"], "회 시도함"] }]],
@@ -12357,21 +12259,8 @@
   "a0a40e4f3b7652dd": [["label"], " 항목"],
   "6bfbb7478e35f0f6": "사전",
   "08af79b31299d04c": [
-    {
-      "t": "span",
-      "i": 2,
-      "c": [
-        {
-          "i": 3,
-          "v": "v"
-        },
-        "을(를) 통한 "
-      ]
-    },
-    {
-      "i": 1,
-      "v": "v"
-    }
+    { "t": "span", "i": 2, "c": [{ "i": 3, "v": "v" }, "을(를) 통한 "] },
+    { "i": 1, "v": "v" }
   ],
   "1d39176684bf17b3": "스킬 지침을 삽입하지 못했습니다. 완전하고 읽을 수 있는 로컬 스킬 파일을 선택하세요.",
   "c626556267b04869": "받아쓰기 내용이 전송되지 않았습니다. 원래 초안에서 키를 안전하게 저장하거나 삭제한 후 다시 보내세요.",
@@ -12389,14 +12278,7 @@
   "639231705b9eebf8": "선택한 로그인이 더 이상 로그인되어 있지 않아 기본 계정을 사용합니다.",
   "cdea84304882e4b6": [["repository"], "의 풀 리퀘스트를 읽고 쓰는 로그인입니다. 기본값은 소스 제어 설정의 ", ["owner"], " 소유자 설정을 따릅니다."],
   "a21254b9f28477f8": [["repository"], "에 대한 ", ["label"], " 계정"],
-  "ee6b90e6f14ca6b5": [
-    "기본값(",
-    {
-      "t": "RedactedLogin",
-      "i": 1
-    },
-    ")"
-  ],
+  "ee6b90e6f14ca6b5": ["기본값(", { "t": "RedactedLogin", "i": 1 }, ")"],
   "affaa9baf4210546": "기본값",
   "9074ac3bf0bf490a": ["이 로그인이 더 이상 로그인되어 있지 않아 ", { "i": 1, "v": "v" }, "은(는) 기본 계정을 사용합니다."],
   "4e1b110c75783939": "재정의 해제",

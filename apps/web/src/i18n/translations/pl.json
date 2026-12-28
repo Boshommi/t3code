@@ -3439,10 +3439,7 @@
   "716ef26e12985ba7": [["count", "plural", { "=1": "Pominięto wygasły kontekst terminala w wiadomości", "other": "Pominięto wygasłe konteksty terminali w wiadomości" }]],
   "6aed0a2e75355ad4": [["count", "plural", { "=1": "Dodaj go ponownie, jeśli chcesz dołączyć te dane wyjściowe terminala.", "other": "Dodaj je ponownie, jeśli chcesz dołączyć te dane wyjściowe terminali." }]],
   "0fd35563b422c75d": "Failed to create a new worktree.",
-  "39c5ebe30967e6f4": [
-    ["_gt_1"],
-    " Turn off \"Start from origin\" to use your local branch instead."
-  ],
+  "39c5ebe30967e6f4": [["_gt_1"], " Turn off \"Start from origin\" to use your local branch instead."],
   "9d59aa4eedcd3496": "Could not create worktree",
   "145baffff9aafcf6": "Rozpocznij nowy czat, aby zmienić dostawcę",
   "7b703205a4518826": "Ten wątek nie obsługuje zmiany dostawców po uruchomieniu.",
@@ -5148,7 +5145,6 @@
   "0a4cf0287cf73528": "Zamknij schowek",
   "3c51ba8c9b444cd9": "Odłożone prompty",
   "8fcbb4ede44956b3": ["Przywróć odłożony prompt: ", ["snippet"]],
-  "8f629b89edf71eeb": [["count", "plural", { "few": ["zapisywanie ", ["count"], " obrazów…"], "many": ["zapisywanie ", ["count"], " obrazów…"], "one": ["zapisywanie ", ["count"], " obrazu…"], "other": ["zapisywanie ", ["count"], " obrazów…"] }]],
   "22af3201c266f61c": [["count", "plural", { "few": ["upuszczono ", ["count"], " obrazy"], "many": ["upuszczono ", ["count"], " obrazów"], "one": ["upuszczono ", ["count"], " obraz"], "other": ["upuszczono ", ["count"], " obrazów"] }]],
   "2835d616ab00b6b4": "Usuń odłożony prompt",
   "ba51fc72b9110bac": "Copy all to",
@@ -6291,36 +6287,9 @@
   "742ce4cd7cd769fd": "Część załączników nie została przywrócona",
   "6ca648b265e746d8": "Wpis w schowku może wrócić",
   "cd9c131e64cb3194": "The delete was not saved, so this prompt could reappear. Try again.",
-  "89b2e0248d1aa9ef": [
-    [
-      "count",
-      "plural",
-      {
-        "one": [["count"], " prompt with uploaded files stayed here."],
-        "other": [["count"], " prompts with uploaded files stayed here."]
-      }
-    ]
-  ],
-  "51260817f8baa2fe": [
-    [
-      "count",
-      "plural",
-      {
-        "one": [["count"], " prompt could not be copied."],
-        "other": [["count"], " prompts could not be copied."]
-      }
-    ]
-  ],
-  "d05aa6dbd639d051": [
-    [
-      "count",
-      "plural",
-      {
-        "one": ["Copied ", ["count"], " stashed prompt to ", ["environment"]],
-        "other": ["Copied ", ["count"], " stashed prompts to ", ["environment"]]
-      }
-    ]
-  ],
+  "89b2e0248d1aa9ef": [["count", "plural", { "one": [["count"], " prompt with uploaded files stayed here."], "other": [["count"], " prompts with uploaded files stayed here."] }]],
+  "51260817f8baa2fe": [["count", "plural", { "one": [["count"], " prompt could not be copied."], "other": [["count"], " prompts could not be copied."] }]],
+  "d05aa6dbd639d051": [["count", "plural", { "one": ["Copied ", ["count"], " stashed prompt to ", ["environment"]], "other": ["Copied ", ["count"], " stashed prompts to ", ["environment"]] }]],
   "fca93266dde179b4": "Przed odłożeniem szkicu zabezpiecz lub usuń oczekujące klucze.",
   "b345a9b725d6628f": "Odłóż ponownie, gdy jego kafelek się rozwiąże.",
   "eb62502ae9bd9efb": "Nadal trwa kompresowanie wklejonego obrazu.",
@@ -6336,18 +6305,6 @@
   "c5e3b93b2b397f27": "Pamięć przeglądarki jest niedostępna, więc ten schowek jest przechowywany tylko w pamięci tej sesji.",
   "1586b1f2961d2466": "Prompt stashed",
   "a21d680b7ee9d112": "The newer draft was kept in the composer.",
-  "261365d87de40a75": [
-    [
-      "count",
-      "plural",
-      {
-        "few": ["Ten prompt został przywrócony lub usunięty, zanim zapisano ", ["count"], " obrazy. Załącz je ponownie, jeśli nadal są potrzebne."],
-        "many": ["Ten prompt został przywrócony lub usunięty, zanim zapisano ", ["count"], " obrazów. Załącz je ponownie, jeśli nadal są potrzebne."],
-        "one": ["Ten prompt został przywrócony lub usunięty, zanim zapisano ", ["count"], " obraz. Załącz go ponownie, jeśli nadal jest potrzebny."],
-        "other": ["Ten prompt został przywrócony lub usunięty, zanim zapisano ", ["count"], " obrazów. Załącz je ponownie, jeśli nadal są potrzebne."]
-      }
-    ]
-  ],
   "c9cebcbb002b8170": "Zachowaj załączniki na tym komputerze",
   "57c5c4fe882f1167": "Usuń załączniki przed wyborem automatycznego routingu, a potem załącz je na wybranym komputerze.",
   "f7f2709e6c390635": "Nie udało się przełączyć komputera",
@@ -7777,17 +7734,7 @@
   "ec4bf0bce12d6b9c": "Podlinkowywanie...",
   "3e42814d5a07cf27": "Podlinkuj",
   "2fa87a620c5db1e0": "Podlinkuj pull requesta",
-  "d623762e04508b76": [
-    {
-      "i": 1,
-      "v": "v"
-    },
-    " chce scalić do ",
-    {
-      "i": 2,
-      "v": "v"
-    }
-  ],
+  "d623762e04508b76": [{ "i": 1, "v": "v" }, " chce scalić do ", { "i": 2, "v": "v" }],
   "0c29d9cc83d6b7a4": "Nie udało się zapisać dostępu opiekuna",
   "0132728080519974": ["Nie udało się skopiować linku do ", ["term", "select", { "cr": "zgłoszenia zmiany", "mr": "MR", "other": "PR" }]],
   "df7748381aa2e73b": ["Nie udało się skopiować numeru ", ["term", "select", { "cr": "zgłoszenia zmiany", "mr": "MR", "other": "PR" }]],
@@ -8382,14 +8329,7 @@
   "90084d8fffa782d8": "Powiązane przez Ciebie",
   "d7ed527e069220cf": "Utworzone z tego wątku",
   "8f6d43742110dd63": "Powiązane przez agenta",
-  "a3d03da7c8b9912e": [
-    "powiązano",
-    " ",
-    {
-      "i": 1,
-      "v": "v"
-    }
-  ],
+  "a3d03da7c8b9912e": ["powiązano", " ", { "i": 1, "v": "v" }],
   "3b86a20ad2f01d95": "Znalezione w stacku",
   "edd5611a96a67013": "Odrzucone",
   "3d6039f3e56f6448": "Oczekiwanie na stan hosta",
@@ -10326,7 +10266,6 @@
   "66de5cd574abe427": "Wyłącz model, aby ukryć go w selektorze modeli.",
   "b6ad307ba765d6f4": "Edytuj nazwę i opcje",
   "6dd647ab5f06aad0": "Argumenty uruchamiania",
-  "73bd4689ed33c473": "Account directory",
   "edc61db5a86061b3": "Automatyczne kompaktowanie po",
   "7fd508716da071e1": "Kompaktuj bezczynne wątki",
   "a1ec7bc698dcd42b": "Adres URL serwera",
@@ -10336,7 +10275,6 @@
   "2d451f6a5f3aa80f": "Adres e-mail konta Atlassian",
   "c70da95957fbc4d7": "Token API",
   "1d089571ab447acf": "Token",
-  "a0dce04008001274": "Account-specific Claude config directory. Keeps this login separate while sharing conversations and settings from the CLAUDE_CONFIG_DIR path.",
   "b0da3250ca08b8a4": "Wymagany razem z projektem.",
   "da416e6391e24b47": "Z ACP Registry, na przykład devin.",
   "fcbc7f7fe0d10ae4": "Uruchamiany zamiast programu z rejestru.",
@@ -12525,9 +12463,8 @@
   "712489f7d888b1d7": "Dźwięk przechwytywania",
   "6cd876a197a18762": "Błysk przy przechwytywaniu",
   "5984818f07f6decd": "Animacje przechwytywania",
-  "146d6c45267caf84": "agents cli codex claude cursor grok fx kiro opencode antigravity deepseek harness dsh google sign in sign out install subscription instances authentication api key models configuration binary path config directory codex_home shadow home endpoint arguments environment variables display name accent color custom favorite hidden auto compact native sessions import resume",
   "b4b040ea31e8cc1f": "Pokaż w sekcji Użycie",
-  "f6457c64a3cc42bc": "agenci cli codex claude cursor grok fx kiro opencode github copilot antigravity google zaloguj się wyloguj się instalacja subskrypcja instancje uwierzytelnianie klucz api modele konfiguracja ścieżka binarna katalog konfiguracji codex_home shadow home punkt końcowy argumenty zmienne środowiskowe nazwa wyświetlana kolor akcentu własne ulubione ukryte auto compact natywne sesje import wznów",
+  "75bd8934920483f4": "agents cli codex claude cursor grok fx kiro opencode github copilot antigravity deepseek harness dsh google sign in sign out install subscription instances authentication api key models configuration binary path config directory codex_home shadow home endpoint arguments environment variables display name accent color custom favorite hidden auto compact native sessions import resume",
   "6979c1e59fade2f9": "Źródła użycia",
   "a1a6a5996a7a0957": "użycie dostawcy CLIProxyAPI CLI proxy hub HTTP limit subskrypcja limity klucz zarządzania token bearer dodaj edytuj usuń",
   "9064800223f7e641": "Generatory tekstu",
@@ -13897,21 +13834,8 @@
   "a0a40e4f3b7652dd": [["label"], ": wpisy"],
   "6bfbb7478e35f0f6": "słownik",
   "08af79b31299d04c": [
-    {
-      "i": 1,
-      "v": "v"
-    },
-    {
-      "t": "span",
-      "i": 2,
-      "c": [
-        " przez ",
-        {
-          "i": 3,
-          "v": "v"
-        }
-      ]
-    }
+    { "i": 1, "v": "v" },
+    { "t": "span", "i": 2, "c": [" przez ", { "i": 3, "v": "v" }] }
   ],
   "1d39176684bf17b3": "Nie udało się wstawić instrukcji umiejętności. Wybierz kompletny, czytelny lokalny plik umiejętności.",
   "c626556267b04869": "Nie wysłano podyktowanej wiadomości. Zabezpiecz lub usuń klucze w pierwotnej wersji roboczej i wyślij ponownie.",
@@ -13929,14 +13853,7 @@
   "639231705b9eebf8": "Wybrany login nie jest już zalogowany, więc używane jest konto domyślne.",
   "cdea84304882e4b6": ["Login, jako który odczytywane i zapisywane są pull requesty w ", ["repository"], ". Domyślne podąża za właścicielem ", ["owner"], " w ustawieniach Kontroli wersji."],
   "a21254b9f28477f8": ["Konto ", ["label"], " dla ", ["repository"]],
-  "ee6b90e6f14ca6b5": [
-    "Domyślne (",
-    {
-      "t": "RedactedLogin",
-      "i": 1
-    },
-    ")"
-  ],
+  "ee6b90e6f14ca6b5": ["Domyślne (", { "t": "RedactedLogin", "i": 1 }, ")"],
   "affaa9baf4210546": "Domyślne",
   "9074ac3bf0bf490a": ["Ten login nie jest już zalogowany, więc ", { "i": 1, "v": "v" }, " używa konta domyślnego."],
   "4e1b110c75783939": "Usuń nadpisanie",

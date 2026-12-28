@@ -1,18 +1,13 @@
-import {
-  type OrchestrationV2ThreadShell,
-  type PreviewSessionSnapshot,
-  ProjectId,
-  ProviderInstanceId,
-  RunId,
-  RuntimeRequestId,
-  type TerminalSummary,
-  ThreadId,
-} from "@t3tools/contracts";
+import { ProjectId, RunId, RuntimeRequestId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { OrchestrationV2ThreadShell } from "@t3tools/contracts/orchestrationV2";
+import type { PreviewSessionSnapshot } from "@t3tools/contracts/preview";
+import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import type { TerminalSummary } from "@t3tools/contracts/terminal";
 import { assert, describe, it } from "@effect/vitest";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Ref from "effect/Ref";
-import { TestClock } from "effect/testing";
+import * as TestClock from "effect/testing/TestClock";
 
 import * as IdleResourceReleaseService from "./IdleResourceReleaseService.ts";
 

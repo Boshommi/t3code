@@ -2973,10 +2973,7 @@
   "716ef26e12985ba7": [["count", "plural", { "=1": "Contexto de terminal caducado omitido del mensaje", "other": "Contextos de terminal caducados omitidos del mensaje" }]],
   "6aed0a2e75355ad4": [["count", "plural", { "=1": "Vuelve a añadirlo si quieres incluir esa salida de la terminal.", "other": "Vuelve a añadirlos si quieres incluir esa salida de la terminal." }]],
   "0fd35563b422c75d": "Failed to create a new worktree.",
-  "39c5ebe30967e6f4": [
-    ["_gt_1"],
-    " Turn off \"Start from origin\" to use your local branch instead."
-  ],
+  "39c5ebe30967e6f4": [["_gt_1"], " Turn off \"Start from origin\" to use your local branch instead."],
   "9d59aa4eedcd3496": "Could not create worktree",
   "145baffff9aafcf6": "Inicia un chat nuevo para cambiar de proveedor",
   "7b703205a4518826": "Este hilo no permite cambiar de proveedor una vez iniciado.",
@@ -4628,7 +4625,6 @@
   "0a4cf0287cf73528": "Cerrar stash",
   "3c51ba8c9b444cd9": "Prompts en el stash",
   "8fcbb4ede44956b3": ["Restaurar el prompt del stash: ", ["snippet"]],
-  "8f629b89edf71eeb": [["count", "plural", { "one": ["guardando ", ["count"], " imagen…"], "other": ["guardando ", ["count"], " imágenes…"] }]],
   "22af3201c266f61c": [["count", "plural", { "one": [["count"], " imagen descartada"], "other": [["count"], " imágenes descartadas"] }]],
   "2835d616ab00b6b4": "Eliminar el prompt del stash",
   "ba51fc72b9110bac": "Copiar todo a",
@@ -5757,36 +5753,9 @@
   "742ce4cd7cd769fd": "Algunos adjuntos no se restauraron",
   "6ca648b265e746d8": "Puede que la entrada del stash vuelva",
   "cd9c131e64cb3194": "No se guardó la eliminación, así que este prompt podría volver a aparecer. Inténtalo de nuevo.",
-  "89b2e0248d1aa9ef": [
-    [
-      "count",
-      "plural",
-      {
-        "one": [["count"], " prompt with uploaded files stayed here."],
-        "other": [["count"], " prompts with uploaded files stayed here."]
-      }
-    ]
-  ],
-  "51260817f8baa2fe": [
-    [
-      "count",
-      "plural",
-      {
-        "one": [["count"], " prompt could not be copied."],
-        "other": [["count"], " prompts could not be copied."]
-      }
-    ]
-  ],
-  "d05aa6dbd639d051": [
-    [
-      "count",
-      "plural",
-      {
-        "one": ["Copied ", ["count"], " stashed prompt to ", ["environment"]],
-        "other": ["Copied ", ["count"], " stashed prompts to ", ["environment"]]
-      }
-    ]
-  ],
+  "89b2e0248d1aa9ef": [["count", "plural", { "one": [["count"], " prompt with uploaded files stayed here."], "other": [["count"], " prompts with uploaded files stayed here."] }]],
+  "51260817f8baa2fe": [["count", "plural", { "one": [["count"], " prompt could not be copied."], "other": [["count"], " prompts could not be copied."] }]],
+  "d05aa6dbd639d051": [["count", "plural", { "one": ["Copied ", ["count"], " stashed prompt to ", ["environment"]], "other": ["Copied ", ["count"], " stashed prompts to ", ["environment"]] }]],
   "fca93266dde179b4": "Protege o elimina las claves pendientes antes de guardar el borrador.",
   "b345a9b725d6628f": "Vuelve a guardarlo en el stash cuando se resuelva su chip.",
   "eb62502ae9bd9efb": "Aún se está comprimiendo una imagen pegada.",
@@ -5802,13 +5771,6 @@
   "c5e3b93b2b397f27": "El almacenamiento del navegador no está disponible, así que este stash solo se guarda en memoria durante esta sesión.",
   "1586b1f2961d2466": "Prompt guardado en el stash",
   "a21d680b7ee9d112": "El borrador más reciente se quedó en el compositor.",
-  "261365d87de40a75": [
-    [
-      "count",
-      "plural",
-      { "one": ["Ese prompt se restauró o eliminó antes de que terminara de guardarse ", ["count"], " imagen. Vuelve a adjuntarla si aún la necesitas."], "other": ["Ese prompt se restauró o eliminó antes de que terminaran de guardarse ", ["count"], " imágenes. Vuelve a adjuntarlas si aún las necesitas."] }
-    ]
-  ],
   "c9cebcbb002b8170": "Mantener los adjuntos en esta máquina",
   "57c5c4fe882f1167": "Quita los adjuntos antes de elegir el enrutamiento automático y adjúntalos en la máquina seleccionada.",
   "f7f2709e6c390635": "No se pudo cambiar de máquina",
@@ -7193,17 +7155,7 @@
   "ec4bf0bce12d6b9c": "Vinculando...",
   "3e42814d5a07cf27": "Vincular",
   "2fa87a620c5db1e0": "Vincular pull request",
-  "d623762e04508b76": [
-    {
-      "i": 1,
-      "v": "v"
-    },
-    " quiere fusionar en ",
-    {
-      "i": 2,
-      "v": "v"
-    }
-  ],
+  "d623762e04508b76": [{ "i": 1, "v": "v" }, " quiere fusionar en ", { "i": 2, "v": "v" }],
   "0c29d9cc83d6b7a4": "No se pudo guardar el acceso de los mantenedores",
   "0132728080519974": ["No se pudo copiar el enlace de la ", ["term", "select", { "cr": "solicitud de cambios", "mr": "MR", "other": "PR" }]],
   "df7748381aa2e73b": ["No se pudo copiar el número de la ", ["term", "select", { "cr": "solicitud de cambios", "mr": "MR", "other": "PR" }]],
@@ -7746,14 +7698,7 @@
   "90084d8fffa782d8": "Vinculada por ti",
   "d7ed527e069220cf": "Creada desde este hilo",
   "8f6d43742110dd63": "Vinculada por el agente",
-  "a3d03da7c8b9912e": [
-    "vinculada",
-    " ",
-    {
-      "i": 1,
-      "v": "v"
-    }
-  ],
+  "a3d03da7c8b9912e": ["vinculada", " ", { "i": 1, "v": "v" }],
   "3b86a20ad2f01d95": "Encontrada en la pila",
   "edd5611a96a67013": "Descartada",
   "3d6039f3e56f6448": "Esperando el estado del host",
@@ -8207,16 +8152,7 @@
   "e05df18a60c4310e": "Política compartida",
   "1a242d5421628927": "Controla si el trabajo en segundo plano puede ejecutarse cuando vence un intervalo suscrito.",
   "77fdf9a4e5c0285d": "Actualiza en segundo plano el estado de las ramas remotas.",
-  "f611fca39aa67e8f": [
-    [
-      "count",
-      "plural",
-      {
-        "one": "segundo",
-        "other": "segundos"
-      }
-    ]
-  ],
+  "f611fca39aa67e8f": [["count", "plural", { "one": "segundo", "other": "segundos" }]],
   "ec045fc4902f8611": "Intervalo de estado de los proveedores",
   "bae66b38e31db722": "Actualiza la disponibilidad, las versiones y el estado de autenticación de los proveedores. Las actualizaciones del catálogo de modelos siguen a las comprobaciones de actualización de proveedores.",
   "4105164e21ea3baf": "Monitor de energía del host",
@@ -9661,7 +9597,6 @@
   "66de5cd574abe427": "Desactiva un modelo para ocultarlo en el selector de modelos.",
   "b6ad307ba765d6f4": "Editar nombre y opciones",
   "6dd647ab5f06aad0": "Argumentos de inicio",
-  "73bd4689ed33c473": "Account directory",
   "edc61db5a86061b3": "Compactar automáticamente tras",
   "7fd508716da071e1": "Compactar hilos inactivos",
   "a1ec7bc698dcd42b": "URL del servidor",
@@ -9671,7 +9606,6 @@
   "2d451f6a5f3aa80f": "Correo de la cuenta de Atlassian",
   "c70da95957fbc4d7": "Token de API",
   "1d089571ab447acf": "Token",
-  "a0dce04008001274": "Account-specific Claude config directory. Keeps this login separate while sharing conversations and settings from the CLAUDE_CONFIG_DIR path.",
   "b0da3250ca08b8a4": "Se necesita junto con el proyecto.",
   "da416e6391e24b47": "Del ACP Registry, como devin.",
   "fcbc7f7fe0d10ae4": "Se ejecuta en lugar del programa del registro.",
@@ -11839,9 +11773,8 @@
   "712489f7d888b1d7": "Sonido de captura",
   "6cd876a197a18762": "Destello de captura",
   "5984818f07f6decd": "Animaciones de captura",
-  "146d6c45267caf84": "agentes cli codex claude cursor grok fx kiro opencode antigravity google iniciar sesión cerrar sesión instalar suscripción instancias autenticación clave de api modelos configuración binario ruta directorio de configuración codex_home shadow home endpoint argumentos variables de entorno nombre visible color de acento personalizado favorito oculto compactación automática sesiones nativas importar reanudar deepseek harness dsh",
   "b4b040ea31e8cc1f": "Mostrar en Uso",
-  "f6457c64a3cc42bc": "agentes cli codex claude cursor grok fx kiro opencode github copilot antigravity google iniciar sesión cerrar sesión instalar suscripción instancias autenticación clave de api modelos configuración binario ruta directorio de configuración codex_home shadow home endpoint argumentos variables de entorno nombre visible color de acento personalizado favorito oculto compactación automática sesiones nativas importar reanudar",
+  "75bd8934920483f4": "agents cli codex claude cursor grok fx kiro opencode github copilot antigravity deepseek harness dsh google sign in sign out install subscription instances authentication api key models configuration binary path config directory codex_home shadow home endpoint arguments environment variables display name accent color custom favorite hidden auto compact native sessions import resume",
   "6979c1e59fade2f9": "Fuentes de uso",
   "a1a6a5996a7a0957": "proveedores fuentes de uso CLIProxyAPI proxy de CLI hub HTTP cuota suscripción límites clave de gestión token de portador añadir editar quitar",
   "9064800223f7e641": "Generadores de texto",
@@ -13080,21 +13013,8 @@
   "a0a40e4f3b7652dd": ["Entradas del ", ["label"]],
   "6bfbb7478e35f0f6": "diccionario",
   "08af79b31299d04c": [
-    {
-      "i": 1,
-      "v": "v"
-    },
-    {
-      "t": "span",
-      "i": 2,
-      "c": [
-        " a través de ",
-        {
-          "i": 3,
-          "v": "v"
-        }
-      ]
-    }
+    { "i": 1, "v": "v" },
+    { "t": "span", "i": 2, "c": [" a través de ", { "i": 3, "v": "v" }] }
   ],
   "1d39176684bf17b3": "No se pudieron insertar las instrucciones de la habilidad. Elige un archivo de habilidad local completo y legible.",
   "c626556267b04869": "No se envió el dictado. Guarda de forma segura o elimina las claves del borrador original y vuelve a enviarlo.",
@@ -13112,14 +13032,7 @@
   "639231705b9eebf8": "El inicio de sesión elegido ya no está activo, así que se usa la cuenta predeterminada.",
   "cdea84304882e4b6": ["El inicio de sesión con el que se leen y escriben las pull requests de ", ["repository"], ". Predeterminado sigue al propietario ", ["owner"], " en la configuración de Control de versiones."],
   "a21254b9f28477f8": ["Cuenta de ", ["label"], " para ", ["repository"]],
-  "ee6b90e6f14ca6b5": [
-    "Predeterminada (",
-    {
-      "t": "RedactedLogin",
-      "i": 1
-    },
-    ")"
-  ],
+  "ee6b90e6f14ca6b5": ["Predeterminada (", { "t": "RedactedLogin", "i": 1 }, ")"],
   "affaa9baf4210546": "Predeterminada",
   "9074ac3bf0bf490a": ["Este inicio de sesión ya no está activo, así que ", { "i": 1, "v": "v" }, " usa la cuenta predeterminada."],
   "4e1b110c75783939": "Quitar anulación",

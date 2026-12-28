@@ -2937,10 +2937,7 @@
   "716ef26e12985ba7": [["count", "plural", { "=1": "Contexto expirado do terminal omitido da mensagem", "other": "Contextos expirados do terminal omitidos da mensagem" }]],
   "6aed0a2e75355ad4": [["count", "plural", { "=1": "Adicione-o de novo se quiser incluir essa saída do terminal.", "other": "Adicione-os de novo se quiser incluir essa saída do terminal." }]],
   "0fd35563b422c75d": "Failed to create a new worktree.",
-  "39c5ebe30967e6f4": [
-    ["_gt_1"],
-    " Turn off \"Start from origin\" to use your local branch instead."
-  ],
+  "39c5ebe30967e6f4": [["_gt_1"], " Turn off \"Start from origin\" to use your local branch instead."],
   "9d59aa4eedcd3496": "Could not create worktree",
   "145baffff9aafcf6": "Inicie um novo chat para trocar de provedor",
   "7b703205a4518826": "Esta thread não permite trocar de provedor depois de iniciada.",
@@ -4592,7 +4589,6 @@
   "0a4cf0287cf73528": "Fechar guardados",
   "3c51ba8c9b444cd9": "Prompts guardados",
   "8fcbb4ede44956b3": ["Restaurar prompt guardado: ", ["snippet"]],
-  "8f629b89edf71eeb": [["count", "plural", { "one": ["salvando ", ["count"], " imagem…"], "other": ["salvando ", ["count"], " imagens…"] }]],
   "22af3201c266f61c": [["count", "plural", { "one": [["count"], " imagem descartada"], "other": [["count"], " imagens descartadas"] }]],
   "2835d616ab00b6b4": "Excluir prompt guardado",
   "ba51fc72b9110bac": "Copiar tudo para",
@@ -5715,36 +5711,9 @@
   "742ce4cd7cd769fd": "Alguns anexos não foram restaurados",
   "6ca648b265e746d8": "O item guardado pode voltar",
   "cd9c131e64cb3194": "A exclusão não foi salva, então este prompt pode reaparecer. Tente novamente.",
-  "89b2e0248d1aa9ef": [
-    [
-      "count",
-      "plural",
-      {
-        "one": [["count"], " prompt with uploaded files stayed here."],
-        "other": [["count"], " prompts with uploaded files stayed here."]
-      }
-    ]
-  ],
-  "51260817f8baa2fe": [
-    [
-      "count",
-      "plural",
-      {
-        "one": [["count"], " prompt could not be copied."],
-        "other": [["count"], " prompts could not be copied."]
-      }
-    ]
-  ],
-  "d05aa6dbd639d051": [
-    [
-      "count",
-      "plural",
-      {
-        "one": ["Copied ", ["count"], " stashed prompt to ", ["environment"]],
-        "other": ["Copied ", ["count"], " stashed prompts to ", ["environment"]]
-      }
-    ]
-  ],
+  "89b2e0248d1aa9ef": [["count", "plural", { "one": [["count"], " prompt with uploaded files stayed here."], "other": [["count"], " prompts with uploaded files stayed here."] }]],
+  "51260817f8baa2fe": [["count", "plural", { "one": [["count"], " prompt could not be copied."], "other": [["count"], " prompts could not be copied."] }]],
+  "d05aa6dbd639d051": [["count", "plural", { "one": ["Copied ", ["count"], " stashed prompt to ", ["environment"]], "other": ["Copied ", ["count"], " stashed prompts to ", ["environment"]] }]],
   "fca93266dde179b4": "Proteja ou remova as chaves pendentes antes de guardar o rascunho.",
   "b345a9b725d6628f": "Guarde novamente quando o chip carregar.",
   "eb62502ae9bd9efb": "Ainda comprimindo uma imagem colada.",
@@ -5760,13 +5729,6 @@
   "c5e3b93b2b397f27": "O armazenamento do navegador não está disponível, então estes guardados ficam só na memória durante esta sessão.",
   "1586b1f2961d2466": "Prompt guardado",
   "a21d680b7ee9d112": "O rascunho mais recente ficou no compositor.",
-  "261365d87de40a75": [
-    [
-      "count",
-      "plural",
-      { "one": ["Esse prompt foi restaurado ou excluído antes de ", ["count"], " imagem terminar de ser salva. Anexe-a novamente se ainda precisar dela."], "other": ["Esse prompt foi restaurado ou excluído antes de ", ["count"], " imagens terminarem de ser salvas. Anexe-as novamente se ainda precisar delas."] }
-    ]
-  ],
   "c9cebcbb002b8170": "Manter os anexos nesta máquina",
   "57c5c4fe882f1167": "Remova os anexos antes de escolher o roteamento automático e depois anexe-os na máquina selecionada.",
   "f7f2709e6c390635": "Não foi possível trocar de máquina",
@@ -7153,17 +7115,7 @@
   "ec4bf0bce12d6b9c": "Vinculando...",
   "3e42814d5a07cf27": "Vincular",
   "2fa87a620c5db1e0": "Vincular pull request",
-  "d623762e04508b76": [
-    {
-      "i": 1,
-      "v": "v"
-    },
-    " quer mesclar em ",
-    {
-      "i": 2,
-      "v": "v"
-    }
-  ],
+  "d623762e04508b76": [{ "i": 1, "v": "v" }, " quer mesclar em ", { "i": 2, "v": "v" }],
   "0c29d9cc83d6b7a4": "Não foi possível salvar o acesso dos mantenedores",
   "0132728080519974": ["Falha ao copiar o link ", ["term", "select", { "cr": "da solicitação de alteração", "mr": "do MR", "other": "do PR" }]],
   "df7748381aa2e73b": ["Falha ao copiar o número ", ["term", "select", { "cr": "da solicitação de alteração", "mr": "do MR", "other": "do PR" }]],
@@ -7707,14 +7659,7 @@
   "90084d8fffa782d8": "Vinculado por você",
   "d7ed527e069220cf": "Criado a partir desta thread",
   "8f6d43742110dd63": "Vinculado pelo agente",
-  "a3d03da7c8b9912e": [
-    "vinculado",
-    " ",
-    {
-      "i": 1,
-      "v": "v"
-    }
-  ],
+  "a3d03da7c8b9912e": ["vinculado", " ", { "i": 1, "v": "v" }],
   "3b86a20ad2f01d95": "Encontrado na pilha",
   "edd5611a96a67013": "Dispensado",
   "3d6039f3e56f6448": "Aguardando o estado do host",
@@ -8168,16 +8113,7 @@
   "e05df18a60c4310e": "Política compartilhada",
   "1a242d5421628927": "Controla se o trabalho em segundo plano pode rodar depois que um intervalo inscrito dispara.",
   "77fdf9a4e5c0285d": "Atualiza o status dos branches remotos em segundo plano.",
-  "f611fca39aa67e8f": [
-    [
-      "count",
-      "plural",
-      {
-        "one": "segundo",
-        "other": "segundos"
-      }
-    ]
-  ],
+  "f611fca39aa67e8f": [["count", "plural", { "one": "segundo", "other": "segundos" }]],
   "ec045fc4902f8611": "Intervalo de saúde dos provedores",
   "bae66b38e31db722": "Atualiza a disponibilidade, as versões e o estado de autenticação dos provedores. As atualizações do catálogo de modelos seguem as verificações de atualização dos provedores.",
   "4105164e21ea3baf": "Monitor de energia do host",
@@ -9622,7 +9558,6 @@
   "66de5cd574abe427": "Desative um modelo para ocultá-lo no seletor de modelos.",
   "b6ad307ba765d6f4": "Editar nome e opções",
   "6dd647ab5f06aad0": "Argumentos de inicialização",
-  "73bd4689ed33c473": "Account directory",
   "edc61db5a86061b3": "Compactar automaticamente após",
   "7fd508716da071e1": "Compactar threads ociosas",
   "a1ec7bc698dcd42b": "URL do servidor",
@@ -9632,7 +9567,6 @@
   "2d451f6a5f3aa80f": "E-mail da conta Atlassian",
   "c70da95957fbc4d7": "Token de API",
   "1d089571ab447acf": "Token",
-  "a0dce04008001274": "Account-specific Claude config directory. Keeps this login separate while sharing conversations and settings from the CLAUDE_CONFIG_DIR path.",
   "b0da3250ca08b8a4": "Necessária junto com o projeto.",
   "da416e6391e24b47": "Do ACP Registry, como devin.",
   "fcbc7f7fe0d10ae4": "Executado no lugar do programa do registro.",
@@ -11801,9 +11735,8 @@
   "712489f7d888b1d7": "Som de captura",
   "6cd876a197a18762": "Flash de captura",
   "5984818f07f6decd": "Animações de captura",
-  "146d6c45267caf84": "agentes cli codex claude cursor grok fx kiro opencode antigravity google entrar sair instalar assinatura instâncias autenticação chave de api modelos configuração caminho do binário diretório de configuração codex_home shadow home endpoint argumentos variáveis de ambiente nome de exibição cor de destaque personalizado favorito oculto compactação automática sessões nativas importar retomar deepseek harness dsh",
   "b4b040ea31e8cc1f": "Mostrar em Uso",
-  "f6457c64a3cc42bc": "agentes cli codex claude cursor grok fx kiro opencode github copilot antigravity google entrar sair instalar assinatura instâncias autenticação chave de api modelos configuração caminho do binário diretório de configuração codex_home shadow home endpoint argumentos variáveis de ambiente nome de exibição cor de destaque personalizado favorito oculto compactação automática sessões nativas importar retomar",
+  "75bd8934920483f4": "agents cli codex claude cursor grok fx kiro opencode github copilot antigravity deepseek harness dsh google sign in sign out install subscription instances authentication api key models configuration binary path config directory codex_home shadow home endpoint arguments environment variables display name accent color custom favorite hidden auto compact native sessions import resume",
   "6979c1e59fade2f9": "Fontes de uso",
   "a1a6a5996a7a0957": "provedores fontes de uso CLIProxyAPI proxy de CLI hub HTTP cota assinatura limites chave de gerenciamento token bearer adicionar editar remover",
   "9064800223f7e641": "Geradores de texto",
@@ -13040,21 +12973,8 @@
   "a0a40e4f3b7652dd": ["Entradas do ", ["label"]],
   "6bfbb7478e35f0f6": "dicionário",
   "08af79b31299d04c": [
-    {
-      "i": 1,
-      "v": "v"
-    },
-    {
-      "t": "span",
-      "i": 2,
-      "c": [
-        " via ",
-        {
-          "i": 3,
-          "v": "v"
-        }
-      ]
-    }
+    { "i": 1, "v": "v" },
+    { "t": "span", "i": 2, "c": [" via ", { "i": 3, "v": "v" }] }
   ],
   "1d39176684bf17b3": "Não foi possível inserir as instruções da habilidade. Escolha um arquivo de habilidade local completo e legível.",
   "c626556267b04869": "O ditado não foi enviado. Proteja ou remova as chaves do rascunho original e envie novamente.",
@@ -13072,14 +12992,7 @@
   "639231705b9eebf8": "O login escolhido não está mais conectado, então a conta padrão é usada.",
   "cdea84304882e4b6": ["O login usado para ler e escrever pull requests em ", ["repository"], ". Padrão segue o proprietário ", ["owner"], " nas configurações de Controle de versão."],
   "a21254b9f28477f8": ["Conta do ", ["label"], " para ", ["repository"]],
-  "ee6b90e6f14ca6b5": [
-    "Padrão (",
-    {
-      "t": "RedactedLogin",
-      "i": 1
-    },
-    ")"
-  ],
+  "ee6b90e6f14ca6b5": ["Padrão (", { "t": "RedactedLogin", "i": 1 }, ")"],
   "affaa9baf4210546": "Padrão",
   "9074ac3bf0bf490a": ["Este login não está mais conectado, então ", { "i": 1, "v": "v" }, " usa a conta padrão."],
   "4e1b110c75783939": "Remover substituição",

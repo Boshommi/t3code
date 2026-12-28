@@ -134,24 +134,27 @@ describe("fork database upgrade", () => {
     }).pipe(Effect.provide(NodeSqliteClient.layer({ filename: ":memory:" }))),
   );
 
-  it.effect("runs upstream's 112 onward on a fork database that recorded 112 PromptStash", () =>
-    Effect.gen(function* () {
-      yield* seedForkDatabase(111, [[112, "PromptStash"]]);
+  it.effect.each([112, 169])(
+    "runs upstream's %i onward on a fork database that recorded PromptStash there",
+    (forkId) =>
+      Effect.gen(function* () {
+        yield* seedForkDatabase(forkId - 1, [[forkId, "PromptStash"]]);
 
-      const executed = yield* runMigrations();
+        const executed = yield* runMigrations();
 
-      assert.deepStrictEqual(
-        executed,
-        migrationManifest.filter(([id]) => id >= 112),
-      );
-      yield* expectUpstreamHistoryWithForkData;
-    }).pipe(Effect.provide(NodeSqliteClient.layer({ filename: ":memory:" }))),
+        assert.deepStrictEqual(
+          executed,
+          migrationManifest.filter(([id]) => id >= forkId),
+        );
+        yield* expectUpstreamHistoryWithForkData;
+      }).pipe(Effect.provide(NodeSqliteClient.layer({ filename: ":memory:" }))),
   );
 
   it.effect.each([
     ["older", 52, [55, "ProjectionThreadSideMessages"], [58, "SomethingElse"]],
     ["newer", 67, [68, "ProjectionThreadSideMessages"], [70, "SomethingElse"]],
     ["112", 111, [112, "PromptStash"], [113, "SomethingElse"]],
+    ["169", 168, [169, "PromptStash"], [170, "SomethingElse"]],
   ] as const)(
     "refuses a %s fork database with migrations it does not recognize",
     ([, migratedThrough, forkRow, unknownRow]) =>

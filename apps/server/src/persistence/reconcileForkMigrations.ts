@@ -23,7 +23,9 @@ const isUpstream53Or54 = (row: MigrationRow) =>
 const isNewForkRow = (row: MigrationRow) =>
   (row.id === 68 && row.name === "ProjectionThreadSideMessages") ||
   (row.id === 69 && row.name === "PromptStash");
-const isNovForkRow = (row: MigrationRow) => row.id === 112 && row.name === "PromptStash";
+// Later builds moved the saved prompts past upstream's newest id at each sync.
+const isMovedForkRow = (row: MigrationRow) =>
+  (row.id === 112 || row.id === 169) && row.name === "PromptStash";
 
 /** The history as startup's fork reconciliation leaves it, or null when startup rejects it. */
 export function reconciledForkHistory(
@@ -42,9 +44,10 @@ export function reconciledForkHistory(
     if (!history.filter((row) => row.id >= 68).every(isNewForkRow)) return null;
     return history.filter((row) => !isNewForkRow(row));
   }
-  if (history.some(isNovForkRow)) {
-    if (!history.filter((row) => row.id >= 112).every(isNovForkRow)) return null;
-    return history.filter((row) => !isNovForkRow(row));
+  const moved = history.find(isMovedForkRow);
+  if (moved !== undefined) {
+    if (!history.filter((row) => row.id >= moved.id).every(isMovedForkRow)) return null;
+    return history.filter((row) => !isMovedForkRow(row));
   }
   return history;
 }

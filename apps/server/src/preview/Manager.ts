@@ -446,7 +446,7 @@ export const make = Effect.gen(function* PreviewManagerMake() {
   );
 
   const listAll: PreviewManager["Service"]["listAll"] = SynchronizedRef.get(stateRef).pipe(
-    Effect.map((state) => Array.from(state.sessions.values(), (session) => session.snapshot)),
+    Effect.map((state) => Array.from(state.sessions.values())),
   );
 
   const requestReveal: PreviewManager["Service"]["requestReveal"] = Effect.fn(

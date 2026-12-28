@@ -3013,10 +3013,7 @@
   "716ef26e12985ba7": [["count", "plural", { "=1": "期限切れのターミナルコンテキストをメッセージから除外しました", "other": "期限切れのターミナルコンテキストをメッセージから除外しました" }]],
   "6aed0a2e75355ad4": [["count", "plural", { "=1": "そのターミナルの出力を含めたい場合は、追加し直してください。", "other": "それらのターミナルの出力を含めたい場合は、追加し直してください。" }]],
   "0fd35563b422c75d": "Failed to create a new worktree.",
-  "39c5ebe30967e6f4": [
-    ["_gt_1"],
-    " Turn off \"Start from origin\" to use your local branch instead."
-  ],
+  "39c5ebe30967e6f4": [["_gt_1"], " Turn off \"Start from origin\" to use your local branch instead."],
   "9d59aa4eedcd3496": "Could not create worktree",
   "145baffff9aafcf6": "プロバイダーを切り替えるには新しいチャットを開始してください",
   "7b703205a4518826": "このスレッドは、開始後にプロバイダーを切り替えることができません。",
@@ -4702,7 +4699,6 @@
   "0a4cf0287cf73528": "退避一覧を閉じる",
   "3c51ba8c9b444cd9": "退避したプロンプト",
   "8fcbb4ede44956b3": ["退避したプロンプトを復元: ", ["snippet"]],
-  "8f629b89edf71eeb": [["count", "plural", { "other": [["count"], " 枚の画像を保存しています…"] }]],
   "22af3201c266f61c": [["count", "plural", { "other": [["count"], " 枚の画像が削除されました"] }]],
   "2835d616ab00b6b4": "退避したプロンプトを削除",
   "ba51fc72b9110bac": "すべてコピー:",
@@ -5833,36 +5829,9 @@
   "742ce4cd7cd769fd": "一部の添付ファイルは復元されませんでした",
   "6ca648b265e746d8": "退避した項目が戻る可能性があります",
   "cd9c131e64cb3194": "削除が保存されなかったため、このプロンプトが再び表示される可能性があります。もう一度お試しください。",
-  "89b2e0248d1aa9ef": [
-    [
-      "count",
-      "plural",
-      {
-        "one": [["count"], " prompt with uploaded files stayed here."],
-        "other": [["count"], " prompts with uploaded files stayed here."]
-      }
-    ]
-  ],
-  "51260817f8baa2fe": [
-    [
-      "count",
-      "plural",
-      {
-        "one": [["count"], " prompt could not be copied."],
-        "other": [["count"], " prompts could not be copied."]
-      }
-    ]
-  ],
-  "d05aa6dbd639d051": [
-    [
-      "count",
-      "plural",
-      {
-        "one": ["Copied ", ["count"], " stashed prompt to ", ["environment"]],
-        "other": ["Copied ", ["count"], " stashed prompts to ", ["environment"]]
-      }
-    ]
-  ],
+  "89b2e0248d1aa9ef": [["count", "plural", { "one": [["count"], " prompt with uploaded files stayed here."], "other": [["count"], " prompts with uploaded files stayed here."] }]],
+  "51260817f8baa2fe": [["count", "plural", { "one": [["count"], " prompt could not be copied."], "other": [["count"], " prompts could not be copied."] }]],
+  "d05aa6dbd639d051": [["count", "plural", { "one": ["Copied ", ["count"], " stashed prompt to ", ["environment"]], "other": ["Copied ", ["count"], " stashed prompts to ", ["environment"]] }]],
   "fca93266dde179b4": "下書きを退避する前に、保留中のキーを保護または削除してください。",
   "b345a9b725d6628f": "チップが確定したら、もう一度退避してください。",
   "eb62502ae9bd9efb": "貼り付けた画像をまだ圧縮しています。",
@@ -5878,7 +5847,6 @@
   "c5e3b93b2b397f27": "ブラウザーのストレージを利用できないため、この退避はこのセッションの間だけメモリに保持されます。",
   "1586b1f2961d2466": "プロンプトを退避しました",
   "a21d680b7ee9d112": "新しい下書きはコンポーザーに残しました。",
-  "261365d87de40a75": [["count", "plural", { "other": [["count"], " 枚の画像の保存が終わる前に、そのプロンプトは復元または削除されました。まだ必要な場合は添付し直してください。"] }]],
   "c9cebcbb002b8170": "添付ファイルをこのマシンに保持",
   "57c5c4fe882f1167": "自動ルーティングを選ぶ前に添付ファイルを削除し、選択したマシンで添付し直してください。",
   "f7f2709e6c390635": "マシンを切り替えられませんでした",
@@ -7795,14 +7763,7 @@
   "90084d8fffa782d8": "あなたがリンク",
   "d7ed527e069220cf": "このスレッドから作成",
   "8f6d43742110dd63": "エージェントがリンク",
-  "a3d03da7c8b9912e": [
-    {
-      "i": 1,
-      "v": "v"
-    },
-    " ",
-    "にリンク"
-  ],
+  "a3d03da7c8b9912e": [{ "i": 1, "v": "v" }, " ", "にリンク"],
   "3b86a20ad2f01d95": "スタックで検出",
   "edd5611a96a67013": "除外済み",
   "3d6039f3e56f6448": "ホストの状態を待っています",
@@ -7824,24 +7785,8 @@
   "4b45e056cfaefaf6": "スレッドから除外",
   "5f029a6440de2840": "リンクされた項目を利用できません",
   "f4c3f09d10b451b3": "スレッドの環境を利用できません。",
-  "d2645d42c8609ac7": [
-    [
-      "count",
-      "plural",
-      {
-        "other": [["count"], " 件リンク済み"]
-      }
-    ]
-  ],
-  "5b244ccb8a5d771e": [
-    [
-      "count",
-      "plural",
-      {
-        "other": [["count"], " 件オープン"]
-      }
-    ]
-  ],
+  "d2645d42c8609ac7": [["count", "plural", { "other": [["count"], " 件リンク済み"] }]],
+  "5b244ccb8a5d771e": [["count", "plural", { "other": [["count"], " 件オープン"] }]],
   "106c1bf3308a8c33": "監視中: チェックの完了、コメントの追加、ブランチの競合が発生するとエージェントが起動します",
   "15a560968264b0ed": "開く",
   "a4e0e1e0bad3dcd8": "リンクされたプルリクエストはありません",
@@ -8292,15 +8237,7 @@
   "e05df18a60c4310e": "共有ポリシー",
   "1a242d5421628927": "購読した間隔が経過した後に、バックグラウンド作業を実行してよいかを制御します。",
   "77fdf9a4e5c0285d": "リモートブランチの状態をバックグラウンドで更新します。",
-  "f611fca39aa67e8f": [
-    [
-      "count",
-      "plural",
-      {
-        "other": "秒"
-      }
-    ]
-  ],
+  "f611fca39aa67e8f": [["count", "plural", { "other": "秒" }]],
   "ec045fc4902f8611": "プロバイダーの状態確認の間隔",
   "bae66b38e31db722": "プロバイダーの利用可否、バージョン、認証状態を更新します。モデルカタログの更新はプロバイダーの更新確認に従います。",
   "4105164e21ea3baf": "ホストの電源モニター",
@@ -9745,7 +9682,6 @@
   "66de5cd574abe427": "モデルをオフにすると、モデルの選択メニューに表示されなくなります。",
   "b6ad307ba765d6f4": "名前とオプションを編集",
   "6dd647ab5f06aad0": "起動引数",
-  "73bd4689ed33c473": "Account directory",
   "edc61db5a86061b3": "自動圧縮のしきい値",
   "7fd508716da071e1": "アイドル状態のスレッドを圧縮",
   "a1ec7bc698dcd42b": "サーバーの URL",
@@ -9755,7 +9691,6 @@
   "2d451f6a5f3aa80f": "Atlassian アカウントのメールアドレス",
   "c70da95957fbc4d7": "API トークン",
   "1d089571ab447acf": "トークン",
-  "a0dce04008001274": "Account-specific Claude config directory. Keeps this login separate while sharing conversations and settings from the CLAUDE_CONFIG_DIR path.",
   "b0da3250ca08b8a4": "プロジェクトと合わせて指定する必要があります。",
   "da416e6391e24b47": "ACP Registry の ID です（例: devin）。",
   "fcbc7f7fe0d10ae4": "レジストリのプログラムの代わりに実行します。",
@@ -11924,9 +11859,8 @@
   "712489f7d888b1d7": "キャプチャのサウンド",
   "6cd876a197a18762": "キャプチャの点滅",
   "5984818f07f6decd": "キャプチャのアニメーション",
-  "146d6c45267caf84": "エージェント CLI Codex Claude Cursor Grok fx Kiro OpenCode Antigravity Google サインイン サインアウト インストール サブスクリプション インスタンス 認証 API キー モデル 構成 バイナリ パス 構成ディレクトリ CODEX_HOME シャドウホーム エンドポイント 引数 環境変数 表示名 アクセントカラー カスタム お気に入り 非表示 自動圧縮 ネイティブセッション インポート 再開 agents deepseek harness dsh",
   "b4b040ea31e8cc1f": "「使用量」に表示",
-  "f6457c64a3cc42bc": "エージェント CLI Codex Claude Cursor Grok fx Kiro OpenCode github copilot Antigravity Google サインイン サインアウト インストール サブスクリプション インスタンス 認証 API キー モデル 構成 バイナリ パス 構成ディレクトリ CODEX_HOME シャドウホーム エンドポイント 引数 環境変数 表示名 アクセントカラー カスタム お気に入り 非表示 自動圧縮 ネイティブセッション インポート 再開 agents",
+  "75bd8934920483f4": "agents cli codex claude cursor grok fx kiro opencode github copilot antigravity deepseek harness dsh google sign in sign out install subscription instances authentication api key models configuration binary path config directory codex_home shadow home endpoint arguments environment variables display name accent color custom favorite hidden auto compact native sessions import resume",
   "6979c1e59fade2f9": "使用量ソース",
   "a1a6a5996a7a0957": "使用量 プロバイダー ソース CLIProxyAPI CLI プロキシ ハブ HTTP クォータ サブスクリプション 上限 管理キー Bearer トークン 追加 編集 削除 usage providers",
   "9064800223f7e641": "テキスト生成",
@@ -13167,22 +13101,8 @@
   "a0a40e4f3b7652dd": [["label"], "の項目"],
   "6bfbb7478e35f0f6": "辞書",
   "08af79b31299d04c": [
-    {
-      "i": 1,
-      "v": "v"
-    },
-    {
-      "t": "span",
-      "i": 2,
-      "c": [
-        " (",
-        {
-          "i": 3,
-          "v": "v"
-        },
-        " 経由)"
-      ]
-    }
+    { "i": 1, "v": "v" },
+    { "t": "span", "i": 2, "c": [" (", { "i": 3, "v": "v" }, " 経由)"] }
   ],
   "1d39176684bf17b3": "スキルの指示を挿入できませんでした。読み取り可能な完全なローカルスキルファイルを選択してください。",
   "c626556267b04869": "音声入力は送信されませんでした。元の下書きのキーを安全に保存するか削除してから、もう一度送信してください。",
@@ -13200,14 +13120,7 @@
   "639231705b9eebf8": "選択したログインはサインインしていないため、デフォルトのアカウントを使用します。",
   "cdea84304882e4b6": [["repository"], " のプルリクエストを読み書きするログインです。デフォルトはソース管理設定の ", ["owner"], " オーナーの設定に従います。"],
   "a21254b9f28477f8": [["repository"], " の ", ["label"], " アカウント"],
-  "ee6b90e6f14ca6b5": [
-    "デフォルト（",
-    {
-      "t": "RedactedLogin",
-      "i": 1
-    },
-    "）"
-  ],
+  "ee6b90e6f14ca6b5": ["デフォルト（", { "t": "RedactedLogin", "i": 1 }, "）"],
   "affaa9baf4210546": "デフォルト",
   "9074ac3bf0bf490a": ["このログインはサインインしていないため、", { "i": 1, "v": "v" }, " はデフォルトのアカウントを使用します。"],
   "4e1b110c75783939": "上書きを解除",

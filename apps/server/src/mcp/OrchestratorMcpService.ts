@@ -2242,23 +2242,9 @@ const make = Effect.gen(function* () {
       })
       .pipe(Effect.mapError(threadManagementFailure));
 
-  const resolveTargetRechecking = (
-    requested: Parameters<typeof resolveTarget>[0] & {
-      readonly cwd: string | undefined;
-      readonly balanceAccounts?: AccountBalancing;
-    },
+  const recheckTarget = (
+    input: Parameters<typeof resolveTarget>[0] & { readonly cwd: string | undefined },
   ) => {
-    // A receipt replay keeps the account the accepted command already chose.
-    const input =
-      requested.skipProjectEnablementFilter === true
-        ? requested
-        : {
-            ...requested,
-            target:
-              requested.balanceAccounts === undefined
-                ? followParentAccount(requested)
-                : balanceDelegatedAccount({ ...requested, ...requested.balanceAccounts }),
-          };
     const instanceId =
       input.target?.providerInstanceId ??
       (input.target?.driverKind === undefined
@@ -2299,6 +2285,24 @@ const make = Effect.gen(function* () {
       ),
     );
   };
+
+  const resolveTargetRechecking = (
+    requested: Parameters<typeof recheckTarget>[0] & {
+      readonly balanceAccounts?: AccountBalancing;
+    },
+  ) =>
+    recheckTarget(
+      // A receipt replay keeps the account the accepted command already chose.
+      requested.skipProjectEnablementFilter === true
+        ? requested
+        : {
+            ...requested,
+            target:
+              requested.balanceAccounts === undefined
+                ? followParentAccount(requested)
+                : balanceDelegatedAccount({ ...requested, ...requested.balanceAccounts }),
+          },
+    );
 
   /**
    * The user's top starred model on this instance, else their top visible model. With every model

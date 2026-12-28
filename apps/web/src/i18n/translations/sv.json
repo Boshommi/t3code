@@ -2743,10 +2743,7 @@
   "716ef26e12985ba7": [["count", "plural", { "=1": "Utgången terminalkontext utelämnades från meddelandet", "other": "Utgångna terminalkontexter utelämnades från meddelandet" }]],
   "6aed0a2e75355ad4": [["count", "plural", { "=1": "Lägg till den igen om du vill ta med terminalutdatan.", "other": "Lägg till dem igen om du vill ta med terminalutdatan." }]],
   "0fd35563b422c75d": "Failed to create a new worktree.",
-  "39c5ebe30967e6f4": [
-    ["_gt_1"],
-    " Turn off \"Start from origin\" to use your local branch instead."
-  ],
+  "39c5ebe30967e6f4": [["_gt_1"], " Turn off \"Start from origin\" to use your local branch instead."],
   "9d59aa4eedcd3496": "Could not create worktree",
   "145baffff9aafcf6": "Starta en ny chatt för att byta leverantör",
   "7b703205a4518826": "Den här tråden stöder inte byte av leverantör efter att den har startat.",
@@ -4386,7 +4383,6 @@
   "0a4cf0287cf73528": "Stäng undanlagda promptar",
   "3c51ba8c9b444cd9": "Undanlagda promptar",
   "8fcbb4ede44956b3": ["Återställ undanlagd prompt: ", ["snippet"]],
-  "8f629b89edf71eeb": [["count", "plural", { "one": ["sparar ", ["count"], " bild…"], "other": ["sparar ", ["count"], " bilder…"] }]],
   "22af3201c266f61c": [["count", "plural", { "one": [["count"], " bild togs bort"], "other": [["count"], " bilder togs bort"] }]],
   "2835d616ab00b6b4": "Ta bort undanlagd prompt",
   "ba51fc72b9110bac": "Kopiera alla till",
@@ -5516,36 +5512,9 @@
   "742ce4cd7cd769fd": "Vissa bilagor återställdes inte",
   "6ca648b265e746d8": "Den undanlagda prompten kan komma tillbaka",
   "cd9c131e64cb3194": "Borttagningen sparades inte, så den här prompten kan dyka upp igen. Försök igen.",
-  "89b2e0248d1aa9ef": [
-    [
-      "count",
-      "plural",
-      {
-        "one": [["count"], " prompt with uploaded files stayed here."],
-        "other": [["count"], " prompts with uploaded files stayed here."]
-      }
-    ]
-  ],
-  "51260817f8baa2fe": [
-    [
-      "count",
-      "plural",
-      {
-        "one": [["count"], " prompt could not be copied."],
-        "other": [["count"], " prompts could not be copied."]
-      }
-    ]
-  ],
-  "d05aa6dbd639d051": [
-    [
-      "count",
-      "plural",
-      {
-        "one": ["Copied ", ["count"], " stashed prompt to ", ["environment"]],
-        "other": ["Copied ", ["count"], " stashed prompts to ", ["environment"]]
-      }
-    ]
-  ],
+  "89b2e0248d1aa9ef": [["count", "plural", { "one": [["count"], " prompt with uploaded files stayed here."], "other": [["count"], " prompts with uploaded files stayed here."] }]],
+  "51260817f8baa2fe": [["count", "plural", { "one": [["count"], " prompt could not be copied."], "other": [["count"], " prompts could not be copied."] }]],
+  "d05aa6dbd639d051": [["count", "plural", { "one": ["Copied ", ["count"], " stashed prompt to ", ["environment"]], "other": ["Copied ", ["count"], " stashed prompts to ", ["environment"]] }]],
   "fca93266dde179b4": "Skydda eller ta bort väntande nycklar innan du lägger undan utkastet.",
   "b345a9b725d6628f": "Lägg undan igen när dess etikett har lästs in.",
   "eb62502ae9bd9efb": "Komprimerar fortfarande en inklistrad bild.",
@@ -5561,9 +5530,6 @@
   "c5e3b93b2b397f27": "Webbläsarens lagring är inte tillgänglig, så undanlagda promptar finns bara i minnet under den här sessionen.",
   "1586b1f2961d2466": "Prompten har lagts undan",
   "a21d680b7ee9d112": "Det nyare utkastet behölls i redigeraren.",
-  "261365d87de40a75": [
-    ["count", "plural", { "one": ["Prompten återställdes eller togs bort innan ", ["count"], " bild hade sparats. Bifoga den igen om du fortfarande behöver den."], "other": ["Prompten återställdes eller togs bort innan ", ["count"], " bilder hade sparats. Bifoga dem igen om du fortfarande behöver dem."] }]
-  ],
   "c9cebcbb002b8170": "Behåll bilagorna på den här datorn",
   "57c5c4fe882f1167": "Ta bort bilagorna innan du väljer automatisk routning och bifoga dem sedan på den valda datorn.",
   "f7f2709e6c390635": "Kunde inte byta dator",
@@ -6948,17 +6914,7 @@
   "ec4bf0bce12d6b9c": "Länkar...",
   "3e42814d5a07cf27": "Länka",
   "2fa87a620c5db1e0": "Länka pull request",
-  "d623762e04508b76": [
-    {
-      "i": 1,
-      "v": "v"
-    },
-    " vill merga in i ",
-    {
-      "i": 2,
-      "v": "v"
-    }
-  ],
+  "d623762e04508b76": [{ "i": 1, "v": "v" }, " vill merga in i ", { "i": 2, "v": "v" }],
   "0c29d9cc83d6b7a4": "Kunde inte spara underhållaråtkomst",
   "0132728080519974": ["Kunde inte kopiera länken till ", ["term", "select", { "cr": "ändringsbegäran", "mr": "MR:en", "other": "PR:en" }]],
   "df7748381aa2e73b": ["Kunde inte kopiera numret på ", ["term", "select", { "cr": "ändringsbegäran", "mr": "MR:en", "other": "PR:en" }]],
@@ -7490,14 +7446,7 @@
   "90084d8fffa782d8": "Länkad av dig",
   "d7ed527e069220cf": "Skapad från den här tråden",
   "8f6d43742110dd63": "Länkad av agenten",
-  "a3d03da7c8b9912e": [
-    "länkad",
-    " ",
-    {
-      "i": 1,
-      "v": "v"
-    }
-  ],
+  "a3d03da7c8b9912e": ["länkad", " ", { "i": 1, "v": "v" }],
   "3b86a20ad2f01d95": "Hittad i stacken",
   "edd5611a96a67013": "Avfärdad",
   "3d6039f3e56f6448": "Väntar på värdens status",
@@ -7948,16 +7897,7 @@
   "e05df18a60c4310e": "Delad policy",
   "1a242d5421628927": "Styr om bakgrundsarbete får köras efter att ett prenumererat intervall har utlösts.",
   "77fdf9a4e5c0285d": "Uppdatera status för fjärrgrenar i bakgrunden.",
-  "f611fca39aa67e8f": [
-    [
-      "count",
-      "plural",
-      {
-        "one": "sekund",
-        "other": "sekunder"
-      }
-    ]
-  ],
+  "f611fca39aa67e8f": [["count", "plural", { "one": "sekund", "other": "sekunder" }]],
   "ec045fc4902f8611": "Intervall för leverantörshälsa",
   "bae66b38e31db722": "Uppdatera leverantörernas tillgänglighet, versioner och autentiseringsstatus. Uppdateringar av modellkatalogen följer leverantörens uppdateringskontroller.",
   "4105164e21ea3baf": "Strömövervakning av värd",
@@ -9402,7 +9342,6 @@
   "66de5cd574abe427": "Stäng av en modell för att dölja den i modellväljaren.",
   "b6ad307ba765d6f4": "Redigera namn och alternativ",
   "6dd647ab5f06aad0": "Startargument",
-  "73bd4689ed33c473": "Account directory",
   "edc61db5a86061b3": "Komprimera automatiskt efter",
   "7fd508716da071e1": "Komprimera inaktiva trådar",
   "a1ec7bc698dcd42b": "Serverns URL",
@@ -9412,7 +9351,6 @@
   "2d451f6a5f3aa80f": "E-post för Atlassian-konto",
   "c70da95957fbc4d7": "API-token",
   "1d089571ab447acf": "Token",
-  "a0dce04008001274": "Account-specific Claude config directory. Keeps this login separate while sharing conversations and settings from the CLAUDE_CONFIG_DIR path.",
   "b0da3250ca08b8a4": "Krävs tillsammans med projektet.",
   "da416e6391e24b47": "Från ACP Registry, till exempel devin.",
   "fcbc7f7fe0d10ae4": "Körs i stället för registrets program.",
@@ -11583,9 +11521,8 @@
   "712489f7d888b1d7": "Fångstljud",
   "6cd876a197a18762": "Fångstblink",
   "5984818f07f6decd": "Fångstanimeringar",
-  "146d6c45267caf84": "agenter cli codex claude cursor grok fx kiro opencode antigravity google logga in logga ut installera prenumeration instanser autentisering api-nyckel modeller konfiguration binär sökväg konfigurationskatalog codex_home skugghem slutpunkt argument miljövariabler visningsnamn accentfärg anpassad favorit dold automatisk komprimering inbyggda sessioner importera återuppta deepseek harness dsh",
   "b4b040ea31e8cc1f": "Visa i Användning",
-  "f6457c64a3cc42bc": "agenter cli codex claude cursor grok fx kiro opencode github copilot antigravity google logga in logga ut installera prenumeration instanser autentisering api-nyckel modeller konfiguration binär sökväg konfigurationskatalog codex_home skugghem slutpunkt argument miljövariabler visningsnamn accentfärg anpassad favorit dold automatisk komprimering inbyggda sessioner importera återuppta",
+  "75bd8934920483f4": "agents cli codex claude cursor grok fx kiro opencode github copilot antigravity deepseek harness dsh google sign in sign out install subscription instances authentication api key models configuration binary path config directory codex_home shadow home endpoint arguments environment variables display name accent color custom favorite hidden auto compact native sessions import resume",
   "6979c1e59fade2f9": "Användningskällor",
   "a1a6a5996a7a0957": "användningsleverantörer CLIProxyAPI CLI-proxy hubb HTTP kvot prenumeration gränser hanteringsnyckel bearer token lägg till redigera ta bort",
   "9064800223f7e641": "Textgeneratorer",
@@ -12820,21 +12757,8 @@
   "a0a40e4f3b7652dd": ["Poster i ", ["label"]],
   "6bfbb7478e35f0f6": "ordlistan",
   "08af79b31299d04c": [
-    {
-      "i": 1,
-      "v": "v"
-    },
-    {
-      "t": "span",
-      "i": 2,
-      "c": [
-        " via ",
-        {
-          "i": 3,
-          "v": "v"
-        }
-      ]
-    }
+    { "i": 1, "v": "v" },
+    { "t": "span", "i": 2, "c": [" via ", { "i": 3, "v": "v" }] }
   ],
   "1d39176684bf17b3": "Det gick inte att infoga färdighetens instruktioner. Välj en fullständig, läsbar lokal färdighetsfil.",
   "c626556267b04869": "Dikteringen skickades inte. Spara nycklarna säkert eller ta bort dem från det ursprungliga utkastet och skicka igen.",
@@ -12852,14 +12776,7 @@
   "639231705b9eebf8": "Den valda inloggningen är inte längre inloggad, så standardkontot används.",
   "cdea84304882e4b6": ["Inloggningen som pull requests i ", ["repository"], " läses och skrivs som. Standard följer ägaren ", ["owner"], " i inställningarna för versionshantering."],
   "a21254b9f28477f8": [["label"], "-konto för ", ["repository"]],
-  "ee6b90e6f14ca6b5": [
-    "Standard (",
-    {
-      "t": "RedactedLogin",
-      "i": 1
-    },
-    ")"
-  ],
+  "ee6b90e6f14ca6b5": ["Standard (", { "t": "RedactedLogin", "i": 1 }, ")"],
   "affaa9baf4210546": "Standard",
   "9074ac3bf0bf490a": ["Den här inloggningen är inte längre inloggad, så ", { "i": 1, "v": "v" }, " använder standardkontot."],
   "4e1b110c75783939": "Ta bort åsidosättning",

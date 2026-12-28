@@ -196,7 +196,7 @@ describe("AddProviderInstanceDialog environment routing", () => {
         driver: "claudeAgent",
         enabled: true,
         displayName: "Claude 2",
-        config: { binaryPath: "/opt/claude" },
+        config: { binaryPath: "/opt/claude", shadowHomePath: "~/.claude-t3/claude_work" },
       },
     });
     expect(actions.onOpenChange).not.toHaveBeenCalled();
@@ -294,7 +294,7 @@ describe("AddProviderInstanceDialog environment routing", () => {
     setup();
     await using _screen = await render(dialog());
     await click("Use DeepSeek Harness");
-    expect(input("#add-provider-command-commandPath").value).toBe("dsh");
+    expect(input("#add-provider-command-dsh-commandPath").value).toBe("dsh");
     await click("Add provider");
 
     expect(settingsHooks.mutate).toHaveBeenCalledWith({

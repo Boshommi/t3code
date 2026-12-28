@@ -24,7 +24,7 @@ export type ClaudeHomeConfig = Pick<ClaudeSettings, "homePath"> &
 const accountDirectory = (config: ClaudeHomeConfig): string => config.shadowHomePath?.trim() ?? "";
 
 /** Shared Claude directory that holds transcripts, settings, skills, and plugins. */
-export const resolveClaudeSharedHomePath = Effect.fn("resolveClaudeSharedHomePath")(function* (
+const resolveClaudeSharedHomePath = Effect.fn("resolveClaudeSharedHomePath")(function* (
   config: Pick<ClaudeSettings, "homePath">,
   environment?: NodeJS.ProcessEnv,
 ): Effect.fn.Return<string, never, Path.Path> {

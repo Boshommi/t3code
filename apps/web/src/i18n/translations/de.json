@@ -3087,10 +3087,7 @@
   "716ef26e12985ba7": [["count", "plural", { "=1": "Abgelaufener Terminal-Kontext wurde aus der Nachricht entfernt", "other": "Abgelaufene Terminal-Kontexte wurden aus der Nachricht entfernt" }]],
   "6aed0a2e75355ad4": [["count", "plural", { "=1": "Füge ihn erneut hinzu, wenn diese Terminalausgabe enthalten sein soll.", "other": "Füge sie erneut hinzu, wenn diese Terminalausgabe enthalten sein soll." }]],
   "0fd35563b422c75d": "Failed to create a new worktree.",
-  "39c5ebe30967e6f4": [
-    ["_gt_1"],
-    " Turn off \"Start from origin\" to use your local branch instead."
-  ],
+  "39c5ebe30967e6f4": [["_gt_1"], " Turn off \"Start from origin\" to use your local branch instead."],
   "9d59aa4eedcd3496": "Could not create worktree",
   "145baffff9aafcf6": "Starte einen neuen Chat, um den Anbieter zu wechseln",
   "7b703205a4518826": "In diesem Thread kann der Anbieter nach dem Start nicht gewechselt werden.",
@@ -4798,7 +4795,6 @@
   "0a4cf0287cf73528": "Ablage schließen",
   "3c51ba8c9b444cd9": "Abgelegte Prompts",
   "8fcbb4ede44956b3": ["Abgelegten Prompt wiederherstellen: ", ["snippet"]],
-  "8f629b89edf71eeb": [["count", "plural", { "one": [["count"], " Bild wird gespeichert…"], "other": [["count"], " Bilder werden gespeichert…"] }]],
   "22af3201c266f61c": [["count", "plural", { "one": [["count"], " Bild verworfen"], "other": [["count"], " Bilder verworfen"] }]],
   "2835d616ab00b6b4": "Abgelegten Prompt löschen",
   "ba51fc72b9110bac": "Alle kopieren nach",
@@ -5935,36 +5931,9 @@
   "742ce4cd7cd769fd": "Einige Anhänge wurden nicht wiederhergestellt",
   "6ca648b265e746d8": "Ablage-Eintrag kommt möglicherweise zurück",
   "cd9c131e64cb3194": "Das Löschen wurde nicht gespeichert, daher kann dieser Prompt wieder auftauchen. Versuche es erneut.",
-  "89b2e0248d1aa9ef": [
-    [
-      "count",
-      "plural",
-      {
-        "one": [["count"], " prompt with uploaded files stayed here."],
-        "other": [["count"], " prompts with uploaded files stayed here."]
-      }
-    ]
-  ],
-  "51260817f8baa2fe": [
-    [
-      "count",
-      "plural",
-      {
-        "one": [["count"], " prompt could not be copied."],
-        "other": [["count"], " prompts could not be copied."]
-      }
-    ]
-  ],
-  "d05aa6dbd639d051": [
-    [
-      "count",
-      "plural",
-      {
-        "one": ["Copied ", ["count"], " stashed prompt to ", ["environment"]],
-        "other": ["Copied ", ["count"], " stashed prompts to ", ["environment"]]
-      }
-    ]
-  ],
+  "89b2e0248d1aa9ef": [["count", "plural", { "one": [["count"], " prompt with uploaded files stayed here."], "other": [["count"], " prompts with uploaded files stayed here."] }]],
+  "51260817f8baa2fe": [["count", "plural", { "one": [["count"], " prompt could not be copied."], "other": [["count"], " prompts could not be copied."] }]],
+  "d05aa6dbd639d051": [["count", "plural", { "one": ["Copied ", ["count"], " stashed prompt to ", ["environment"]], "other": ["Copied ", ["count"], " stashed prompts to ", ["environment"]] }]],
   "fca93266dde179b4": "Schütze oder entferne die ausstehenden Schlüssel vor dem Zurücklegen.",
   "b345a9b725d6628f": "Lege erneut ab, sobald der Chip aufgelöst ist.",
   "eb62502ae9bd9efb": "Ein eingefügtes Bild wird noch komprimiert.",
@@ -5980,16 +5949,6 @@
   "c5e3b93b2b397f27": "Der Browserspeicher ist nicht verfügbar, daher wird diese Ablage nur für diese Sitzung im Arbeitsspeicher gehalten.",
   "1586b1f2961d2466": "Prompt abgelegt",
   "a21d680b7ee9d112": "Der neuere Entwurf blieb im Composer.",
-  "261365d87de40a75": [
-    [
-      "count",
-      "plural",
-      {
-        "one": ["Dieser Prompt wurde wiederhergestellt oder gelöscht, bevor ", ["count"], " Bild fertig gespeichert war. Hänge es erneut an, wenn du es noch brauchst."],
-        "other": ["Dieser Prompt wurde wiederhergestellt oder gelöscht, bevor ", ["count"], " Bilder fertig gespeichert waren. Hänge sie erneut an, wenn du sie noch brauchst."]
-      }
-    ]
-  ],
   "c9cebcbb002b8170": "Anhänge auf diesem Rechner behalten",
   "57c5c4fe882f1167": "Entferne die Anhänge, bevor du automatisches Routing wählst, und hänge sie dann auf dem ausgewählten Rechner an.",
   "f7f2709e6c390635": "Rechner konnte nicht gewechselt werden",
@@ -7385,17 +7344,7 @@
   "ec4bf0bce12d6b9c": "Wird verknüpft...",
   "3e42814d5a07cf27": "Verknüpfen",
   "2fa87a620c5db1e0": "Pull Request verknüpfen",
-  "d623762e04508b76": [
-    {
-      "i": 1,
-      "v": "v"
-    },
-    " möchte mergen in ",
-    {
-      "i": 2,
-      "v": "v"
-    }
-  ],
+  "d623762e04508b76": [{ "i": 1, "v": "v" }, " möchte mergen in ", { "i": 2, "v": "v" }],
   "0c29d9cc83d6b7a4": "Maintainer-Zugriff konnte nicht gespeichert werden",
   "0132728080519974": [["term", "select", { "cr": "Änderungsanfrage-Link konnte nicht kopiert werden", "mr": "MR-Link konnte nicht kopiert werden", "other": "PR-Link konnte nicht kopiert werden" }]],
   "df7748381aa2e73b": [["term", "select", { "cr": "Änderungsanfrage-Nummer konnte nicht kopiert werden", "mr": "MR-Nummer konnte nicht kopiert werden", "other": "PR-Nummer konnte nicht kopiert werden" }]],
@@ -7967,14 +7916,7 @@
   "90084d8fffa782d8": "Von dir verknüpft",
   "d7ed527e069220cf": "Aus diesem Thread erstellt",
   "8f6d43742110dd63": "Vom Agenten verknüpft",
-  "a3d03da7c8b9912e": [
-    "verknüpft",
-    " ",
-    {
-      "i": 1,
-      "v": "v"
-    }
-  ],
+  "a3d03da7c8b9912e": ["verknüpft", " ", { "i": 1, "v": "v" }],
   "3b86a20ad2f01d95": "Im Stack gefunden",
   "edd5611a96a67013": "Verworfen",
   "3d6039f3e56f6448": "Warte auf Status des Hosts",
@@ -8448,16 +8390,7 @@
   "e05df18a60c4310e": "Gemeinsame Richtlinie",
   "1a242d5421628927": "Steuert, ob Hintergrundarbeit laufen darf, nachdem ein abonniertes Intervall ausgelöst wurde.",
   "77fdf9a4e5c0285d": "Status der Remote-Branches im Hintergrund aktualisieren.",
-  "f611fca39aa67e8f": [
-    [
-      "count",
-      "plural",
-      {
-        "one": "Sekunde",
-        "other": "Sekunden"
-      }
-    ]
-  ],
+  "f611fca39aa67e8f": [["count", "plural", { "one": "Sekunde", "other": "Sekunden" }]],
   "ec045fc4902f8611": "Intervall für Anbieterzustand",
   "bae66b38e31db722": "Verfügbarkeit, Versionen und Anmeldestatus der Anbieter aktualisieren. Aktualisierungen des Modellkatalogs folgen den Update-Prüfungen der Anbieter.",
   "4105164e21ea3baf": "Energiemonitor des Hosts",
@@ -9908,7 +9841,6 @@
   "66de5cd574abe427": "Schalte ein Modell aus, um es aus der Modellauswahl auszublenden.",
   "b6ad307ba765d6f4": "Name und Optionen bearbeiten",
   "6dd647ab5f06aad0": "Startargumente",
-  "73bd4689ed33c473": "Account directory",
   "edc61db5a86061b3": "Automatisch komprimieren nach",
   "7fd508716da071e1": "Inaktive Threads komprimieren",
   "a1ec7bc698dcd42b": "Server-URL",
@@ -9918,7 +9850,6 @@
   "2d451f6a5f3aa80f": "E-Mail des Atlassian-Kontos",
   "c70da95957fbc4d7": "API-Token",
   "1d089571ab447acf": "Token",
-  "a0dce04008001274": "Account-specific Claude config directory. Keeps this login separate while sharing conversations and settings from the CLAUDE_CONFIG_DIR path.",
   "b0da3250ca08b8a4": "Zusammen mit dem Projekt erforderlich.",
   "da416e6391e24b47": "Aus der ACP Registry, z. B. devin.",
   "fcbc7f7fe0d10ae4": "Wird anstelle des Programms der Registry ausgeführt.",
@@ -12093,9 +12024,8 @@
   "712489f7d888b1d7": "Aufnahmeton",
   "6cd876a197a18762": "Aufblitzen bei Aufnahme",
   "5984818f07f6decd": "Aufnahmeanimationen",
-  "146d6c45267caf84": "agenten cli codex claude cursor grok fx kiro opencode antigravity google anmelden abmelden installieren abonnement instanzen authentifizierung api-schlüssel modelle konfiguration binärdatei pfad konfigurationsverzeichnis codex_home shadow home endpunkt argumente umgebungsvariablen anzeigename akzentfarbe benutzerdefiniert favorit ausgeblendet automatisch komprimieren native sitzungen import fortsetzen deepseek harness dsh",
   "b4b040ea31e8cc1f": "Unter „Nutzung“ anzeigen",
-  "f6457c64a3cc42bc": "agenten cli codex claude cursor grok fx kiro opencode github copilot antigravity google anmelden abmelden installieren abonnement instanzen authentifizierung api-schlüssel modelle konfiguration binärdatei pfad konfigurationsverzeichnis codex_home shadow home endpunkt argumente umgebungsvariablen anzeigename akzentfarbe benutzerdefiniert favorit ausgeblendet automatisch komprimieren native sitzungen import fortsetzen",
+  "75bd8934920483f4": "agents cli codex claude cursor grok fx kiro opencode github copilot antigravity deepseek harness dsh google sign in sign out install subscription instances authentication api key models configuration binary path config directory codex_home shadow home endpoint arguments environment variables display name accent color custom favorite hidden auto compact native sessions import resume",
   "6979c1e59fade2f9": "Nutzungsquellen",
   "a1a6a5996a7a0957": "nutzungsanbieter CLIProxyAPI cli proxy hub HTTP kontingent abonnement abo limits verwaltung schlüssel bearer token hinzufügen bearbeiten entfernen",
   "9064800223f7e641": "Textgeneratoren",
@@ -13334,21 +13264,8 @@
   "a0a40e4f3b7652dd": [["label"], ": Einträge"],
   "6bfbb7478e35f0f6": "Wörterbuch",
   "08af79b31299d04c": [
-    {
-      "i": 1,
-      "v": "v"
-    },
-    {
-      "t": "span",
-      "i": 2,
-      "c": [
-        " über ",
-        {
-          "i": 3,
-          "v": "v"
-        }
-      ]
-    }
+    { "i": 1, "v": "v" },
+    { "t": "span", "i": 2, "c": [" über ", { "i": 3, "v": "v" }] }
   ],
   "1d39176684bf17b3": "Die Skill-Anweisungen konnten nicht eingefügt werden. Wähle eine vollständige, lesbare lokale Skill-Datei.",
   "c626556267b04869": "Das Diktat wurde nicht gesendet. Sichere oder entferne die Schlüssel im ursprünglichen Entwurf und sende ihn erneut.",
@@ -13366,14 +13283,7 @@
   "639231705b9eebf8": "Die gewählte Anmeldung ist nicht mehr angemeldet, daher wird das Standardkonto verwendet.",
   "cdea84304882e4b6": ["Die Anmeldung, mit der Pull Requests in ", ["repository"], " gelesen und geschrieben werden. Standard folgt dem Besitzer ", ["owner"], " in den Versionskontrolle-Einstellungen."],
   "a21254b9f28477f8": [["label"], " Konto für ", ["repository"]],
-  "ee6b90e6f14ca6b5": [
-    "Standard (",
-    {
-      "t": "RedactedLogin",
-      "i": 1
-    },
-    ")"
-  ],
+  "ee6b90e6f14ca6b5": ["Standard (", { "t": "RedactedLogin", "i": 1 }, ")"],
   "affaa9baf4210546": "Standard",
   "9074ac3bf0bf490a": ["Diese Anmeldung ist nicht mehr angemeldet, daher verwendet ", { "i": 1, "v": "v" }, " das Standardkonto."],
   "4e1b110c75783939": "Überschreibung entfernen",
