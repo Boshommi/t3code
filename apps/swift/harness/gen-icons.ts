@@ -98,7 +98,8 @@ function normalize(d: string): string {
       case "A": {
         const [rx, ry, rotation, large, sweep] = [number(), number(), number(), flag(), flag()];
         const [toX, toY] = [px(), py()];
-        for (const segment of arc(x, y, rx, ry, rotation, large, sweep, toX, toY)) cubic(...segment);
+        for (const segment of arc(x, y, rx, ry, rotation, large, sweep, toX, toY))
+          cubic(...segment);
         [x, y] = [toX, toY];
         break;
       }
@@ -217,7 +218,10 @@ for (const file of NodeFS.readdirSync(ICONS).toSorted()) {
   outlines.push(fill ? `${name}|${stroke}|${fill}` : `${name}|${stroke}`);
 }
 // The app's own icon, drawn like Lucide's (components/UserExclamationIcon.tsx).
-const exclamation = NodeFS.readFileSync(NodePath.join(WEB, "src/components/UserExclamationIcon.tsx"), "utf8");
+const exclamation = NodeFS.readFileSync(
+  NodePath.join(WEB, "src/components/UserExclamationIcon.tsx"),
+  "utf8",
+);
 outlines.push(
   `user-exclamation|${[...exclamation.matchAll(/ d: "([^"]+)"/g)].map(([, d]) => normalize(d!)).join("")}`,
 );
@@ -226,7 +230,7 @@ const OWN_ICONS = { snapShot: "components/settings/SettingsSidebarNav.tsx" };
 for (const [member, file] of Object.entries(OWN_ICONS)) {
   const source = NodeFS.readFileSync(NodePath.join(WEB, "src", file), "utf8");
   const [, name, node] = /createLucideIcon\("([^"]+)", (\[[\s\S]*?\n\])\)/.exec(source)!;
-  // oxlint-disable-next-line no-new-func -- an array literal from this repository's own source
+  // Evaluates an array literal from this repository's own source.
   const parts = new Function(`return ${node}`)() as IconNode;
   outlines.push(
     `${name}|${parts.map(([tag, attributes]) => normalize(toPath(tag, attributes))).join("")}`,
@@ -268,7 +272,10 @@ extension Lucide {
 ${[...members, ...own].join("\n")}
 
   /// Every icon above once, for \`FoundationSamples\`.
-  static let named = [${[...new Set([...imported].map((name) => nameOf(lucide[name], name)))].toSorted().map((name) => JSON.stringify(name)).join(", ")}].map { Lucide($0) }
+  static let named = [${[...new Set([...imported].map((name) => nameOf(lucide[name], name)))]
+    .toSorted()
+    .map((name) => JSON.stringify(name))
+    .join(", ")}].map { Lucide($0) }
 }
 
 enum LucideData {

@@ -169,25 +169,52 @@ NodeModule.registerHooks({
         : null;
     const found = ["", ".ts", ".tsx", "/index.ts"]
       .map((ending) => `${base}${ending}`)
-      .find((url) => base && NodeFS.statSync(NodeURL.fileURLToPath(url), { throwIfNoEntry: false })?.isFile());
+      .find(
+        (url) =>
+          base && NodeFS.statSync(NodeURL.fileURLToPath(url), { throwIfNoEntry: false })?.isFile(),
+      );
     return next(found ?? specifier, context);
   },
 });
 const { deriveTimelineEntriesFromVisibleTurnItems } = await import(`${web}session-logic.ts`);
-const { summarizeToolGroup, toolGroupSummaryKind } = await import(`${runtime}work-log/presentation.ts`);
-const { toolGroupSummaryIconName, workEntryIconName } = await import(`${runtime}work-log/entryIcon.ts`);
-const { DateTime } = await import(NodeURL.pathToFileURL(NodeModule.createRequire(`${runtime}index.ts`).resolve("effect")).href);
+const { summarizeToolGroup, toolGroupSummaryKind } = await import(
+  `${runtime}work-log/presentation.ts`
+);
+const { toolGroupSummaryIconName, workEntryIconName } = await import(
+  `${runtime}work-log/entryIcon.ts`
+);
+const { DateTime } = await import(
+  NodeURL.pathToFileURL(NodeModule.createRequire(`${runtime}index.ts`).resolve("effect")).href
+);
 
 const steps: any[] = [
   { type: "command_execution", input: "vp test run", exitCode: 0 },
   { type: "command_execution", input: "/bin/zsh -lc 'ls -la'", exitCode: 1 },
-  { type: "file_change", fileName: "src/a.ts", changes: [{ path: "/w/demo/src/a.ts", operation: "add" }] },
-  { type: "file_change", fileName: "src/a.ts", changes: [{ path: "/w/demo/src/a.ts" }, { path: "/w/demo/src/b.ts" }] },
+  {
+    type: "file_change",
+    fileName: "src/a.ts",
+    changes: [{ path: "/w/demo/src/a.ts", operation: "add" }],
+  },
+  {
+    type: "file_change",
+    fileName: "src/a.ts",
+    changes: [{ path: "/w/demo/src/a.ts" }, { path: "/w/demo/src/b.ts" }],
+  },
   { type: "file_search", pattern: "clamp", results: [] },
   { type: "web_search", patterns: ["swift textkit"], results: [] },
-  { type: "dynamic_tool", toolName: "Read", input: { file_path: "/w/demo/package.json" }, output: "{}" },
+  {
+    type: "dynamic_tool",
+    toolName: "Read",
+    input: { file_path: "/w/demo/package.json" },
+    output: "{}",
+  },
   { type: "dynamic_tool", toolName: "Grep", input: { pattern: "clamp", path: "src" }, output: "" },
-  { type: "dynamic_tool", toolName: "mcp__github__create_issue", input: { title: "x" }, output: null },
+  {
+    type: "dynamic_tool",
+    toolName: "mcp__github__create_issue",
+    input: { title: "x" },
+    output: null,
+  },
   { type: "dynamic_tool", toolName: "preview_click", input: {}, output: null },
   { type: "dynamic_tool", toolName: "device_open", input: {}, output: null },
   { type: "reasoning", text: "Look at\n the module" },
@@ -197,24 +224,55 @@ const lucide: Record<string, string> = { browser: "app-window", device: "smartph
 const iconName = (name: string) => lucide[name] ?? name;
 const row = (step: any, index: number, status: string) => {
   const at = DateTime.makeUnsafe(1_700_000_000_000 + index * 1000);
-  const ids = { id: `item-${index}`, threadId: "t", runId: "r", nodeId: null, providerThreadId: null, providerTurnId: null };
-  const item = {
-    ...ids, nativeItemRef: null, parentItemId: null, ordinal: index, title: null, startedAt: at, completedAt: status === "running" ? null : at,
-    updatedAt: at, status, ...step,
+  const ids = {
+    id: `item-${index}`,
+    threadId: "t",
+    runId: "r",
+    nodeId: null,
+    providerThreadId: null,
+    providerTurnId: null,
   };
-  return { sourceThreadId: "t", sourceItemId: ids.id, threadId: "t", position: index, visibility: "local", item };
+  const item = {
+    ...ids,
+    nativeItemRef: null,
+    parentItemId: null,
+    ordinal: index,
+    title: null,
+    startedAt: at,
+    completedAt: status === "running" ? null : at,
+    updatedAt: at,
+    status,
+    ...step,
+  };
+  return {
+    sourceThreadId: "t",
+    sourceItemId: ids.id,
+    threadId: "t",
+    position: index,
+    visibility: "local",
+    item,
+  };
 };
 const groups = [
-  ...steps.flatMap((step) => ["running", "completed", "failed", "cancelled"].map((status) => [[step, status]])),
+  ...steps.flatMap((step) =>
+    ["running", "completed", "failed", "cancelled"].map((status) => [[step, status]]),
+  ),
   ...["failed", "cancelled"].flatMap((status) =>
     steps.map((step) => [[{ ...step, toolNonExecutionKind: "declined" }, status]]),
   ),
-  ...steps.map((step, index) => [step, steps[(index + 3) % steps.length], steps[(index + 7) % steps.length], step].map((each) => [each, "completed"])),
+  ...steps.map((step, index) =>
+    [step, steps[(index + 3) % steps.length], steps[(index + 7) % steps.length], step].map(
+      (each) => [each, "completed"],
+    ),
+  ),
   steps.map((step) => [step, "completed"]),
 ];
 for (const group of groups) {
   const rows = group.map(([step, status], index) => row(step, index, status as string));
-  const entries = deriveTimelineEntriesFromVisibleTurnItems({ visibleTurnItems: rows, optimisticMessages: [] })
+  const entries = deriveTimelineEntriesFromVisibleTurnItems({
+    visibleTurnItems: rows,
+    optimisticMessages: [],
+  })
     .filter((entry: any) => entry.kind === "work")
     .map((entry: any) => entry.entry);
   cases.push({

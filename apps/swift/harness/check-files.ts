@@ -32,13 +32,29 @@ const paths = ["a.ts", "./a.ts", "../b/a.ts", "x/./y/../a.ts", "/etc/hosts"].fla
 );
 // This repository's own files, and names from other languages it has none of.
 const changed = [
-  ...NodeChildProcess.execFileSync("git", ["-C", NodePath.join(import.meta.dirname, "../../.."), "ls-files"], { encoding: "utf8", maxBuffer: 1 << 26 })
+  ...NodeChildProcess.execFileSync(
+    "git",
+    ["-C", NodePath.join(import.meta.dirname, "../../.."), "ls-files"],
+    { encoding: "utf8", maxBuffer: 1 << 26 },
+  )
     .split("\n")
     .filter((path) => path && !path.startsWith('"')),
-  ...["src/FooTest.java", "src/Latest.java", "a/user_spec.rb", "API_SPEC.md", "test_a.py"],
-  ...["Shop.Tests/A.cs", "t/a.t", "src/androidTest/kotlin/A.kt", "ShopUITests/A.swift"],
-  ...["unittests/a.cpp", "ut_host/ATest.cpp", "src/ATest.cpp", "integration-tests/a.go"],
-  ...["generators/rails/integration_test/a.rb", "__mocks__/generated/a.ts", "MockClock.ts"],
+  "src/FooTest.java",
+  "src/Latest.java",
+  "a/user_spec.rb",
+  "API_SPEC.md",
+  "test_a.py",
+  "Shop.Tests/A.cs",
+  "t/a.t",
+  "src/androidTest/kotlin/A.kt",
+  "ShopUITests/A.swift",
+  "unittests/a.cpp",
+  "ut_host/ATest.cpp",
+  "src/ATest.cpp",
+  "integration-tests/a.go",
+  "generators/rails/integration_test/a.rb",
+  "__mocks__/generated/a.ts",
+  "MockClock.ts",
 ];
 const writes = [
   "",
@@ -79,5 +95,7 @@ for (const group of ["positions", "paths", "writes", "changed"] as const) {
     console.log(`FAIL ${group} ${index}: want ${JSON.stringify(want)} got ${JSON.stringify(got)}`);
   });
 }
-console.log(`${total - failed}/${total} file links, terminal writes and test files match the TS originals`);
+console.log(
+  `${total - failed}/${total} file links, terminal writes and test files match the TS originals`,
+);
 process.exit(failed === 0 ? 0 : 1);

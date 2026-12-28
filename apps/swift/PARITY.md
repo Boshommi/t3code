@@ -24,7 +24,7 @@ Legend: [x] done and verified · [~] partial · [ ] not started
   `T3CODE_SERVER_ENTRY` or the same settings page override them (without a
   bundled Node the app asks the login shell). `T3_LOCAL_SERVER=0` or the
   toggle turns it off. The log is `<home>/userdata/logs/server-child.log`.
-- For remote servers, paste a pairing link from `t3 pair` or Settings → Connections.
+- For remote servers, paste a pairing link from `t3 pair` or Settings → Sharing & access.
 - Scripted runs: `T3_SKIP_SAVED_SERVERS=1` skips the keychain's saved servers.
 
 ## Verification
@@ -73,19 +73,19 @@ Legend: [x] done and verified · [~] partial · [ ] not started
 
 ## Sidebar
 
-Two tiers after Apple Mail, a deliberate departure from the web's single tree. Tier 1 (`SourcesSidebar`, a native sidebar list) holds Favourites (All Threads, Needs Attention, Running, Pinned, across every server) and one section per server with its projects; tier 2 (`SidebarView`, a native list beside the transcript) lists the selected source's threads as Mail rows: title and time ("Working…" while running), project (smart lists) and branch with a "Needs approval / input" tag, two lines of the latest agent reply, and a status dot. The toggle (⌘B) hides tier 1, then tier 2, then shows both; the state, the source and tier 2's width persist. Previews come from the shell's `latestVisibleMessage`, which the server now fills with the latest completed agent message cut to 200 characters (migration 192), so streaming never changes a row.
+The web's single sidebar (`Sidebar*.swift`): search, filter menu, thread rows, groups, Working / Snoozed / Settled shelves, multi-select, hover card and footer. Not ported: drag placeholders, guest sharing, running-terminals badge, branch-mismatch line, pop-out windows.
 
 - [x] Projects ordered by activity; pinned / active / snoozed / settled shelves (parity-tested)
 - [x] Settled shelf collapsed with count
 - [x] Rename, pin/unpin, settle/unsettle, snooze/unsnooze (presets or a custom time), mark unread, fork to another provider, archive, delete (schema-checked), from the row's context menu; swipe to settle / wake / un-settle / archive (trailing) or pin (leading) in place of the web's hover buttons; "⌘Z to undo" notice under the thread list
-- [x] Tier 1 project menu: new thread, set color, rename, project settings, remove; server header menu: add project, use for new projects and the footer, remove server. A thread opened elsewhere (palette, ⌘1–9, notification) switches tier 2 to its project and opens its shelf. Tier 2's More menu: archived threads, pull requests, project settings; Filter: all, unread, needs attention. Search filters the selected source only (the web searches every project). Dropped: collapsing a project in place and its tinted group background (a project is now a source; its color fills the tier 1 square)
+- [x] Archive, unarchive, remove and pin a project: Settings → Projects, as on the web
 - [x] Mark read on open (`thread.visit`)
 - [x] Archived threads list (`getArchivedShellSnapshot`) with open / unarchive / delete
 - [x] Status dots (working, approval, input, waiting, failed, usage limit) and unread completions; status rules parity-tested
 - [x] Drag to reorder pinned and active threads (`planPinnedReorder` port, fuzz-tested: `node harness/gen-order.ts` + `t3-parity order`; active reorder gated on `threadActiveReorder`)
 - [x] Working shelf (General settings), parity-tested
-- [x] ↑/↓ move through tier 2 (native list selection); in the search field they walk the matches, Escape clears
-- [x] Project grouping across environments and checkouts (repository / repository path / separate, Settings → General): `buildProjectGroups` port, fuzz-tested (`node harness/gen-grouping.ts` + `t3-parity grouping`), verified live. Not yet: per-project grouping overrides
+- [x] ↑/↓ move through the rows; in the search field they walk the matches, Escape clears
+- [x] Project grouping across environments and checkouts (repository / repository path / separate, Settings → General): `buildProjectGroups` port, fuzz-tested (`node harness/gen-grouping.ts` + `t3-parity grouping`), verified live. Per-checkout overrides included
 - [x] Add (folder picker on a local server, typed path on a remote one), rename, remove projects — verified live
 
 ## Thread view
@@ -149,6 +149,25 @@ Two tiers after Apple Mail, a deliberate departure from the web's single tree. T
 - [x] Settings: today's General, Providers (generated from `providerClients.ts` by `gen-providers.ts`), Tools (MCP servers and skills), Connections (scoped pairing links, device approval, revoke, linked environments, guest links), Storage cleanup, Usage consent. Seen: the pages, add provider, add MCP server. Checked: what they save. Not ported: MCP servers added to one project, linking several environments at once, per-project cleanup rules
 - [ ] Voice dictation, translations, Wrapped
 
+## Matching the web's look
+
+The interface copies the desktop app's: same layout, sizes, colours, icons, wording, menus and in-window dialogs. Shared parts live in `Sources/T3App/UI/` (controls), `ThemeColors.swift`, `TextStyles.swift`, `Surfaces.swift`, `Icon.swift` and `BrandIcon.swift`; `gen-icons.ts` and `gen-brands.ts` generate the artwork from the web's sources and `check-theme.ts` compares every colour role. Add to those before styling a screen by hand.
+
+"Compared" means pictures of both apps were laid over each other; "not seen" means written from the web's source and only built.
+
+- [x] Colours, text sizes, icons, shared controls. Compared, dark and light. Missing: background grain, live backdrop blur, theme CSS and background images
+- [x] Window frame and sidebar. Compared, dark and light. Not seen: dragging, fullscreen, connection problems
+- [~] Composer with model picker, menus, chips, stash and questions. Compared. Missing: `/wrapped`, model badges, thumbnails on queued attachments, attachments in answers, rich markdown while typing, provider-status and server-update banners
+- [~] Thread header, details card. Compared. Git, script, publish and move dialogs, empty thread and new-thread page: not seen. Missing: Repositories section, machine pins, pull request checkout, "Previous worktree"
+- [~] Timeline. Compared in dark. Missing: "Read from here", inline video and audio, accepting link or move requests
+- [~] Command palette. Compared. Recent threads, first run, add environment and notices: not seen. Missing: onboarding wizard, server update prompts, port forwards, prompt links
+- [~] Issues. Compared. Usage, scheduled tasks, workflows: not seen. Missing: workflow definitions editor
+- [~] Right panel, diff, files, browser tab, terminal, finders: not seen. Missing: find in diff, comment cards in the diff, floating browser preview, viewport handles
+- [~] Pull requests: not seen (`T3_PR_SAMPLES` feeds sample data). The Code tab still has its own diff lines (`PullRequestDiffLines.swift`); `DiffCanvas` needs conversations and "Viewed" first
+- [~] Settings: General, Threads, Chat, Diffs, Maintenance, Worktrees, Labs, SnapShots and About compared in dark; the other pages not seen. Settings search hides what the app lacks (`SettingsSearchLimits`). Missing: environments map, linking several machines, switching T3 Connect on or off, Voice
+
+`UI/WebStyle.swift` `webLineBreaks` calls an undocumented SwiftUI setter so text wraps where the browser wraps it; without the symbol, lines break the macOS way.
+
 ## Desktop shell
 
 What `apps/desktop/src` adds around the web UI on macOS, and its Swift equivalent.
@@ -170,7 +189,7 @@ What `apps/desktop/src` adds around the web UI on macOS, and its Swift equivalen
 
 ## Performance and energy (vs Electron, same data)
 
-Bench of 2026-12-06 (Swift re-run with the two-tier sidebar): both clients on one seeded server (81 threads, a 409-row thread), 1400×900, client processes only; Electron built from this repo. CPU is % of one core; Electron is the median of 3–5 runs, Swift the latest run (repeat runs agree within ~0.5 points). Method and scripts: `/tmp/bench` notes in the PR.
+Bench of 2026-12-06, before the interface was matched to the web and with the earlier two-tier sidebar; not re-run since: both clients on one seeded server (81 threads, a 409-row thread), 1400×900, client processes only; Electron built from this repo. CPU is % of one core; Electron is the median of 3–5 runs, Swift the latest run (repeat runs agree within ~0.5 points). Method and scripts: `/tmp/bench` notes in the PR.
 
 | Scenario                 | Electron       | Swift         |
 | ------------------------ | -------------- | ------------- |
@@ -186,7 +205,5 @@ Bench of 2026-12-06 (Swift re-run with the two-tier sidebar): both clients on on
 | Peak footprint           | 1.3 GB         | 330 MB        |
 
 Panels snap by default, as on the web (`panelAnimationDurationMs` 0); a 200 ms sidebar slide costs about 3× the CPU of a snap, because every frame lays out the whole pane. WindowServer load swings 8–26% with whatever else is on screen, so it is left out.
-
-The two-tier sidebar costs about a point on interaction, all in the native list's selection and row updates: thread switching 4.8% → 6.9% when every switch crosses projects (tier 2 reloads its rows), 5.5% → 6.5% within one project; the sidebar loop 6.1% → 7.1% (⌘B now cycles three states). Idle and cold start are unchanged.
 
 A locked or sleeping screen counts as hidden (no occlusion event arrives): streaming then costs 0.5% instead of 3.7%.

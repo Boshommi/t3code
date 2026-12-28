@@ -1,7 +1,10 @@
 // Fuzz cases for ProjectGrouping.swift vs projectGrouping.ts `buildProjectGroups`.
 import "./gt.ts";
 import * as NodeFS from "node:fs";
-import { buildProjectGroups, derivePhysicalProjectKey } from "@t3tools/client-runtime/state/project-grouping";
+import {
+  buildProjectGroups,
+  derivePhysicalProjectKey,
+} from "@t3tools/client-runtime/state/project-grouping";
 
 let seed = Number(process.argv[3] ?? 1);
 const random = () => ((seed = (seed * 1103515245 + 12345) % 2147483648), seed / 2147483648);

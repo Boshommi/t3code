@@ -150,14 +150,18 @@ files.forEach((theme, index) => {
   }
   if (problems.length === 0) return;
   failed += 1;
-  console.log(`FAIL ${theme.name} ${theme.appearance}: ${problems.slice(0, 4).join("; ")}`);
+  console.log(`FAIL ${theme.name}: ${problems.slice(0, 4).join("; ")}`);
 });
 edits.forEach(({ role, value, dark, colors }, index) => {
   const want = updateThemeColorFamily(dark ? "dark" : "light", colors, role, value);
   const problems = problemsOf(role, want, answers[files.length + index]);
   if (problems.length === 0) return;
   failed += 1;
-  console.log(`FAIL edit ${role} ${value} ${dark ? "dark" : "light"}: ${problems.slice(0, 4).join("; ")}`);
+  console.log(
+    `FAIL edit ${role} ${value} ${dark ? "dark" : "light"}: ${problems.slice(0, 4).join("; ")}`,
+  );
 });
-console.log(`${files.length + edits.length - failed}/${files.length + edits.length} theme files and edits match the web`);
+console.log(
+  `${files.length + edits.length - failed}/${files.length + edits.length} theme files and edits match the web`,
+);
 process.exitCode = failed === 0 ? 0 : 1;

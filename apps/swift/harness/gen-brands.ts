@@ -59,14 +59,20 @@ export const fileIcon = (name) => resolvePierreIconForEntry(name, "file");`
     rollupOptions: { input: "t3-brands", output: { codeSplitting: false } },
   },
 });
-const file = NodePath.join(NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "t3-brands-")), "b.mjs");
+const file = NodePath.join(
+  NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "t3-brands-")),
+  "b.mjs",
+);
 NodeFS.writeFileSync(file, output[0].code);
 const { icons, hosts, editors, sprite, custom, fileIcon } = await import(
   NodeURL.pathToFileURL(file).href
 );
 
 const caseName = (name: string) => {
-  const base = name.replace(/Icon$/, "").replace(/^T3/, "t3").replace(/^CLion/, "clion");
+  const base = name
+    .replace(/Icon$/, "")
+    .replace(/^T3/, "t3")
+    .replace(/^CLion/, "clion");
   return base.replace(/^[A-Z]+(?=[A-Z][a-z]|$)|^[A-Z]/, (head) => head.toLowerCase());
 };
 type Look = "light" | "dark";
@@ -107,7 +113,9 @@ const sharpMasks = (svg: string) =>
 /** It has no blend modes either: over VS Code's blues and greens, overlaying white gives about cyan. */
 const overlays = (svg: string) =>
   svg.includes("mix-blend-mode:overlay")
-    ? svg.replace(/<stop stop-color="#fff"/g, '<stop stop-color="#20f4ff"').replace(/(<stop offset="1" stop-color=)"#fff"/g, '$1"#20f4ff"')
+    ? svg
+        .replace(/<stop stop-color="#fff"/g, '<stop stop-color="#20f4ff"')
+        .replace(/(<stop offset="1" stop-color=)"#fff"/g, '$1"#20f4ff"')
     : svg;
 
 const brands = [
@@ -136,9 +144,10 @@ const keys = new Set([
   ...Object.keys(custom.byFileName),
   ...Object.keys(custom.byFileExtension),
   ...[
-    ...NodeFS.readFileSync(path("node_modules/@pierre/trees/dist/builtInIcons.js"), "utf8").matchAll(
-      /^\s+(?:"([^"]+)"|([\w$]+)): "\w+",?$/gm,
-    ),
+    ...NodeFS.readFileSync(
+      path("node_modules/@pierre/trees/dist/builtInIcons.js"),
+      "utf8",
+    ).matchAll(/^\s+(?:"([^"]+)"|([\w$]+)): "\w+",?$/gm),
   ].map((match) => (match[1] ?? match[2])!),
 ]);
 const byName: Record<string, string> = {};

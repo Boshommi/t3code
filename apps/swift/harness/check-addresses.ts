@@ -40,7 +40,10 @@ const texts = [
   "example.com/%s",
   "http://localhost:8080/%s",
 ];
-const file = NodePath.join(NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "t3-address-")), "texts.json");
+const file = NodePath.join(
+  NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "t3-address-")),
+  "texts.json",
+);
 NodeFS.writeFileSync(file, JSON.stringify(texts));
 const actual = runParity("addresses", file) as ReadonlyArray<{ url: string; template: boolean }>;
 // `URL` also normalises; the native client leaves that to WebKit.
@@ -59,7 +62,9 @@ texts.forEach((text, index) => {
   // The web refuses an address that does not parse; WebKit reports it as a failed page here.
   if ((want.url === undefined || got.url === want.url) && got.template === want.template) return;
   failed += 1;
-  console.log(`FAIL ${JSON.stringify(text)}\n  want ${JSON.stringify(want)}\n  got  ${JSON.stringify(got)}`);
+  console.log(
+    `FAIL ${JSON.stringify(text)}\n  want ${JSON.stringify(want)}\n  got  ${JSON.stringify(got)}`,
+  );
 });
 console.log(`${texts.length - failed}/${texts.length} address bar inputs match the web`);
 process.exit(failed === 0 ? 0 : 1);

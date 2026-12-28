@@ -199,7 +199,11 @@ const workflowReads = Array.from({ length: 300 }, () => {
       threadId: null,
       environmentId: null,
       said: pick([null, "Done."]),
-      result: pick([null, "x", { summaryText: "ok", count: 2, tidy: true, long: "word ".repeat(30) }]),
+      result: pick([
+        null,
+        "x",
+        { summaryText: "ok", count: 2, tidy: true, long: "word ".repeat(30) },
+      ]),
       startedAt: at(clock),
       endedAt: status === "running" ? null : at(clock + pick([0.2, 2, 5])),
     };
@@ -211,9 +215,7 @@ const beatOf = (beat: any) => [beat.kind, beat.name, beat.startMs, beat.endMs];
 
 const expected = {
   workflowReads: workflowReads.map(({ runs, questions, steps, now }) => {
-    const nodes = reading.workflowRunLists(
-      reading.groupWorkflowRuns([], runs, questions),
-    ).all;
+    const nodes = reading.workflowRunLists(reading.groupWorkflowRuns([], runs, questions)).all;
     const read = (node: any): any => ({
       id: node.run.runId,
       ...reading.workflowRunState(node),
@@ -234,7 +236,7 @@ const expected = {
             ? row.beats.map(beatOf)
             : [beatOf(row)],
       ),
-      paused: reading.workflowPausedBeat(feed, run.status)?.name ?? null,
+      paused: reading.workflowPausedBeat(feed, run!.status)?.name ?? null,
       said: steps.map((step) => reading.workflowAgentSummary(step).said),
       facts: steps.map((step) =>
         reading
@@ -279,7 +281,10 @@ const expected = {
 
 const directory = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "t3-issues-"));
 const file = NodePath.join(directory, "cases.json");
-NodeFS.writeFileSync(file, JSON.stringify({ groups, access, events, queries, grants, workflows, workflowReads }));
+NodeFS.writeFileSync(
+  file,
+  JSON.stringify({ groups, access, events, queries, grants, workflows, workflowReads }),
+);
 const actual = runParity("issues", file);
 NodeFS.rmSync(directory, { recursive: true });
 

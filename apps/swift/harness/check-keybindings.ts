@@ -18,10 +18,14 @@ import {
 
 const { effectiveShortcutsForCommand, resolveShortcutCommand } =
   await import("../../web/src/keybindings.ts");
-const { buildKeybindingRows, filterKeybindingRows, groupKeybindingRows, keybindingFromKeyboardEvent } =
-  (await import(
-    NodeURL.pathToFileURL(NodePath.join(WEB, "components/settings/KeybindingsSettings.logic.ts")).href
-  )) as typeof import("../../web/src/components/settings/KeybindingsSettings.logic.ts");
+const {
+  buildKeybindingRows,
+  filterKeybindingRows,
+  groupKeybindingRows,
+  keybindingFromKeyboardEvent,
+} = (await import(
+  NodeURL.pathToFileURL(NodePath.join(WEB, "components/settings/KeybindingsSettings.logic.ts")).href
+)) as typeof import("../../web/src/components/settings/KeybindingsSettings.logic.ts");
 
 const count = Number(process.argv[2] ?? 4000);
 let seed = Number(process.argv[3] ?? 1);
@@ -186,7 +190,8 @@ const cases = Array.from({ length: count }, (_, index) => {
   // The rows are long; a part of the cases covers them.
   const query = index % 20 === 0 ? pick(queries) : undefined;
   const rows = query === undefined ? null : buildKeybindingRows(rules, "MacIntel");
-  const found = rows && filterKeybindingRows(rows, query!, (text) => text as string, "MacIntel");
+  const found =
+    rows && filterKeybindingRows(rows, query!, (text: unknown) => text as string, "MacIntel");
   return {
     input: { custom, context, event, labelled, ...(query === undefined ? {} : { query }) },
     expected: {
@@ -207,7 +212,11 @@ const cases = Array.from({ length: count }, (_, index) => {
             row.conflicts.join(),
           ].join("|"),
         ) ?? null,
-      found: found && groupKeybindingRows(found).map((group) => [group.title, ...group.rows.map((row) => row.id)].join("|")),
+      found:
+        found &&
+        groupKeybindingRows(found).map((group) =>
+          [group.title, ...group.rows.map((row) => row.id)].join("|"),
+        ),
     },
   };
 });

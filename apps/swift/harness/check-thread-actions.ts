@@ -20,21 +20,12 @@ const {
   resolveDefaultBranchActionDialogCopy,
   resolveFeatureBranchUnavailableReason,
   resolveQuickAction,
-} = await import(
-  `${webSrc}components/GitActionsControl.logic.ts`
-);
-const { resolveBranchSelectionTarget } = await import(
-  `${webSrc}components/BranchToolbar.logic.ts`
-);
-const {
-  buildFixFindingsHandoff,
-  buildResolveConflictsPrompt,
-} = await import(
+} = await import(`${webSrc}components/GitActionsControl.logic.ts`);
+const { resolveBranchSelectionTarget } = await import(`${webSrc}components/BranchToolbar.logic.ts`);
+const { buildFixFindingsHandoff, buildResolveConflictsPrompt } = await import(
   `${webSrc}components/pullRequest/pullRequestDetail.logic.ts`
 );
-const { nextProjectScriptId, primaryProjectScript } = await import(
-  `${webSrc}projectScripts.ts`
-);
+const { nextProjectScriptId, primaryProjectScript } = await import(`${webSrc}projectScripts.ts`);
 
 const product = (axes: Record<string, ReadonlyArray<unknown>>): any[] =>
   Object.entries(axes).reduce<any[]>(
@@ -126,7 +117,7 @@ const cases: Array<[any, unknown]> = [
         { kind: "git", status, busy },
         {
           quick: [quick.label, quick.kind, quick.action ?? null, quick.hint ?? null],
-          menu: buildMenuItems(status, busy, remote).map((item) => [
+          menu: buildMenuItems(status, busy, remote).map((item: any) => [
             item.label,
             getMenuActionDisabledReason({
               item,
@@ -206,8 +197,19 @@ const cases: Array<[any, unknown]> = [
     ];
   }),
   ...product({
-    name: ["Dev server", "  ", "--A--", "Ünï code", "a very long script name that is cut", "x".repeat(24)],
-    taken: [[], ["dev-server", "script", "a", "n-code"], ["a-very-long-script-name", "x".repeat(24)]],
+    name: [
+      "Dev server",
+      "  ",
+      "--A--",
+      "Ünï code",
+      "a very long script name that is cut",
+      "x".repeat(24),
+    ],
+    taken: [
+      [],
+      ["dev-server", "script", "a", "n-code"],
+      ["a-very-long-script-name", "x".repeat(24)],
+    ],
   }).map((input): [any, unknown] => [
     { kind: "scriptId", ...input },
     nextProjectScriptId(input.name, input.taken),
