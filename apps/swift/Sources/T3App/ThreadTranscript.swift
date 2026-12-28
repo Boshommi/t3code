@@ -345,7 +345,12 @@ extension ThreadView {
   private func mcpRow(_ line: TranscriptLine, _ target: McpSignInTarget) -> some View {
     McpSignInRow(
       line: line, target: target, settings: context.config["settings"] ?? .null, signedIn: signedIn.contains(target.server)
-    ) { signingIn = target }
+    ) {
+      guard let provider = target.providerThreadId else { return }
+      signingIn = .thread(model.connection, threadId: target.threadId, providerThreadId: provider, server: target.server) {
+        signedIn.insert(target.server)
+      }
+    }
   }
 
   @ViewBuilder private func requestCard(_ row: TranscriptRow) -> some View {

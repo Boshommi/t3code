@@ -3,681 +3,810 @@ import SwiftUI
 import T3Core
 import T3Net
 
-/// Settings → Tools (ToolsSettingsPanel.tsx): the MCP servers every agent on
-/// the environment gets, the servers one project adds, the ones agents load
-/// from their own configs, and skills.
+/// Settings → Tools (ToolsSettingsPanel.tsx): the MCP servers every agent on the environment gets, the ones a project
+/// adds, the sign-ins T3 Code holds for them, and the servers agents load from their own configs.
 struct ToolsSettingsView: View {
   let model: AppModel
   /// The project scope; empty shows the environment's.
   let projectIds: [String]
-  @State private var editing: McpServerSheet.Mode?
-  @State private var reload = 0
+  @State private var editing: McpServerDialog.Mode?
+  /// A server just added at an address signs in as soon as its row offers it.
+  @State private var signInNext: String?
 
+  private var settings: JSON { model.serverSettings }
   private var canManage: Bool { SessionAccess.shared.allows("providers:manage", on: model) }
-  private var canWrite: Bool { canManage && SessionAccess.shared.allows("settings:write", on: model) }
+  private var canWrite: Bool { SessionAccess.shared.allows("settings:write", on: model) }
+  private var writeReason: String? {
+    canManage && !canWrite ? "This connection lacks permission to change settings on the selected environment." : nil
+  }
+  private var editReason: String? {
+    writeReason ?? (canManage && !projectIds.isEmpty ? "These servers apply to the whole environment. Select All projects to change them." : nil)
+  }
 
   var body: some View {
-    if model.serverSettings["mcpServers"] == nil {
-      SettingsSection("MCP servers") {
-        SettingsRow("Update required", description: "Update T3 Code on \(model.label) to manage its MCP servers.")
-      }
-    } else {
-      failures
-      ForEach(projectIds, id: \.self) { projectId in
-        let own = Self.projectServers(model, projectId)
+    let canEdit = canManage && canWrite && projectIds.isEmpty
+    let addLock = model.managedReason("mcpServers")
+    Group {
+      if canManage { McpFailuresSection(model: model, projectIds: projectIds, canWrite: canWrite, editReason: editReason) }
+      ForEach(projectIds, id: \.self) { id in
+        let own = McpServerList.projectServers(settings, id)
         if !own.isEmpty {
+          let root = model.project(id)?["workspaceRoot"]?.string
           McpServersSection(
-            model: model, title: "This project's servers", note: "Only agents working in this project get these.",
-            projectId: projectId, configs: own, canEdit: canWrite && model.capabilities["projectMcpServerEdits"]?.bool == true,
-            reload: reload, edit: { editing = $0 }, header: { EmptyView() })
+            model: model, title: "This project's servers",
+            description: "Only agents working in this project get these." + (projectIds.count > 1 ? root.map { "\n\($0)" } ?? "" : ""),
+            project: .init(id: id, root: root), configs: own, canManage: canManage, canEdit: canManage && canWrite, reason: writeReason,
+            signInNext: $signInNext, edit: model.capabilities["projectMcpServerEdits"]?.bool == true ? { editing = $0 } : nil
+          ) { EmptyView() }
         }
       }
       McpServersSection(
-        model: model, title: "MCP servers",
-        note: projectIds.isEmpty ? nil : "These servers apply to the whole environment. Select All projects to change them.",
-        projectId: nil, configs: model.serverSettings["mcpServers"]?.object ?? [:], canEdit: canWrite && projectIds.isEmpty,
-        reload: reload, edit: { editing = $0 }
+        model: model, title: "MCP servers", configs: settings["mcpServers"]?.object ?? [:], canManage: canManage, canEdit: canEdit,
+        reason: editReason, signInNext: $signInNext, edit: { editing = $0 }
       ) {
         if canManage {
-          SettingsGhostButton(icon: .plus, action: { editing = .add }) { Text("Add server") }
-            .disabled(!canWrite || !projectIds.isEmpty)
+          WebButton("Add server", icon: .plus, variant: .outline, size: .sm) { editing = .add }
+            .disabled(!canEdit).toolsLock(addLock ?? editReason)
         }
       }
       if canManage {
-        AgentMcpServersSection(model: model, canEdit: canWrite && projectIds.isEmpty, reload: reload) { editing = $0 }
-      }
-      SkillsSection(model: model, canEdit: canWrite && projectIds.isEmpty, projectId: projectIds.first)
-      SettingsErrorRow(model: model)
-    }
-    Color.clear.frame(height: 0)
-      .onAppear { if Debug.settingsSheet("mcp-server") { editing = .add } }
-      .sheet(item: $editing) { mode in
-        McpServerSheet(model: model, mode: mode) {
-          editing = nil
-          reload += 1
+        AgentServersSection(model: model, canEdit: canEdit, addLock: addLock ?? editReason, switchLock: model.managedReason("disabledAgentMcpServers") ?? editReason) {
+          editing = $0
         }
       }
-  }
-
-  /// Servers an agent couldn't start (`mcpServerFailures`).
-  @ViewBuilder private var failures: some View {
-    let off = Set((model.serverSettings["disabledAgentMcpServers"]?.array ?? []).compactMap(\.string))
-    let failures = (model.config["providers"]?.array ?? []).filter { $0["enabled"]?.bool == true }.flatMap { provider in
-      (provider["mcpStartupFailures"]?.array ?? []).filter { failure in
-        !off.contains(failure["name"]?.string ?? "")
-          && (projectIds.isEmpty || failure["projectId"]?.string.map(projectIds.contains) ?? true)
-      }
-      .map { (provider["displayName"]?.string ?? provider["driver"]?.string ?? "an agent", $0) }
+      ToolApprovalsSection(model: model, projectIds: projectIds, canWrite: canWrite)
     }
-    if canManage, !failures.isEmpty {
-      SettingsSection("Needs attention") {
-        ForEach(failures.indices, id: \.self) { index in
-          let (provider, failure) = failures[index]
-          let name = failure["name"]?.string ?? ""
-          let signIn = failure["signIn"].flatMap { $0.isNull ? nil : $0 }
-          SettingsRow(name, description: signIn != nil ? "\(provider) needs a sign-in" : "Failed to start in \(provider)") {
-            if let threadId = signIn?["threadId"]?.string { Button("Open thread") { model.open(threadId: threadId) }.controlSize(.small) }
-            if failure["definedBy"]?.string == "agent", failure["canDisable"]?.bool == true {
-              Button("Turn off") {
-                Task { await model.updateSettings(SettingsPatch.set("setAgentMcpServerOff", ["name": .string(name), "off": true])) }
-              }
-              .controlSize(.small)
-              .disabled(!canWrite)
-            }
-          }
-        }
-      }
+    .onAppear { if Debug.settingsSheet("mcp-server") { editing = .add } }
+    .webDialog(item: $editing, width: 576) { mode in
+      McpServerDialog(model: model, mode: mode) { name, http in if http { signInNext = name } }
     }
-  }
-
-  /// An entry without a transport only switches the environment's server.
-  static func projectServers(_ model: AppModel, _ projectId: String) -> [String: JSON] {
-    (model.serverSettings["projectSettingsOverrides"]?[projectId]?["mcpServers"]?.object ?? [:]).filter { $0.value["transport"] != nil }
   }
 }
 
-/// A data URL icon, or a symbol for a command or an address.
-private struct McpServerIcon: View {
-  let icon: String?
-  let command: Bool
+extension View {
+  /// `EditControl`: a control that says why it is off.
+  @ViewBuilder fileprivate func toolsLock(_ reason: String?) -> some View {
+    if let reason { allowsHitTesting(false).contentShape(Rectangle()).webTooltip(reason) } else { self }
+  }
+}
 
-  var body: some View {
-    if let icon, let comma = icon.firstIndex(of: ","), icon.hasPrefix("data:image/"), icon[..<comma].hasSuffix(";base64"),
-      let data = Data(base64Encoded: String(icon[icon.index(after: comma)...])), let image = NSImage(data: data)
-    {
-      Image(nsImage: image).resizable().scaledToFit().frame(width: 16, height: 16)
-    } else {
-      Icon(command ? .terminal : .globe, size: 14).foregroundStyle(Theme.mutedForeground).frame(width: 16, height: 16)
+/// "Needs attention": servers an agent couldn't start in a thread.
+private struct McpFailuresSection: View {
+  let model: AppModel
+  let projectIds: [String]
+  let canWrite: Bool
+  let editReason: String?
+  @State private var signingIn: McpSignInFlow?
+
+  private struct Failure: Identifiable {
+    let id: String
+    let provider: String
+    let data: JSON
+    var name: String { data["name"]?.string ?? "" }
+    var projectId: String? { data["projectId"]?.string }
+  }
+
+  private var failures: [Failure] {
+    (model.config["providers"]?.array ?? []).filter { $0["enabled"]?.bool == true }.flatMap { provider in
+      let instance = provider["instanceId"]?.string ?? ""
+      return (provider["mcpStartupFailures"]?.array ?? []).compactMap { failure -> Failure? in
+        guard let name = failure["name"]?.string, !McpServerList.isOff(model.serverSettings, name) else { return nil }
+        let project = failure["projectId"]?.string
+        guard projectIds.isEmpty || project.map(projectIds.contains) ?? true else { return nil }
+        return Failure(
+          id: "\(instance)|\(name)|\(failure["definedBy"]?.string ?? "")|\(project ?? "")",
+          provider: provider["displayName"]?.string ?? provider["driver"]?.string ?? "", data: failure)
+      }
     }
   }
+
+  var body: some View {
+    let failures = failures
+    if !failures.isEmpty {
+      SettingsSection("Needs attention") { ForEach(failures) { row($0) } }
+        .webDialog(item: $signingIn) { McpSignInDialog(flow: $0) }
+    }
+  }
+
+  private func row(_ failure: Failure) -> some View {
+    let signIn = failure.data["signIn"].flatMap { $0.object == nil ? nil : $0 }
+    let projects = model.projectList
+    let project = failure.projectId.map { id in projects.first { $0.id == id } }
+    let label = project.map { found in
+      let title = found?["title"]?.string
+      // A project with several checkouts here is named by folder.
+      return projects.filter { $0["title"]?.string == title }.count > 1 ? found?["workspaceRoot"]?.string ?? "" : title ?? failure.projectId ?? ""
+    }
+    let fromProject = failure.data["definedBy"]?.string == "project"
+    let source = source(failure)
+    let lock = model.managedReason(settingPath(failure))
+    return HStack(spacing: Zoom.px(32)) {
+      VStack(alignment: .leading, spacing: Zoom.px(4)) {
+        HStack(spacing: Zoom.px(8)) {
+          Circle().fill(Theme.warning).frame(width: Zoom.px(8), height: Zoom.px(8))
+          Text(failure.name).textStyle(.sm, .medium).foregroundStyle(Theme.foreground)
+          if let label { Text(label).textStyle(.xs).foregroundStyle(Theme.mutedForeground) }
+        }
+        HStack(spacing: Zoom.px(8)) {
+          if let signIn {
+            Text("\(failure.provider) needs a sign-in")
+            if let thread = signIn["threadId"]?.string {
+              Button("Open thread") {
+                SettingsModel.shared.close()
+                model.open(threadId: thread)
+              }
+              .buttonStyle(.webInline())
+            }
+          } else {
+            Text("Failed to start in \(failure.provider)")
+          }
+        }
+        .textStyle(.xs.leading(18)).foregroundStyle(Theme.mutedForeground)
+      }
+      .frame(maxWidth: .infinity, alignment: .leading)
+      HStack(spacing: Zoom.px(12)) {
+        if let signIn, let thread = signIn["threadId"]?.string, let provider = signIn["providerThreadId"]?.string {
+          WebButton("Sign in", variant: .outline, size: .sm) {
+            signingIn = .thread(model.viewConnection, threadId: thread, providerThreadId: provider, server: failure.name)
+          }
+        }
+        if let source {
+          let reason = lock ?? (fromProject && canWrite ? nil : editReason)
+          WebButton("Remove", icon: .trash2, variant: .outline, size: .sm) {
+            Task { await removeMcpServer(model, failure.name, source, root: fromProject ? project??["workspaceRoot"]?.string ?? failure.projectId : nil) }
+          }
+          .disabled(reason != nil || !canWrite).toolsLock(reason)
+          .accessibilityLabel("Remove \(failure.name) from T3 Code")
+        }
+      }
+    }
+    .padding(.horizontal, Zoom.px(16)).padding(.vertical, Zoom.px(12))
+  }
+
+  /// `mcpFailureSource`: nil when settings can't stop it from loading.
+  private func source(_ failure: Failure) -> McpServerSource? {
+    let settings = model.serverSettings
+    switch failure.data["definedBy"]?.string {
+    case "settings":
+      return settings["mcpServers"]?[failure.name].map { .saved(http: $0["transport"]?["type"]?.string == "http", projectId: nil) }
+    case "project":
+      guard let id = failure.projectId, let own = McpServerList.projectServers(settings, id)[failure.name] else { return nil }
+      return .saved(http: own["transport"]?["type"]?.string == "http", projectId: id)
+    case "agent": return failure.data["canDisable"]?.bool == true && !McpServerList.isOurs(settings, failure.name) ? .agent : nil
+    default: return nil
+    }
+  }
+
+  private func settingPath(_ failure: Failure) -> String {
+    switch failure.data["definedBy"]?.string {
+    case "settings": "mcpServers.\(failure.name)"
+    case "project": "projectSettingsOverrides.\(failure.projectId ?? "").mcpServers.\(failure.name)"
+    default: "disabledAgentMcpServers"
+    }
+  }
+}
+
+/// Where Remove takes a server from: an agent's own config stays, so there it is turned off.
+private enum McpServerSource { case agent, saved(http: Bool, projectId: String?) }
+
+/// Asks, signs out of a server at an address, then removes it; a failed sign-out keeps the server.
+@MainActor private func removeMcpServer(_ model: AppModel, _ name: String, _ source: McpServerSource, root: String?) async {
+  let copy = switch source {
+  case .agent:
+    "Agents in T3 Code will stop loading this server. The original config stays in place. You can turn it back on under Found in your agents."
+  case .saved(true, _): "T3 Code signs out unless another configuration uses this sign-in."
+  case .saved(false, _): "Agents stop getting it from T3 Code."
+  }
+  guard await WebConfirm.ask("Remove \(name)?\n\(root.map { "\($0)\n" } ?? "")\(copy)", variant: .destructive, confirm: "Remove") else { return }
+  let failed = "Couldn't remove \(name)"
+  let patch: JSON
+  switch source {
+  case .agent: patch = SettingsPatch.agentMcpServer(name, off: true, settings: model.serverSettings, listed: false)
+  case .saved(let http, let projectId):
+    if http {
+      let left = await model.settingsCall(
+        "mcpGateway.signOut", McpGatewayPayload.signOutBeforeRemoving(name, projectId: projectId), failure: failed, fallback: "Try again.")
+      if left == nil { return }
+    }
+    patch = SettingsPatch.removeMcpServer(name, projectId: projectId)
+  }
+  if await model.saveSettings(patch, failure: failed) { WebToasts.show(.success, "Removed \(name)") }
 }
 
 private struct McpServersSection<Header: View>: View {
+  struct Project {
+    let id: String
+    let root: String?
+  }
+
   let model: AppModel
   let title: String
-  let note: String?
-  let projectId: String?
+  var description: String?
+  var project: Project?
   let configs: [String: JSON]
+  let canManage: Bool
   let canEdit: Bool
-  let reload: Int
-  let edit: (McpServerSheet.Mode) -> Void
+  /// Why the servers cannot change here.
+  let reason: String?
+  @Binding var signInNext: String?
+  /// Nil where servers can't be edited.
+  let edit: ((McpServerDialog.Mode) -> Void)?
   @ViewBuilder let header: Header
-  /// `mcpGateway.servers`: each server's sign-in and icon.
   @State private var gateway: JSON?
-  @State private var failed = false
-  @State private var signingIn: String?
-  @State private var removing: String?
   @State private var error: String?
-
-  private var canManage: Bool { SessionAccess.shared.allows("providers:manage", on: model) }
+  @State private var loading = false
+  @State private var signingOut: String?
+  @State private var signingIn: McpSignInFlow?
 
   var body: some View {
     let servers = gateway?["servers"]?.array ?? []
-    SettingsSection(title) {
-      header
-      if !configs.isEmpty { SettingsIconButton(icon: .refreshCw, label: "Check again") { Task { await load() } } }
-    } content: {
-      if let note { Text(note).font(Theme.Text.xs).foregroundStyle(Theme.mutedForeground).padding(.horizontal, 16).padding(.vertical, 10) }
-      if configs.isEmpty {
-        SettingsRow("No MCP servers", description: canEdit ? "Add one here, or from the servers your agents use below." : nil)
-      }
-      ForEach(configs.keys.sorted(), id: \.self) { name in
-        row(name, config: configs[name] ?? .null, status: servers.first { $0["name"]?.string == name })
-      }
-      if failed, !configs.isEmpty { SettingsRow("Couldn't check your MCP servers", description: "Their sign-ins are unknown. Check again.") }
-      if let error { Text(error).font(Theme.Text.xs).foregroundStyle(Theme.error).padding(.horizontal, 16).padding(.vertical, 8) }
-    }
-    .task(id: "\(model.key)|\(reload)|\(configs.count)") { await load() }
-    .sheet(isPresented: Binding(get: { signingIn != nil }, set: { if !$0 { signingIn = nil } })) {
-      if let name = signingIn {
-        McpSignInSheet(model: model, name: name, projectId: projectId) {
-          signingIn = nil
-          Task { await load() }
+    // An older server ignores the project and lists the environment's servers, which are below anyway.
+    if project == nil || gateway == nil || (gateway?["projectId"]?.string == project?.id && !servers.isEmpty) {
+      SettingsSection(title, description: description, header: { header }) {
+        if let gateway, let off = McpServerList.gatewayOff(gateway) { notice(off) }
+        if let reason { notice(reason) }
+        if gateway == nil {
+          if let error {
+            SettingsRow("Couldn't check your MCP servers", description: error) {
+              WebButton("Try again", variant: .outline, size: .sm) { Task { await load() } }
+            }
+          } else {
+            ToolsLoadingRow(title: "Checking your MCP servers…")
+          }
+        } else if servers.isEmpty {
+          SettingsRow(
+            "No MCP servers",
+            description: canManage ? "Add one here, or from the servers your agents use below." : "No MCP servers configured on this environment.")
+        } else {
+          table(servers)
         }
       }
-    }
-    .alert("Remove \(removing ?? "")?", isPresented: Binding(get: { removing != nil }, set: { if !$0 { removing = nil } }), presenting: removing) {
-      name in
-      Button("Cancel", role: .cancel) {}
-      Button("Remove", role: .destructive) { Task { await remove(name) } }
-    } message: { name in
-      Text(
-        configs[name]?["transport"]?["type"]?.string == "http"
-          ? "T3 Code signs out unless another configuration uses this sign-in." : "Agents stop getting it from T3 Code.")
+      .task(id: TaskKey(model: model.key, configs: configs)) { await load() }
+      .onChange(of: gateway) { signInIfAsked() }
+      .webDialog(item: $signingIn) { McpSignInDialog(flow: $0) }
     }
   }
 
-  private func row(_ name: String, config: JSON, status: JSON?) -> some View {
-    let transport = config["transport"] ?? .null
-    let command = transport["type"]?.string == "stdio"
-    let summary = status?["summary"]?.string ?? Self.summary(transport)
-    let enabled = config["enabled"]?.bool ?? true
-    return HStack(spacing: 10) {
-      McpServerIcon(icon: status?["icon"]?.string, command: command)
-      VStack(alignment: .leading, spacing: 2) {
-        HStack(spacing: 8) {
-          Text(name).font(Theme.Text.sm.weight(.medium)).foregroundStyle(enabled ? Theme.foreground : Theme.mutedForeground)
-          if let label = Self.status(status, transport: transport, enabled: enabled, gatewayOn: gateway?["enabled"]?.bool ?? true) {
-            Text(label.text).font(Theme.Text.xs2).foregroundStyle(label.problem ? Theme.warning : Theme.mutedForeground).help(label.detail)
+  private struct TaskKey: Equatable {
+    let model: String
+    let configs: [String: JSON]
+  }
+
+  private func notice(_ text: String) -> some View {
+    Text(text).textStyle(.xs).foregroundStyle(Theme.mutedForeground).padding(.horizontal, Zoom.px(16)).padding(.vertical, Zoom.px(8))
+      .frame(maxWidth: .infinity, alignment: .leading)
+  }
+
+  private func table(_ servers: [JSON]) -> some View {
+    let (groups, headed) = McpServerList.groups(servers)
+    return ToolsTable(source: false) {
+      ToolsHeader(titles: ["Server", "Address or command"])
+      ForEach(groups, id: \.group) { group, servers in
+        if headed {
+          Text(group.title).textStyle(.xs, .medium).foregroundStyle(Theme.mutedForeground)
+            .padding(.horizontal, Zoom.px(16)).padding(.top, Zoom.px(10)).padding(.bottom, Zoom.px(4))
+            .overlay(alignment: .top) { if group != groups.first?.group { SettingsHairline() } }
+            .accessibilityAddTraits(.isHeader).toolsCell(.full)
+        }
+        ForEach(Array(servers.enumerated()), id: \.element["name"]?.string) { index, server in
+          row(server, divided: index > 0 || (!headed && group != groups.first?.group))
+        }
+      }
+    }
+  }
+
+  @ViewBuilder private func row(_ server: JSON, divided: Bool) -> some View {
+    let name = server["name"]?.string ?? ""
+    let config = configs[name]
+    let note = McpServerList.note(server, config: config, inProject: project != nil)
+    let lock = model.managedReason("mcpServers.\(name)")
+    ToolsRowBackground(divided: divided).toolsCell(.row)
+    HStack(spacing: Zoom.px(8)) {
+      ToolsServerTitle(
+        name: name, icon: server["icon"]?.string, command: config?["transport"]?["type"]?.string == "stdio",
+        dimmed: server["unavailable"]?.string == "turned-off")
+      if let lock { Icon(.building, size: 14).foregroundStyle(Theme.mutedForeground).webTooltip(lock) }
+    }
+    .toolsCell(.title)
+    ToolsAddress(text: server["summary"]?.string ?? "").toolsCell(note == nil ? .wideAddress : .address)
+    if let note {
+      ToolsMark(text: note.label, tone: note.tone).webTooltip(note.detail).toolsCell(.note)
+    }
+    if canManage { actions(server, name, config, note, lock).toolsCell(.actions) }
+  }
+
+  private func actions(_ server: JSON, _ name: String, _ config: JSON?, _ note: McpServerList.Note?, _ lock: String?) -> some View {
+    HStack(spacing: Zoom.px(6)) {
+      if server["signIn"]?.string == "signed-in" {
+        WebButton(signingOut == name ? "Signing out…" : "Sign out", variant: .outline, size: .sm) { Task { await signOut(name) } }
+          .disabled(signingOut == name).accessibilityLabel("Sign out of \(name)")
+      } else if McpServerList.group(server) == .needsSignIn {
+        let offers = McpServerList.offersSignIn(server)
+        WebButton("Sign in", variant: offers ? .default : .outline, size: .sm) { signIn(name) }
+          .disabled(!offers).accessibilityLabel("Sign in to \(name)")
+      } else if note?.unreachable == true {
+        WebButton(loading ? "Checking…" : "Check again", variant: .outline, size: .sm) { Task { await load() } }
+          .disabled(loading).accessibilityLabel("Check \(name) again")
+      }
+      if let config {
+        HStack(spacing: Zoom.px(6)) {
+          if let edit {
+            if config["enabled"]?.bool == false {
+              WebButton("Turn on", variant: .outline, size: .sm) {
+                Task { await model.saveSettings(SettingsPatch.mcpServerEnabled(name, config: config, projectId: project?.id, true)) }
+              }
+              .accessibilityLabel("Turn \(name) back on for agents in T3 Code")
+            }
+            WebButton(icon: .pencil, label: "Edit \(name)", variant: .ghost, size: .iconSm) {
+              edit(.edit(name: name, config: config, projectId: project?.id))
+            }
+          }
+          WebButton(icon: .trash2, label: "Remove \(name) from T3 Code", variant: .ghost, size: .iconSm) {
+            let http = config["transport"]?["type"]?.string == "http"
+            Task { await removeMcpServer(model, name, .saved(http: http, projectId: project?.id), root: project?.root) }
           }
         }
-        Text(summary).font(Theme.Text.mono).foregroundStyle(Theme.mutedForeground).lineLimit(1).truncationMode(.middle).help(summary)
+        .disabled(!canEdit || lock != nil).toolsLock(lock ?? reason)
+      } else {
+        Color.clear.frame(width: Zoom.px(28), height: Zoom.px(28))
       }
-      Spacer(minLength: 8)
-      if canManage, status?["signIn"]?.string == "signed-out", status?["unavailable"] == nil {
-        Button("Sign in") { signingIn = name }.controlSize(.small)
-      }
-      if canManage, status?["signIn"]?.string == "signed-in" {
-        Button("Sign out") { Task { await signOut(name) } }.buttonStyle(.borderless).controlSize(.small)
-      }
-      SettingsSwitch(isOn: Binding(
-        get: { enabled },
-        set: { on in Task { await model.updateSettings(SettingsPatch.mcpServerEnabled(name, config: config, projectId: projectId, on)) } }))
-      .disabled(!canEdit)
-      .accessibilityLabel("Enable \(name)")
-      if canEdit {
-        SettingsIconButton(icon: .pencil, label: "Edit \(name)") { edit(.edit(name: name, config: config, projectId: projectId)) }
-        SettingsIconButton(icon: .trash2, label: "Remove \(name) from T3 Code", destructive: true) { removing = name }
-      }
-    }
-    .padding(.horizontal, 16)
-    .padding(.vertical, 10)
-  }
-
-  static func summary(_ transport: JSON) -> String {
-    transport["url"]?.string
-      ?? ([transport["command"]?.string ?? ""] + (transport["args"]?.array ?? []).compactMap(\.string)).joined(separator: " ")
-  }
-
-  /// `mcpServerNote` with `mcpServerNoteCopy`, plus the plain states the web shows as group headings.
-  private static func status(_ server: JSON?, transport: JSON, enabled: Bool, gatewayOn: Bool) -> (text: String, detail: String, problem: Bool)? {
-    guard let server else { return enabled ? nil : ("Turned off", "Turned off in settings.", false) }
-    let signedIn = server["signIn"]?.string == "signed-in"
-    let held = signedIn ? " T3 Code still holds its sign-in." : ""
-    switch server["unavailable"]?.string {
-    case "turned-off": return ("Turned off", "Turned off in settings.\(held)", signedIn)
-    case "runs-locally": return ("Local", "Runs on this machine.\(held)", signedIn)
-    case "insecure-address": return ("Plain HTTP", "Plain HTTP to another machine; T3 Code won't send it a sign-in.\(held)", true)
-    case "labs-off": return ("Gateway off", "The MCP gateway is off, so you can't sign in here and agents don't use these sign-ins.", true)
-    default: break
-    }
-    switch server["signIn"]?.string {
-    case "signed-in": return ("Signed in", "T3 Code holds the sign-in and every agent uses it.", false)
-    case "signed-out": return ("Needs sign-in", "Sign in once here for every agent.", true)
-    case "unreachable":
-      return server["unreachableReason"]?.string == "untrusted-certificate"
-        ? (
-          "Untrusted certificate",
-          "T3 Code couldn't verify the MCP server's TLS certificate when checking for sign-in. If you use a private CA, set NODE_EXTRA_CA_CERTS to its PEM file and restart the T3 Code server.",
-          true
-        ) : ("Unreachable", "Couldn't reach it to check for a sign-in.", true)
-    default:
-      return (transport["headers"]?.array ?? []).isEmpty
-        ? ("No sign-in", "Needs no sign-in.", false) : ("Uses headers", "Uses the headers set here.", false)
     }
   }
 
   private func load() async {
-    guard canManage, !configs.isEmpty else { return }
+    loading = true
+    defer { loading = false }
     do {
-      let result = try await model.setupCall("mcpGateway.servers", McpGatewayPayload.servers(projectId: projectId))
-      // An older server ignores the project and lists the environment's.
-      guard result["projectId"]?.string == projectId else { return }
-      gateway = result
-      failed = false
+      gateway = try await model.setupCall("mcpGateway.servers", McpGatewayPayload.servers(projectId: project?.id))
+      error = nil
     } catch {
-      if !Task.isCancelled { failed = true }
+      if !Task.isCancelled { self.error = setupErrorMessage(error, fallback: "Try again.") }
     }
+  }
+
+  private func signIn(_ name: String) {
+    signingIn = .gateway(model, server: name, projectId: project?.id) { Task { await load() } }
+  }
+
+  private func signInIfAsked() {
+    guard project == nil, let name = signInNext, let server = gateway?["servers"]?.array?.first(where: { $0["name"]?.string == name }) else { return }
+    signInNext = nil
+    if canManage, McpServerList.offersSignIn(server) { signIn(name) }
   }
 
   private func signOut(_ name: String) async {
-    do {
-      _ = try await model.setupCall("mcpGateway.signOut", McpGatewayPayload.server(name, projectId: projectId))
-      error = nil
-    } catch {
-      self.error = "Couldn't sign out of \(name). \(setupErrorMessage(error, fallback: "Try again."))"
-    }
+    signingOut = name
+    let left = await model.settingsCall(
+      "mcpGateway.signOut", McpGatewayPayload.server(name, projectId: project?.id), failure: "Couldn't sign out of \(name)", fallback: "Try again.")
+    signingOut = nil
+    if left != nil { WebToasts.show(.success, "Signed out of \(name)") }
     await load()
   }
-
-  /// A failed sign-out keeps the server, so its sign-in is never stranded.
-  private func remove(_ name: String) async {
-    do {
-      if configs[name]?["transport"]?["type"]?.string == "http" {
-        _ = try await model.setupCall("mcpGateway.signOut", McpGatewayPayload.signOutBeforeRemoving(name, projectId: projectId))
-      }
-      error = nil
-    } catch {
-      self.error = "Couldn't remove \(name). \(setupErrorMessage(error, fallback: "Try again."))"
-      return
-    }
-    await model.updateSettings(SettingsPatch.removeMcpServer(name, projectId: projectId))
-  }
 }
 
-/// Opens the server's sign-in page, then takes the address the browser ended on.
-private struct McpSignInSheet: View {
-  let model: AppModel
-  let name: String
-  let projectId: String?
-  let done: () -> Void
-  @State private var runner = SetupRunner()
-  @State private var url: String?
-  @State private var callback = ""
-
-  var body: some View {
-    VStack(alignment: .leading, spacing: 16) {
-      Text("Sign in to \(name)").font(.headline)
-      Text("Approve T3 Code in your browser. If the page you end on doesn't load, paste its address here.")
-        .font(Theme.Text.sm).foregroundStyle(Theme.mutedForeground).fixedSize(horizontal: false, vertical: true)
-      HStack {
-        Button("Open sign-in page") { if let url { openExternal(url) } }.disabled(url == nil)
-        if let url { SettingsIconButton(icon: .copy, label: "Copy sign-in link") { copyToPasteboard(url) } }
-      }
-      SecureField("", text: $callback, prompt: Text("Paste the address from the sign-in tab")).textFieldStyle(.roundedBorder)
-        .accessibilityLabel("Sign-in redirect address")
-      if let error = runner.error { Text(error).font(Theme.Text.xs).foregroundStyle(Theme.error).fixedSize(horizontal: false, vertical: true) }
-      HStack {
-        Spacer()
-        Button("Close", action: done).keyboardShortcut(.cancelAction)
-        Button("Finish sign-in") {
-          Task {
-            let finished = await runner.run("Couldn't finish the sign-in. Try again.") {
-              _ = try await model.setupCall(
-                "mcpGateway.signIn.complete",
-                McpGatewayPayload.complete(name, projectId: projectId, callbackUrl: callback.trimmingCharacters(in: .whitespacesAndNewlines)))
-            }
-            if finished { done() }
-          }
-        }
-        .keyboardShortcut(.defaultAction)
-        .disabled(runner.pending || callback.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-      }
-    }
-    .padding(20)
-    .frame(width: 460)
-    .task {
-      await runner.run("Couldn't start the sign-in. Try again.") {
-        let result = try await model.setupCall("mcpGateway.signIn.start", McpGatewayPayload.server(name, projectId: projectId))
-        guard let link = result["authorizationUrl"]?.string, link.hasPrefix("https://") || link.hasPrefix("http://") else { return }
-        url = link
-        openExternal(link)
-      }
-    }
-  }
-}
-
-/// "Found in your agents": servers agents load from their own configs, ready to add.
-private struct AgentMcpServersSection: View {
+/// "Found in your agents".
+private struct AgentServersSection: View {
   let model: AppModel
   let canEdit: Bool
-  let reload: Int
-  let edit: (McpServerSheet.Mode) -> Void
+  let addLock: String?
+  let switchLock: String?
+  let edit: (McpServerDialog.Mode) -> Void
   @State private var servers: [JSON]?
-  @State private var failed = false
+  @State private var error: String?
   @State private var agent = ""
 
+  private struct Agent: Hashable {
+    let driver: String
+    let name: String
+  }
+
+  /// Once each, in the order they first appear.
+  private var agents: [Agent] {
+    (servers ?? []).flatMap { $0["sources"]?.array ?? [] }.reduce(into: []) { list, source in
+      guard let driver = source["driver"]?.string, !list.contains(where: { $0.driver == driver }) else { return }
+      list.append(Agent(driver: driver, name: source["agent"]?.string ?? driver))
+    }
+  }
+
   var body: some View {
-    let sources = (servers ?? []).flatMap { $0["sources"]?.array ?? [] }
-    let agents = Dictionary(sources.compactMap { s in s["driver"]?.string.map { ($0, s["agent"]?.string ?? $0) } }, uniquingKeysWith: { a, _ in a })
-    let off = Set((model.serverSettings["disabledAgentMcpServers"]?.array ?? []).compactMap(\.string))
-    let taken = Set((model.serverSettings["mcpServers"]?.object ?? [:]).keys)
-    let shown = (servers ?? []).filter { server in
-      agents[agent] == nil || (server["sources"]?.array ?? []).contains { $0["driver"]?.string == agent }
-    }
-    SettingsSection("Found in your agents") {
-      if agents.count > 1 {
-        Picker("Show servers from", selection: $agent) {
-          Text("All agents").tag("")
-          ForEach(agents.sorted { $0.value < $1.value }, id: \.key) { Text($0.value).tag($0.key) }
-        }
-        .settingsPicker()
-      }
+    let settings = model.serverSettings
+    let configs = settings["mcpServers"]?.object ?? [:]
+    let agents = agents
+    let filter = agents.contains { $0.driver == agent } ? agent : ""
+    let shown = McpServerList.agentServers(
+      (servers ?? []).filter { filter.isEmpty || ($0["sources"]?.array ?? []).contains { $0["driver"]?.string == filter } }, configs: configs)
+    let found = Set((servers ?? []).compactMap { $0["name"]?.string })
+    // One turned off may come from a file T3 Code doesn't read, such as a plugin's.
+    let unlisted = filter.isEmpty
+      ? (settings["disabledAgentMcpServers"]?.array ?? []).compactMap(\.string).filter { McpServerList.isOff(settings, $0) && !found.contains($0) } : []
+    SettingsSection(
+      "Found in your agents",
+      description: "Servers from your agents' own configs. Adding one copies it to T3 Code without changing their files."
+    ) {
+      if agents.count > 1, !(shown.isEmpty && unlisted.isEmpty) { filterMenu(agents, filter) }
     } content: {
-      if failed {
-        SettingsRow("Couldn't read your agents' configs") { Button("Try again") { Task { await load() } }.controlSize(.small) }
-      } else if servers == nil {
-        SettingsRow("Reading your agents' configs…")
-      } else if shown.isEmpty {
-        SettingsRow("No MCP servers found", description: "Servers your agents load from their own configs show up here.")
-      }
-      ForEach(shown, id: \.["name"]?.string) { server in row(server, off: off, taken: taken) }
-      // Turned off here, but from a file T3 Code doesn't read, such as a plugin's.
-      ForEach(off.subtracting((servers ?? []).compactMap { $0["name"]?.string }).sorted(), id: \.self) { name in
-        SettingsRow(name, description: "Turned off for agents in T3 Code.") { Button("Turn on") { turn(name, off: false) }.controlSize(.small).disabled(!canEdit) }
-      }
-    }
-    .task(id: "\(model.key)|\(reload)") { await load() }
-  }
-
-  private func row(_ server: JSON, off: Set<String>, taken: Set<String>) -> some View {
-    let name = server["name"]?.string ?? ""
-    let transport = server["transport"]
-    let sources = server["sources"]?.array ?? []
-    let from = sources.map { source in
-      (source["agent"]?.string ?? "") + (source["project"]?.string.map { " · \(($0 as NSString).lastPathComponent)" } ?? "")
-    }
-    let files = sources.map { "\($0["agent"]?.string ?? "") · \($0["project"]?.string ?? "") (\($0["file"]?.string ?? ""))" }
-    let added = transport.map { found in
-      (model.serverSettings["mcpServers"]?.object ?? [:]).values.contains { saved in
-        ["type", "url", "command", "args"].allSatisfy { saved["transport"]?[$0] == found[$0] }
-      }
-    } ?? false
-    return HStack(spacing: 10) {
-      McpServerIcon(icon: server["icon"]?.string, command: transport?["type"]?.string == "stdio")
-      VStack(alignment: .leading, spacing: 2) {
-        HStack(spacing: 8) {
-          Text(name).font(Theme.Text.sm.weight(.medium))
-          Text(Array(Set(from)).sorted().joined(separator: ", ")).font(Theme.Text.xs2).foregroundStyle(Theme.mutedForeground)
-            .help(files.joined(separator: "\n"))
+      if servers == nil {
+        if let error {
+          SettingsRow("Couldn't read your agents' configs", description: error) {
+            WebButton("Try again", variant: .outline, size: .sm) { Task { await load() } }
+          }
+        } else {
+          ToolsLoadingRow(title: "Reading your agents' configs…")
         }
-        Text(transport.map(McpServersSection<EmptyView>.summary) ?? "Uses SSE, which T3 Code doesn't support.").font(Theme.Text.mono)
-          .foregroundStyle(Theme.mutedForeground).lineLimit(1).truncationMode(.middle)
-      }
-      Spacer(minLength: 8)
-      if off.contains(name) {
-        Button("Turn on") { turn(name, off: false) }.controlSize(.small).disabled(!canEdit)
-      } else if added {
-        Text("Added").font(Theme.Text.xs).foregroundStyle(Theme.mutedForeground)
-      } else if transport != nil {
-        Button("Add") { edit(.importing(server, name: McpServerDraft.suggestedName(name, taken: taken))) }.controlSize(.small).disabled(!canEdit)
+      } else if shown.isEmpty, unlisted.isEmpty {
+        SettingsRow(
+          "No MCP servers found",
+          description: "None of Claude, Codex, Grok Build, GitHub Copilot, Kiro, Antigravity or fx names one in its config.")
+      } else {
+        ToolsTable(source: true) {
+          ToolsHeader(titles: ["Server", "Address or command", "From"])
+          ForEach(Array(shown.enumerated()), id: \.offset) { index, server in row(server, configs: configs, divided: index > 0) }
+          ForEach(unlisted, id: \.self) { name in
+            ToolsRowBackground(divided: !shown.isEmpty || name != unlisted.first, hovers: false).toolsCell(.row)
+            ToolsServerTitle(name: name, icon: nil, command: false, dimmed: true).toolsCell(.title)
+            turnOn(name).toolsCell(.actions)
+          }
+        }
       }
     }
-    .padding(.horizontal, 16)
-    .padding(.vertical, 10)
+    .task(id: "\(model.key)|\(configs.keys.sorted())") { await load() }
   }
 
-  private func turn(_ name: String, off: Bool) {
-    Task { await model.updateSettings(SettingsPatch.set("setAgentMcpServerOff", ["name": .string(name), "off": .bool(off)])) }
+  private func filterMenu(_ agents: [Agent], _ filter: String) -> some View {
+    WebMenu {
+      WebMenuItem("All agents", selected: filter.isEmpty) { agent = "" }
+      for entry in agents {
+        WebMenuItem(entry.name, selected: filter == entry.driver) { agent = entry.driver }.image { ProviderMarkView(driver: entry.driver) }
+      }
+    } label: {
+      HStack(spacing: Zoom.px(8)) {
+        if !filter.isEmpty { ProviderMarkView(driver: filter).frame(width: Zoom.px(14), height: Zoom.px(14)) }
+        Text(agents.first { $0.driver == filter }?.name ?? "All agents")
+      }
+    }
+    .buttonStyle(WebSelectTriggerStyle(size: .sm, minWidth: 160)).accessibilityLabel("Show servers from")
+  }
+
+  @ViewBuilder private func row(_ server: JSON, configs: [String: JSON], divided: Bool) -> some View {
+    let name = server["name"]?.string ?? ""
+    let transport = server["transport"].flatMap { $0.object == nil ? nil : $0 }
+    let added = McpServerList.isAdded(server, to: configs)
+    let off = McpServerList.isOff(model.serverSettings, name)
+    let quiet = added || off || transport == nil
+    ToolsRowBackground(divided: divided).toolsCell(.row)
+    ToolsServerTitle(name: name, icon: server["icon"]?.string, command: transport?["type"]?.string == "stdio", dimmed: quiet).toolsCell(.title)
+    Group {
+      if let transport { ToolsAddress(text: McpServerList.summary(transport)) }
+      else if server["unsupported"]?.string == "sse" { Text("SSE transport").textStyle(.xs.leading(20)).foregroundStyle(Theme.mutedForeground) }
+      else { Color.clear.frame(height: 0) }
+    }
+    .toolsCell(.address)
+    HStack(spacing: Zoom.px(6)) {
+      HStack(spacing: Zoom.px(4)) {
+        ForEach(drivers(server), id: \.self) { ProviderMarkView(driver: $0).frame(width: Zoom.px(14), height: Zoom.px(14)) }
+      }
+      .opacity(quiet ? 0.6 : 1).accessibilityHidden(true)
+      Text(McpServerList.sources(server)).textStyle(.xs.leading(20)).lineLimit(1)
+    }
+    .foregroundStyle(Theme.mutedForeground).webTooltip(McpServerList.sources(server, full: true)).toolsCell(.source)
+    Group {
+      if off { turnOn(name) }
+      else if added {
+        HStack(spacing: Zoom.px(4)) {
+          Icon(.check, size: 14)
+          Text("Added").textStyle(.xs.leading(20))
+        }
+        .foregroundStyle(Theme.mutedForeground).webTooltip("Already in T3 Code.")
+      } else if transport == nil {
+        ToolsMark(text: "Unsupported", tone: .warning).webTooltip("Uses SSE, which T3 Code doesn't support.")
+      } else {
+        WebButton("Add", variant: .outline, size: .sm) {
+          edit(.importing(server, name: McpServerDraft.suggestedName(name, taken: Set(configs.keys))))
+        }
+        .disabled(!canEdit).toolsLock(addLock).accessibilityLabel("Add \(name) to T3 Code")
+      }
+    }
+    .toolsCell(.actions)
+  }
+
+  private func drivers(_ server: JSON) -> [String] {
+    (server["sources"]?.array ?? []).compactMap { $0["driver"]?.string }.reduce(into: []) { if !$0.contains($1) { $0.append($1) } }
+  }
+
+  private func turnOn(_ name: String) -> some View {
+    WebButton("Turn on", variant: .outline, size: .sm) {
+      let listed = model.capabilities["agentMcpServerUpdates"]?.bool != true
+      Task { await model.saveSettings(SettingsPatch.agentMcpServer(name, off: false, settings: model.serverSettings, listed: listed)) }
+    }
+    .disabled(!canEdit || switchLock != nil).toolsLock(switchLock).accessibilityLabel("Turn \(name) back on for agents in T3 Code")
   }
 
   private func load() async {
     do {
       servers = try await model.setupCall("tools.agentMcpServers", [:])["servers"]?.array ?? []
-      failed = false
+      error = nil
     } catch {
-      if !Task.isCancelled { failed = true }
+      if !Task.isCancelled { self.error = setupErrorMessage(error, fallback: "Try again.") }
     }
   }
 }
 
-/// Skills agents can load, with the environment's switches (`disabledSkills`).
-private struct SkillsSection: View {
+/// "T3 Code tools": the tools Codex may use without asking.
+private struct ToolApprovalsSection: View {
   let model: AppModel
-  let canEdit: Bool
-  let projectId: String?
-  @State private var skills: [JSON] = []
-  @State private var query = ""
+  let projectIds: [String]
+  let canWrite: Bool
 
   var body: some View {
-    let disabled = (model.serverSettings["disabledSkills"]?.array ?? []).compactMap(\.string)
-    let off = Set(disabled.map { $0.lowercased() })
-    let listed = Set(skills.compactMap { $0["name"]?.string?.lowercased() })
-    let shown = skills.filter { query.isEmpty || "\($0["name"]?.string ?? "") \($0["description"]?.string ?? "")".localizedStandardContains(query) }
-    SettingsSection("Skills") {
-      if skills.count > 8 {
-        TextField("", text: $query, prompt: Text("Search skills")).textFieldStyle(.roundedBorder).frame(width: 180).accessibilityLabel("Search skills")
-      }
-    } content: {
-      if skills.isEmpty { SettingsRow("No skills found", description: "Skills your agents can load show up here.") }
-      ForEach(shown, id: \.["name"]?.string) { skill in
-        let name = skill["name"]?.string ?? ""
-        let agents = (skill["providers"]?.array ?? []).compactMap(\.string).map { id in
-          model.config["providers"]?.array?.first { $0["instanceId"]?.string == id }?["displayName"]?.string ?? ProviderDriver.label(id) ?? id
+    let approvals = (model.serverSettings["codexMcpToolApprovals"]?.array ?? []).filter {
+      projectIds.isEmpty || projectIds.contains($0["projectId"]?.string ?? "")
+    }
+    if !approvals.isEmpty {
+      SettingsFold(title: "T3 Code tools", summary: "\(approvals.count) always allowed") {
+        ForEach(Array(approvals.enumerated()), id: \.offset) { _, approval in
+          let tool = approval["tool"]?.string ?? ""
+          SettingsRow(tool, description: detail(approval)) {
+            WebButton("Revoke", variant: .outline, size: .sm) { revoke([approval]) }
+              .disabled(!canWrite).accessibilityLabel("Revoke approval for \(tool) · \(detail(approval))")
+          }
         }
-        SettingsRow(name, description: skill["description"]?.string.map { String($0.prefix(220)) }, status: {
-          Text(agents.joined(separator: ", "))
-        }) {
-          SettingsSwitch(isOn: Binding(
-            get: { !off.contains(name.lowercased()) },
-            set: { on in Task { await model.updateSettings(SettingsPatch.skill(name, disabled: disabled, off: !on)) } }))
-          .disabled(!canEdit)
-          .accessibilityLabel(name)
+        HStack {
+          Spacer()
+          WebButton("Reset all", variant: .ghost, size: .sm) { revoke(approvals) }.disabled(!canWrite)
         }
-      }
-      ForEach(disabled.filter { !listed.contains($0.lowercased()) }, id: \.self) { name in
-        SettingsRow(name, description: "Turned off. No agent offers it right now.") {
-          Button("Turn on") { Task { await model.updateSettings(SettingsPatch.skill(name, disabled: disabled, off: false)) } }
-            .controlSize(.small).disabled(!canEdit)
-        }
+        .padding(.horizontal, Zoom.px(16)).padding(.vertical, Zoom.px(8))
       }
     }
-    .task(id: "\(model.key)|\(projectId ?? "")") {
-      let payload: JSON = projectId.map { ["projectId": .string($0)] } ?? [:]
-      if let list = try? await model.setupCall("tools.list", payload) {
-        skills = (list["skills"]?.array ?? []).sorted { ($0["name"]?.string ?? "") < ($1["name"]?.string ?? "") }
+  }
+
+  private func detail(_ approval: JSON) -> String {
+    let id = approval["projectId"]?.string ?? ""
+    let instance = approval["instanceId"]?.string ?? ""
+    let projects = model.projectList
+    let project = projects.first { $0.id == id }
+    let several = projects.filter { $0["title"]?.string == project?["title"]?.string }.count > 1
+    let provider = model.serverSettings["providerInstances"]?[instance]?["displayName"]?.string ?? (instance == "codex" ? "Codex" : instance)
+    return "\((several ? project?["workspaceRoot"] : project?["title"])?.string ?? id) · \(provider)"
+  }
+
+  private func revoke(_ approvals: [JSON]) {
+    Task { await model.saveSettings(SettingsPatch.set("revokeCodexMcpToolApprovals", .array(approvals))) }
+  }
+}
+
+// MARK: - The tables
+
+private struct ToolsLoadingRow: View {
+  let title: String
+
+  var body: some View {
+    HStack(spacing: Zoom.px(8)) {
+      WebSpinner(size: 14, color: Theme.mutedForeground)
+      Text(title).textStyle(.sm, .medium).foregroundStyle(Theme.foreground)
+    }
+    .padding(.horizontal, Zoom.px(16)).padding(.vertical, Zoom.px(12)).frame(maxWidth: .infinity, alignment: .leading)
+  }
+}
+
+private struct ToolsRowBackground: View {
+  let divided: Bool
+  var hovers = true
+  @State private var hovering = false
+
+  var body: some View {
+    Color.clear.contentShape(Rectangle())
+      .background { if hovering, hovers { Theme.muted.opacity(0.25) } }
+      .overlay(alignment: .top) { if divided { SettingsHairline() } }
+      .onHover { hovering = $0 }
+  }
+}
+
+/// A server's name with its icon: the one it advertises or its site's, else what kind it is.
+private struct ToolsServerTitle: View {
+  let name: String
+  let icon: String?
+  let command: Bool
+  var dimmed = false
+
+  private var image: NSImage? {
+    guard let icon, icon.hasPrefix("data:image/"), let comma = icon.firstIndex(of: ","), icon[..<comma].hasSuffix(";base64") else { return nil }
+    return Data(base64Encoded: String(icon[icon.index(after: comma)...])).flatMap(NSImage.init(data:))
+  }
+
+  var body: some View {
+    HStack(spacing: Zoom.px(8)) {
+      Group {
+        if let image { Image(nsImage: image).resizable().scaledToFit().clipShape(rounded(Theme.Radius.sm)) }
+        else { Icon(command ? .terminal : .globe).foregroundStyle(Theme.mutedForeground) }
       }
+      .frame(width: Zoom.px(16), height: Zoom.px(16)).opacity(dimmed ? 0.55 : 1).accessibilityHidden(true)
+      Text(name).textStyle(.sm, .medium).foregroundStyle(dimmed ? Theme.mutedForeground : Theme.foreground).lineLimit(1)
+        .webTooltip(name, align: .start, describes: false)
     }
   }
 }
 
-/// Add, edit or import an MCP server (McpServerDialog.tsx).
-struct McpServerSheet: View {
-  enum Mode: Identifiable {
-    case add
-    case edit(name: String, config: JSON, projectId: String?)
-    case importing(JSON, name: String)
-    var id: String {
-      switch self {
-      case .add: "add"
-      case .edit(let name, _, let projectId): "edit \(projectId ?? "") \(name)"
-      case .importing(_, let name): "import \(name)"
-      }
-    }
-  }
-
-  let model: AppModel
-  let mode: Mode
-  let done: () -> Void
-  @State private var draft: McpServerDraft
-  @State private var attempted = false
-  @State private var saving = false
-  @State private var error: String?
-
-  init(model: AppModel, mode: Mode, done: @escaping () -> Void) {
-    self.model = model
-    self.mode = mode
-    self.done = done
-    var draft = McpServerDraft()
-    switch mode {
-    case .add: break
-    case .edit(let name, let config, let projectId):
-      draft = McpServerDraft(name: name, transport: config["transport"])
-      let listed = (model.serverSettings["eagerMcpServers"]?.array ?? []).contains(.string(name))
-      draft.eager = projectId == nil ? listed : config["eager"]?.bool ?? listed
-      draft.openedEager = draft.eager
-    case .importing(let server, let name): draft = McpServerDraft(name: name, transport: server["transport"])
-    }
-    _draft = State(initialValue: draft)
-  }
-
-  private var editedName: String? { if case .edit(let name, _, _) = mode { name } else { nil } }
-  private var projectId: String? { if case .edit(_, _, let projectId) = mode { projectId } else { nil } }
-  private var taken: Set<String> {
-    let siblings = projectId.map { ToolsSettingsView.projectServers(model, $0) } ?? model.serverSettings["mcpServers"]?.object ?? [:]
-    return Set(siblings.keys).subtracting([editedName].compactMap { $0 })
-  }
+private struct ToolsAddress: View {
+  let text: String
 
   var body: some View {
-    let problem = attempted ? draft.problem(taken: taken) : nil
-    VStack(alignment: .leading, spacing: 14) {
-      VStack(alignment: .leading, spacing: 4) {
-        Text(editedName.map { "Edit \($0)" } ?? "Add an MCP server").font(.headline)
-        Text(projectId == nil ? "Every agent in this environment gets it." : "Only agents working in this project get it.")
-          .font(Theme.Text.sm).foregroundStyle(Theme.mutedForeground)
-      }
-      ScrollView {
-        VStack(alignment: .leading, spacing: 14) {
-          field("Name", "name", problem) {
-            TextField("", text: $draft.name, prompt: Text("linear")).disabled(editedName != nil)
-          }
-          Picker("How T3 Code reaches it", selection: $draft.http) {
-            Text("Command").tag(false)
-            Text("URL").tag(true)
-          }
-          .pickerStyle(.segmented).labelsHidden().fixedSize()
-          if draft.http {
-            field("URL", "url", problem) { TextField("", text: $draft.url, prompt: Text("https://mcp.example.com/mcp")).font(Theme.Text.mono) }
-          } else {
-            field("Command", "command", problem) { TextField("", text: $draft.command, prompt: Text("npx")).font(Theme.Text.mono) }
-            arguments
-          }
-          variables(problem)
-          if draft.http { client(problem) } else {
-            Toggle(isOn: $draft.eager) {
-              VStack(alignment: .leading, spacing: 2) {
-                Text("Start with every session").font(Theme.Text.sm)
-                Text("Agents otherwise start it when they first use one of its tools. Turn this on for a server that watches files or opens a port.")
-                  .font(Theme.Text.xs).foregroundStyle(Theme.mutedForeground).fixedSize(horizontal: false, vertical: true)
-              }
-            }
-          }
-          if case .importing(let server, _) = mode, let dropped = server["dropped"]?.array?.compactMap(\.string), !dropped.isEmpty {
-            Text("T3 Code doesn't keep these settings: \(dropped.joined(separator: ", ")).").font(Theme.Text.xs).foregroundStyle(Theme.warning)
-          }
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.trailing, 8)
-      }
-      .frame(minHeight: 300, maxHeight: 520)
-      if let error { Text(error).font(Theme.Text.xs).foregroundStyle(Theme.error).fixedSize(horizontal: false, vertical: true) }
-      HStack {
-        Spacer()
-        Button("Cancel", action: done).keyboardShortcut(.cancelAction)
-        Button(editedName == nil ? "Add server" : "Save") { Task { await save() } }.keyboardShortcut(.defaultAction).disabled(saving)
-      }
-    }
-    .padding(20)
-    .frame(width: 560)
+    Text(text).textStyle(.xs.leading(20), mono: true).foregroundStyle(Theme.mutedForeground).lineLimit(1)
+      .webTooltip(text, align: .start, variant: .code, describes: false)
   }
+}
 
-  private func field(_ title: String, _ key: String, _ problem: McpServerDraft.Problem?, @ViewBuilder input: () -> some View) -> some View {
-    VStack(alignment: .leading, spacing: 5) {
-      Text(title).font(Theme.Text.sm.weight(.medium))
-      input().textFieldStyle(.roundedBorder).accessibilityLabel(title)
-      if let problem, problem.field == key { Text(problem.message).font(Theme.Text.xs).foregroundStyle(Theme.error) }
+private struct ToolsMark: View {
+  let text: String
+  let tone: McpServerList.Tone
+
+  var body: some View {
+    let color = switch tone {
+    case .ready: Theme.mutedForeground.opacity(0.45)
+    case .muted: Theme.mutedForeground.opacity(0.3)
+    case .warning: Theme.warning
+    case .error: Theme.destructive
+    }
+    HStack(spacing: Zoom.px(6)) {
+      Circle().fill(color).frame(width: Zoom.px(8), height: Zoom.px(8))
+      Text(text).textStyle(.xs.leading(20)).foregroundStyle(Theme.mutedForeground).lineLimit(1)
     }
   }
+}
 
-  private var arguments: some View {
-    VStack(alignment: .leading, spacing: 6) {
-      HStack {
-        Text("Arguments").font(Theme.Text.sm.weight(.medium))
-        Spacer()
-        Button("Add argument", icon: .plus) { draft.arguments.append(.init()) }.controlSize(.small)
-      }
-      ForEach($draft.arguments) { $argument in
-        HStack(spacing: 6) {
-          TextField("", text: $argument.value, prompt: Text("One argument")).textFieldStyle(.roundedBorder).font(Theme.Text.mono)
-            .accessibilityLabel("Argument")
-          let id = argument.id
-          SettingsIconButton(icon: .x, label: "Remove argument", destructive: true) { draft.arguments.removeAll { $0.id == id } }
-        }
-      }
+/// The column names, which a narrow table leaves out.
+private struct ToolsHeader: View {
+  let titles: [String]
+
+  var body: some View {
+    let columns: [ToolsCell] = [.title, .address, .source]
+    Color.clear.overlay(alignment: .bottom) { SettingsHairline() }.accessibilityHidden(true).toolsCell(.header(.row))
+    ForEach(Array(titles.enumerated()), id: \.offset) { index, title in
+      Text(title).textStyle(.xs).foregroundStyle(Theme.mutedForeground.opacity(0.75)).accessibilityHidden(true)
+        .toolsCell(.header(columns[index]))
     }
   }
+}
 
-  private func variables(_ problem: McpServerDraft.Problem?) -> some View {
-    VStack(alignment: .leading, spacing: 6) {
-      HStack {
-        Text(draft.http ? "Headers" : "Environment variables").font(Theme.Text.sm.weight(.medium))
-        Spacer()
-        Button(draft.http ? "Add header" : "Add variable", icon: .plus) { draft.variables.append(.init()) }.controlSize(.small)
-      }
-      ForEach($draft.variables) { $variable in
-        let id = variable.id
-        HStack(spacing: 6) {
-          TextField("", text: $variable.name, prompt: Text(draft.http ? "Header" : "NAME")).frame(width: 170)
-            .accessibilityLabel(draft.http ? "Header name" : "Variable name")
-          Group {
-            let prompt = Text(variable.savedAs != nil ? "Saved. Type to replace it." : "Value")
-            if variable.sensitive { SecureField("", text: $variable.value, prompt: prompt) } else { TextField("", text: $variable.value, prompt: prompt) }
-          }
-          .accessibilityLabel("Value of \(variable.name)")
-          Toggle("Secret", isOn: $variable.sensitive).toggleStyle(.checkbox).font(Theme.Text.xs).disabled(variable.savedAs != nil)
-          SettingsIconButton(icon: .x, label: draft.http ? "Remove header" : "Remove variable", destructive: true) {
-            draft.variables.removeAll { $0.id == id }
-          }
-        }
-        .textFieldStyle(.roundedBorder)
-        .font(Theme.Text.mono)
-        if let problem, problem.field == id.uuidString { Text(problem.message).font(Theme.Text.xs).foregroundStyle(Theme.error) }
-      }
-      if !draft.variables.isEmpty {
-        Text("Write ${NAME} to read a value from the environment's variables instead of saving it here.")
-          .font(Theme.Text.xs).foregroundStyle(Theme.mutedForeground)
-      }
-    }
+private indirect enum ToolsCell: LayoutValueKey, Equatable, Sendable {
+  /// Starts a row and lies behind it.
+  case row
+  case title, address, wideAddress, note, source, actions
+  case full
+  case header(ToolsCell)
+  static let defaultValue = ToolsCell.full
+}
+
+extension View {
+  fileprivate func toolsCell(_ cell: ToolsCell) -> some View { layoutValue(key: ToolsCell.self, value: cell) }
+}
+
+/// Columns of 208, the rest, the note or source, and the actions; from 672 pixels of room on. Narrower, a row stacks
+/// the address and source under the name.
+private struct ToolsTable: Layout {
+  /// The third column is "From", always 184 wide.
+  let source: Bool
+
+  private struct Line {
+    var top: CGFloat = 0
+    var height: CGFloat = 0
+    var cells: [(ToolsCell, LayoutSubview)] = []
   }
 
-  @ViewBuilder private func client(_ problem: McpServerDraft.Problem?) -> some View {
-    VStack(alignment: .leading, spacing: 8) {
-      HStack {
-        Text("Client registration").font(Theme.Text.sm.weight(.medium))
-        Spacer()
-        Picker("Client registration", selection: $draft.manualClient) {
-          Text("Automatic").tag(false)
-          Text("Manual").tag(true)
-        }
-        .pickerStyle(.segmented).labelsHidden().fixedSize()
+  private struct Plan {
+    var wide = true
+    var third: CGFloat = 0
+    var fourth: CGFloat = 0
+    var lines: [Line] = []
+  }
+
+  private func plan(_ width: CGFloat, _ subviews: Subviews) -> Plan {
+    var plan = Plan(wide: width >= Zoom.px(672))
+    for view in subviews {
+      let cell = view[ToolsCell.self]
+      switch cell {
+      case .row, .full:
+        plan.lines.append(Line(cells: [(cell, view)]))
+      case .header(let column):
+        guard plan.wide else { continue }
+        if column == .row { plan.lines.append(Line(cells: [(cell, view)])) } else { plan.lines[plan.lines.count - 1].cells.append((column, view)) }
+      default:
+        plan.lines[plan.lines.count - 1].cells.append((cell, view))
       }
-      if draft.manualClient {
-        field("Client ID", "clientId", problem) { TextField("", text: $draft.clientId) }
-        field("Client secret", "clientSecret", problem) {
-          SecureField("", text: $draft.clientSecret, prompt: Text(draft.clientSecretSaved ? "Saved. Type to replace it." : "Only if the client has one"))
+      let ideal = { view.sizeThatFits(.unspecified).width }
+      if cell == .note { plan.third = max(plan.third, ideal()) }
+      if cell == .actions { plan.fourth = max(plan.fourth, ideal()) }
+    }
+    if source { plan.third = Zoom.px(184) }
+    var top: CGFloat = 0
+    for index in plan.lines.indices {
+      let line = plan.lines[index]
+      let height: CGFloat
+      if line.cells[0].0 == .full {
+        height = line.cells[0].1.sizeThatFits(.init(width: width, height: nil)).height
+      } else {
+        let heights = line.cells.dropFirst().map { ($0.0, $0.1.sizeThatFits(.init(width: self.width(of: $0.0, width, plan), height: nil)).height) }
+        let tallest = heights.map(\.1).max() ?? 0
+        if case .header = line.cells[0].0 {
+          height = tallest + Zoom.px(16) + Theme.borderWidth
+        } else if plan.wide {
+          height = max(Zoom.px(42), tallest + Zoom.px(12))
+        } else {
+          let stack = [[.title, .note], [.address, .wideAddress], [.source]].compactMap { group in
+            heights.filter { group.contains($0.0) }.map(\.1).max()
+          }
+          height = max(Zoom.px(42), max(stack.reduce(0, +) + Zoom.px(2) * CGFloat(max(0, stack.count - 1)), heights.first { $0.0 == .actions }?.1 ?? 0) + Zoom.px(16))
         }
-        field("Issuer, if not the server's own", "issuer", problem) { TextField("", text: $draft.issuer) }
-        field("Token endpoint, if not on the issuer's address", "tokenEndpoint", problem) { TextField("", text: $draft.tokenEndpoint) }
       }
+      (plan.lines[index].top, plan.lines[index].height) = (top, height)
+      top += height
+    }
+    return plan
+  }
+
+  private func width(of cell: ToolsCell, _ width: CGFloat, _ plan: Plan) -> CGFloat? {
+    let (inset, gap) = (Zoom.px(16), Zoom.px(16))
+    guard plan.wide else {
+      return cell == .actions || cell == .note ? nil : max(0, width - inset * 2 - (plan.fourth > 0 ? plan.fourth + Zoom.px(12) : 0))
+    }
+    let name = Zoom.px(208)
+    let rest = width - inset * 2 - name - plan.third - plan.fourth - gap * 3
+    switch cell {
+    case .title: return name
+    case .address: return max(0, rest)
+    case .wideAddress: return max(0, rest + gap + plan.third)
+    case .source, .note: return plan.third
+    default: return nil
     }
   }
 
-  /// A sign-in belongs to the server's address, so changing that signs out first (`saveServerDraft`).
-  private func save() async {
-    attempted = true
-    guard draft.problem(taken: taken) == nil else { return }
-    saving = true
-    defer { saving = false }
-    var enabled = true
-    switch mode {
-    case .add: break
-    case .edit(let name, let config, let projectId):
-      enabled = config["enabled"]?.bool ?? true
-      let previous = config["transport"]
-      if previous?["type"]?.string == "http", draft.config()["transport"]?["url"] != previous?["url"] {
-        do {
-          _ = try await model.setupCall(
-            "mcpGateway.signOut",
-            projectId == nil ? McpGatewayPayload.server(name) : McpGatewayPayload.signOutBeforeRemoving(name, projectId: projectId))
-        } catch {
-          self.error = setupErrorMessage(error, fallback: "Couldn't sign out of the old address, so nothing was saved.")
-          return
-        }
-      }
-    case .importing(let server, _):
-      // Off only when every agent that names it has it switched off.
-      enabled = (server["sources"]?.array ?? []).contains { $0["disabled"]?.bool != true }
+  func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+    let width = proposal.width.map { $0.isFinite ? $0 : Zoom.px(864) } ?? Zoom.px(864)
+    let plan = plan(width, subviews)
+    return CGSize(width: width, height: plan.lines.last.map { $0.top + $0.height } ?? 0)
+  }
+
+  func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+    let plan = plan(bounds.width, subviews)
+    let (left, right) = (bounds.minX + Zoom.px(16), bounds.maxX - Zoom.px(16))
+    if !plan.wide {
+      // A column header stays unplaced otherwise, which draws it in the middle.
+      for view in subviews { if case .header = view[ToolsCell.self] { view.place(at: CGPoint(x: -10_000, y: -10_000), proposal: .zero) } }
     }
-    if await model.updateSettings(draft.patch(enabled: enabled, projectId: projectId)) { done() } else { error = model.actionError }
+    for line in plan.lines {
+      let top = bounds.minY + line.top
+      let middle = top + line.height / 2
+      line.cells[0].1.place(at: CGPoint(x: bounds.minX, y: top), proposal: .init(width: bounds.width, height: line.cells[0].0 == .full ? nil : line.height))
+      guard line.cells[0].0 != .full else { continue }
+      if plan.wide {
+        let address = left + Zoom.px(208 + 16)
+        let last = right - plan.fourth
+        for (cell, view) in line.cells.dropFirst() {
+          let size = ProposedViewSize(width: width(of: cell, bounds.width, plan), height: nil)
+          switch cell {
+          case .title: view.place(at: CGPoint(x: left, y: middle), anchor: .leading, proposal: size)
+          case .address, .wideAddress: view.place(at: CGPoint(x: address, y: middle), anchor: .leading, proposal: size)
+          case .source, .note: view.place(at: CGPoint(x: last - Zoom.px(16) - plan.third, y: middle), anchor: .leading, proposal: size)
+          default: view.place(at: CGPoint(x: right, y: middle), anchor: .trailing, proposal: size)
+          }
+        }
+      } else {
+        let full = width(of: .title, bounds.width, plan) ?? 0
+        let note = line.cells.first { $0.0 == .note }?.1
+        let noteWidth = note.map { $0.sizeThatFits(.unspecified).width + Zoom.px(8) } ?? 0
+        var stacked: [(LayoutSubview, CGSize)] = []
+        for (cell, view) in line.cells.dropFirst() where cell != .note && cell != .actions {
+          let room = cell == .title ? max(0, full - noteWidth) : full
+          stacked.append((view, view.sizeThatFits(.init(width: room, height: nil))))
+        }
+        let total = stacked.map(\.1.height).reduce(0, +) + Zoom.px(2) * CGFloat(max(0, stacked.count - 1))
+        var y = middle - total / 2
+        for (index, (view, size)) in stacked.enumerated() {
+          view.place(at: CGPoint(x: left, y: y), proposal: .init(size))
+          if index == 0 { note?.place(at: CGPoint(x: left + size.width + Zoom.px(8), y: y + size.height / 2), anchor: .leading, proposal: .unspecified) }
+          y += size.height + Zoom.px(2)
+        }
+        line.cells.first { $0.0 == .actions }?.1.place(at: CGPoint(x: right, y: middle), anchor: .trailing, proposal: .unspecified)
+      }
+    }
   }
 }

@@ -210,20 +210,12 @@ extension Notification.Name {
   func lock(_ key: String) -> String? {
     if targets.isEmpty { return "Reconnect the selected environment to change this setting." }
     for model in models {
-      if let policy = model.config["managedPolicy"], !policy.isNull, managed(policy, key) {
-        return "Managed by \(policy["organization"]?.string ?? "your organization")."
-      }
+      if let reason = model.managedReason(key) { return reason }
     }
     let denied = models.filter { !SessionAccess.shared.allows("settings:write", on: $0) }.map(state.label)
     if !denied.isEmpty { return "This connection lacks permission to change settings on \(denied.joined(separator: ", "))." }
     if project != nil, !SettingsCatalog.isProjectScoped(key) { return "Environment-wide setting. Select All projects to change it." }
     return nil
-  }
-
-  private func managed(_ policy: JSON, _ key: String) -> Bool {
-    (policy["lockedSettings"]?.array ?? []).contains { path in
-      path.string.map { $0 == key || $0.hasPrefix("\(key).") || key.hasPrefix("\($0).") } ?? false
-    }
   }
 
   // MARK: Writing
@@ -271,4 +263,15 @@ extension Notification.Name {
 
 extension EnvironmentValues {
   @Entry var settingsScope: SettingsScope?
+}
+
+extension AppModel {
+  /// `isManagedSettingPath`: why an administrator's policy keeps a setting, or a part of it, as it is.
+  func managedReason(_ path: String) -> String? {
+    guard let policy = config["managedPolicy"], !policy.isNull else { return nil }
+    let locked = (policy["lockedSettings"]?.array ?? []).contains { entry in
+      entry.string.map { $0 == path || $0.hasPrefix("\(path).") || path.hasPrefix("\($0).") } ?? false
+    }
+    return locked ? "Managed by \(policy["organization"]?.string ?? "your organization")." : nil
+  }
 }

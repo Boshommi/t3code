@@ -1,12 +1,32 @@
 import Foundation
 
+/// One argument in a command's list; its ID stays while the text or the order changes (argumentRows.ts).
+public struct CommandArgument: Identifiable, Equatable, Sendable {
+  public let id = UUID()
+  public var value: String
+  public init(_ value: String = "") { self.value = value }
+
+  private static func lines(_ text: String) -> [String] { text.split(omittingEmptySubsequences: false, whereSeparator: \.isNewline).map(String.init) }
+
+  /// Lines pasted into an argument become one each, without blank ones. `focus` is the last of them.
+  public static func edit(_ rows: [Self], _ id: UUID, _ text: String) -> (rows: [Self], focus: UUID?) {
+    guard let index = rows.firstIndex(where: { $0.id == id }) else { return (rows, nil) }
+    var next = rows
+    let lines = lines(text)
+    guard lines.count > 1, Self.lines(rows[index].value).count == 1 else {
+      next[index].value = text
+      return (next, nil)
+    }
+    let written = lines.filter { !$0.allSatisfy(\.isWhitespace) }
+    let pasted = (written.isEmpty ? [""] : written).map { Self($0) }
+    next.replaceSubrange(index...index, with: pasted)
+    return (next, pasted.last?.id)
+  }
+}
+
 /// An MCP server being added or edited (client-runtime mcpServerForm.ts).
 public struct McpServerDraft: Sendable {
-  public struct Argument: Identifiable, Sendable {
-    public let id = UUID()
-    public var value: String
-    public init(_ value: String = "") { self.value = value }
-  }
+  public typealias Argument = CommandArgument
 
   /// An environment variable or header.
   public struct Variable: Identifiable, Sendable {
@@ -81,9 +101,7 @@ public struct McpServerDraft: Sendable {
 
   /// `suggestMcpServerName`: a name T3 accepts for one an agent named `name`.
   public static func suggestedName(_ name: String, taken: Set<String>) -> String {
-    var base = name.lowercased().replacing(/[^a-z0-9_-]+/, with: "-").replacing(/^[^a-z]+/, with: "").replacing(/-+$/, with: "")
-    base = String(base.prefix(48))
-    if base.isEmpty { base = "server" }
+    let base = nameBase(name)
     let free = { (candidate: String) in !taken.contains(candidate) && !reserved.contains(candidate) }
     if free(base) { return base }
     var suffix = 2
@@ -92,6 +110,20 @@ public struct McpServerDraft: Sendable {
       if free(candidate) { return candidate }
       suffix += 1
     }
+  }
+
+  private static func nameBase(_ name: String) -> String {
+    let base = name.lowercased().replacing(/[^a-z0-9_-]+/, with: "-").replacing(/^[^a-z]+/, with: "").replacing(/-+$/, with: "")
+    return base.isEmpty ? "server" : String(base.prefix(48))
+  }
+
+  /// Whether `suggestedName` can pick `candidate` for a server an agent named `name`.
+  static func isSuggested(_ candidate: String, for name: String) -> Bool {
+    if reserved.contains(candidate) { return false }
+    let base = nameBase(name)
+    if candidate == base { return true }
+    guard let suffix = candidate.firstMatch(of: /-(\d+)$/).flatMap({ Int($0.1) }), suffix >= 2 else { return false }
+    return candidate == numbered(base, suffix)
   }
 
   private static func numbered(_ base: String, _ suffix: Int) -> String {
@@ -181,9 +213,9 @@ public struct McpServerDraft: Sendable {
   }
 
   /// The settings patch that saves it, for the environment or one project.
-  public func patch(enabled: Bool = true, projectId: String? = nil) -> JSON {
+  public func patch(enabled: Bool = true, projectId: String? = nil, canSetStartup: Bool = true) -> JSON {
     let name = SettingsPatch.trimmed(name)
-    let setsStartup = !http && eager != (openedEager ?? false)
+    let setsStartup = canSetStartup && !http && eager != openedEager
     let config = config(enabled: enabled)
     if let projectId {
       return SettingsPatch.set("setProjectMcpServer", [
@@ -210,10 +242,11 @@ extension SettingsPatch {
       ?? set("mcpServers", [name: next])
   }
 
-  /// The whole list travels; names match ignoring case.
-  public static func skill(_ name: String, disabled: [String], off: Bool) -> JSON {
-    let rest = disabled.filter { $0.lowercased() != name.lowercased() }
-    return set("disabledSkills", .array((off ? rest + [name] : rest).map(JSON.string)))
+  /// Servers from before `agentMcpServerUpdates` take the whole list.
+  public static func agentMcpServer(_ name: String, off: Bool, settings: JSON, listed: Bool) -> JSON {
+    if !listed { return set("setAgentMcpServerOff", ["name": .string(name), "off": .bool(off)]) }
+    let rest = (settings["disabledAgentMcpServers"]?.array ?? []).filter { $0 != .string(name) }
+    return set("disabledAgentMcpServers", .array(off ? rest + [.string(name)] : rest))
   }
 
   static var toolsCatalog: [JSON] {
@@ -233,8 +266,8 @@ extension SettingsPatch {
       command.patch(), command.patch(projectId: "p1"), remote.patch(),
       removeMcpServer("files", projectId: nil), removeMcpServer("files", projectId: "p1"),
       mcpServerEnabled("linear", config: remote.config(), projectId: nil, false),
-      set("setAgentMcpServerOff", ["name": "github", "off": true]),
-      skill("review", disabled: ["Review", "deploy"], off: false), skill("review", disabled: [], off: true),
+      agentMcpServer("github", off: true, settings: [:], listed: false),
+      agentMcpServer("github", off: false, settings: ["disabledAgentMcpServers": ["github", "files"]], listed: true),
     ]
   }
 }
@@ -262,7 +295,7 @@ public enum McpGatewayPayload {
       ("mcpGateway.signIn.start", server("linear")),
       ("mcpGateway.signIn.complete", complete("linear", projectId: "p1", callbackUrl: "http://localhost:1455/callback?code=x")),
       ("mcpGateway.signOut", server("linear")), ("mcpGateway.signOut", signOutBeforeRemoving("linear", projectId: nil)),
-      ("tools.agentMcpServers", [:]), ("tools.list", [:]), ("tools.list", ["projectId": "p1"]),
+      ("tools.agentMcpServers", [:]),
     ]
   }
 }

@@ -43,7 +43,7 @@ struct ThreadView: View {
   /// The prompt "Edit from here" is confirming.
   @State var rewinding: TranscriptRow?
   /// The MCP server being signed in to, and those signed in since the thread opened.
-  @State var signingIn: McpSignInTarget?
+  @State var signingIn: McpSignInFlow?
   @State var signedIn: Set<String> = []
   @FocusState private var findFocused: Bool
 
@@ -326,12 +326,7 @@ struct ThreadView: View {
       if let scope = Debug.environment["T3_OPEN_DIFF"].flatMap({ scopes[$0] }), context.cwd != nil { showDiff(DiffTarget(scope: scope)) }
     }
     .task(id: ObjectIdentifier(model.connection)) { await SessionScopes.shared.load(model.connection) }
-    .webDialog(item: $signingIn) { target in
-      AgentSignInSheet(target: target, connection: model.connection) { done in
-        if done { signedIn.insert(target.server) }
-        signingIn = nil
-      }
-    }
+    .webDialog(item: $signingIn) { McpSignInDialog(flow: $0) }
     // ChatOverlayHosts.tsx `RevertConfirmHost`. The server restores files only in an isolated worktree.
     .webAlert(
       "Edit from here?", isPresented: Binding(get: { rewinding != nil }, set: { if !$0 { rewinding = nil } }),

@@ -109,92 +109,128 @@ struct McpSignInRow: View {
   }
 }
 
-/// McpSignInDialog.tsx. The provider's page redirects to a local address on the agent's
-/// machine, which this browser may not reach, so the reader can paste that address instead.
-struct AgentSignInSheet: View {
-  let target: McpSignInTarget
-  let connection: RpcConnection
-  /// `true` once the server is signed in.
-  let close: (Bool) -> Void
+/// Who signs in to an MCP server, and how: an agent for its thread, or T3 Code for every agent.
+struct McpSignInFlow: Identifiable {
+  let server: String
+  /// The page to approve on; nil when it is signed in already.
+  let start: @MainActor () async throws -> String?
+  let complete: @MainActor (String) async throws -> Void
+  /// Once the server is signed in.
+  var done: @MainActor () -> Void = {}
+  var id: String { server }
+
+  static func thread(_ connection: RpcConnection?, threadId: String, providerThreadId: String, server: String, done: @escaping @MainActor () -> Void = {}) -> Self {
+    let call = { @Sendable (method: String, callback: String?) async throws -> JSON in
+      guard let connection else { throw RpcError.closed("Not connected") }
+      return try await connection.call(
+        method, payload: TimelinePayload.mcpSignIn(threadId: threadId, providerThreadId: providerThreadId, server: server, callbackUrl: callback))
+    }
+    return Self(
+      server: server, start: { try await call("provider.mcpSignIn.start", nil)["authorizationUrl"]?.string },
+      complete: { _ = try await call("provider.mcpSignIn.complete", $0) }, done: done)
+  }
+
+  @MainActor static func gateway(_ model: AppModel, server: String, projectId: String?, done: @escaping @MainActor () -> Void) -> Self {
+    Self(
+      server: server,
+      start: { try await model.setupCall("mcpGateway.signIn.start", McpGatewayPayload.server(server, projectId: projectId))["authorizationUrl"]?.string },
+      complete: { _ = try await model.setupCall("mcpGateway.signIn.complete", McpGatewayPayload.complete(server, projectId: projectId, callbackUrl: $0)) },
+      done: done)
+  }
+}
+
+/// McpSignInDialog.tsx. The provider's page redirects to a local address on the agent's machine, which this browser may
+/// not reach, so the reader can paste that address instead.
+struct McpSignInDialog: View {
+  let flow: McpSignInFlow
+  @Environment(\.webDismiss) private var dismiss
   @State private var page: URL?
   @State private var callback = ""
   @State private var busy = true
   @State private var error: String?
   @State private var attempt = 0
+  private var address: String { callback.trimmingCharacters(in: .whitespacesAndNewlines) }
 
   @State private var copied = false
 
   var body: some View {
     WebDialog(
-      "Sign in to \(target.server)",
+      "Sign in to \(flow.server)",
       description: "Approve access in your browser. It then opens a page that may not load: copy that page's address and paste it here.",
       footerStyle: .bare
     ) {
-      VStack(alignment: .leading, spacing: Zoom.px(16)) {
+      VStack(alignment: .leading, spacing: Zoom.px(12)) {
         if let page {
-          HStack(spacing: Zoom.px(8)) {
-            WebButton("Open sign-in page", icon: .externalLink, variant: .outline, size: .sm) { NSWorkspace.shared.open(page) }
-            WebButton("Copy link", icon: copied ? .check : .copy, variant: .ghost, size: .sm) {
-              Pasteboard.copy(page.absoluteString)
-              copied = true
+          VStack(alignment: .leading, spacing: Zoom.px(16)) {
+            HStack(spacing: Zoom.px(8)) {
+              WebButton("Open sign-in page", icon: .externalLink, variant: .outline, size: .sm) { openExternal(page.absoluteString) }
+              WebButton("Copy link", icon: copied ? .check : .copy, variant: .ghost, size: .sm) {
+                copyToPasteboard(page.absoluteString)
+                copied = true
+              }
             }
-          }
-          VStack(alignment: .leading, spacing: Zoom.px(6)) {
-            Text("Address of the page your browser opened").textStyle(.sm)
-            WebInput(text: $callback).onSubmit(finish).disabled(busy)
+            WebFormField(title: "Address of the page your browser opened") {
+              WebInput("", text: $callback).disabled(busy).onSubmit(finish).accessibilityLabel("Address of the page your browser opened")
+            }
           }
         } else if busy {
           Text("Starting the sign-in…").textStyle(.sm).foregroundStyle(Theme.mutedForeground)
         }
-        if let error { Text(error).textStyle(.sm).foregroundStyle(Theme.destructiveForeground) }
+        if let error { Text(error).textStyle(.sm).foregroundStyle(Theme.destructive).fixedSize(horizontal: false, vertical: true) }
       }
+      .frame(maxWidth: .infinity, alignment: .leading)
     } footer: {
-      WebDialogClose()
-      if error != nil, page == nil {
-        WebButton("Try again") { attempt += 1 }
+      WebDialogClose("Cancel")
+      if page == nil, error != nil {
+        WebDialogAction("Try again") { attempt += 1 }
       } else {
-        WebDialogAction("Finish sign-in", loading: page != nil && busy, action: finish)
-          .disabled(page == nil || busy || callback.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+        WebDialogAction("Finish sign-in", action: finish).disabled(page == nil || busy || address.isEmpty)
       }
     }
     .task(id: attempt) { await start() }
+    .task(id: copied) {
+      guard copied else { return }
+      try? await Task.sleep(for: .seconds(2))
+      copied = false
+    }
   }
 
   private func start() async {
-    guard let provider = target.providerThreadId else { return close(false) }
     (busy, error) = (true, nil)
-    defer { busy = false }
     do {
-      let result = try await connection.call(
-        "provider.mcpSignIn.start",
-        payload: TimelinePayload.mcpSignIn(threadId: target.threadId, providerThreadId: provider, server: target.server))
+      let found = try await flow.start()
+      guard !Task.isCancelled else { return }
+      busy = false
       // No page means the server was signed in meanwhile.
-      guard let address = result["authorizationUrl"]?.string else { return close(true) }
-      guard let url = URL(string: address), ["http", "https"].contains(url.scheme?.lowercased() ?? "") else {
+      guard let found else { return signedIn() }
+      guard let url = URL(string: found), ["http", "https"].contains(url.scheme?.lowercased() ?? "") else {
         error = "The server returned a sign-in address this app cannot open."
         return
       }
       page = url
-      NSWorkspace.shared.open(url)
     } catch {
-      self.error = SendFailure.describe(error)
+      guard !Task.isCancelled else { return }
+      (busy, self.error) = (false, setupErrorMessage(error, fallback: "Try again."))
     }
   }
 
   private func finish() {
-    guard let provider = target.providerThreadId, !busy, !callback.isEmpty else { return }
+    guard page != nil, !busy, !address.isEmpty else { return }
     (busy, error) = (true, nil)
     Task {
       do {
-        _ = try await connection.call(
-          "provider.mcpSignIn.complete",
-          payload: TimelinePayload.mcpSignIn(
-            threadId: target.threadId, providerThreadId: provider, server: target.server, callbackUrl: callback))
-        close(true)
+        try await flow.complete(address)
+        signedIn()
       } catch {
-        self.error = SendFailure.describe(error)
+        self.error = setupErrorMessage(error, fallback: "Try again.")
       }
       busy = false
     }
+  }
+
+  private func signedIn() {
+    dismiss()
+    flow.done()
+    WebToasts.show(.success, "Signed in to \(flow.server)")
   }
 }

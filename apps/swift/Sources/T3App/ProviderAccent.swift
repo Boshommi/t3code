@@ -167,34 +167,29 @@ struct ProviderInstanceMark: View {
 struct CommandArgumentsEditor: View {
   let args: [String]
   let onChange: ([String]) async -> Bool
-  @State private var rows: [Row] = []
+  @State private var rows: [CommandArgument] = []
   @State private var published: [String]?
   @State private var save = SaveFeedback()
-
-  struct Row: Identifiable {
-    var id = UUID()
-    var value: String
-  }
 
   var body: some View {
     VStack(alignment: .leading, spacing: 0) {
       SettingsRow("Arguments", description: ArgumentRows.description) {
-        WebButton("Add argument", icon: .plus, variant: .outline, size: .sm) { update(rows + [Row(value: "")]) }
+        WebButton("Add argument", icon: .plus, variant: .outline, size: .sm) { update(rows + [CommandArgument()]) }
       }
       .saveMark(save) { update(rows) }
       if !rows.isEmpty {
         ArgumentRows(rows: rows, update: update).padding(.horizontal, Zoom.px(16)).padding(.bottom, Zoom.px(20))
       }
     }
-    .onAppear { rows = args.map { Row(value: $0) } }
+    .onAppear { rows = args.map { CommandArgument($0) } }
     .onChange(of: args) { _, now in
       // Our own write echoing back keeps the rows (and their ids) as they are.
-      if now != published { rows = now.map { Row(value: $0) } }
+      if now != published { rows = now.map { CommandArgument($0) } }
       published = nil
     }
   }
 
-  private func update(_ next: [Row]) {
+  private func update(_ next: [CommandArgument]) {
     rows = next
     let values = next.map(\.value)
     published = values
@@ -205,16 +200,24 @@ struct CommandArgumentsEditor: View {
 /// One field per argument.
 struct ArgumentRows: View {
   static let description = "One per row, in order. Each is passed exactly as written, so leave out quotes."
-  let rows: [CommandArgumentsEditor.Row]
-  let update: ([CommandArgumentsEditor.Row]) -> Void
+  let rows: [CommandArgument]
+  /// For a form that is saved as a whole; otherwise a change counts once its field is left.
+  var live = false
+  let update: ([CommandArgument]) -> Void
+  @FocusState private var focused: UUID?
 
   var body: some View {
     VStack(spacing: Zoom.px(8)) {
       ForEach(Array(rows.enumerated()), id: \.element.id) { index, row in
         HStack(spacing: Zoom.px(6)) {
-          WebDraftInput("", value: row.value, size: .sm, mono: true) { next in
-            update(rows.map { $0.id == row.id ? .init(id: $0.id, value: next) : $0 })
+          Group {
+            if live {
+              WebInput("", text: Binding(get: { row.value }, set: { edit(row, $0) }), size: .sm, mono: true)
+            } else {
+              WebDraftInput("", value: row.value, size: .sm, mono: true) { edit(row, $0) }
+            }
           }
+          .focused($focused, equals: row.id)
           .accessibilityLabel("Argument \(index + 1)")
           SettingsIconButton(icon: .x, label: "Remove argument \(index + 1)", tooltip: "Remove argument", destructive: true) {
             update(rows.filter { $0.id != row.id })
@@ -222,5 +225,15 @@ struct ArgumentRows: View {
         }
       }
     }
+    // An added row takes the focus.
+    .onChange(of: rows.map(\.id)) { before, now in
+      if now.count > before.count, let added = now.last(where: { !before.contains($0) }) { focused = added }
+    }
+  }
+
+  private func edit(_ row: CommandArgument, _ text: String) {
+    let next = CommandArgument.edit(rows, row.id, text)
+    update(next.rows)
+    if let focus = next.focus { focused = focus }
   }
 }
