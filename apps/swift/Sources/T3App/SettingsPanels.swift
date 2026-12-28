@@ -342,6 +342,26 @@ struct ProjectsSettingsView: View {
           }
           .settingsPicker()
         }
+        if !model.isScratch(project) {
+          if model.canOrganiseProjects {
+            let archived = !(project["archivedAt"] ?? .null).isNull
+            SettingsRow(
+              "Archive",
+              description: archived
+                ? "Hidden from project pickers. Threads and files are kept."
+                : "Hides the project from project pickers. Threads and files are kept."
+            ) {
+              WebButton(archived ? "Unarchive" : "Archive", variant: .outline, size: .sm) {
+                Task { _ = await model.mutateProject(ThreadOrganise.setProject(projectId, archived: !archived)) }
+              }
+            }
+          }
+          SettingsRow("Remove project", description: "Deletes the project entry and its threads. Files on disk are not touched.") {
+            WebButton("Remove project", icon: .trash2, variant: .destructiveOutline, size: .sm) {
+              Task { await model.removeProject(projectId) }
+            }
+          }
+        }
       }
     }
     SettingsErrorRow(model: model)

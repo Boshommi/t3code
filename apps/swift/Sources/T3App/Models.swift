@@ -783,8 +783,28 @@ final class AppModel {
     _ = await mutateProject(["type": "project.update", "projectId": .string(projectId), "title": .string(trimmed)])
   }
 
+  /// `planProjectRemoval` for one checkout: asks, then deletes only the threads the question counted.
   func removeProject(_ projectId: String) async {
-    _ = await mutateProject(["type": "project.delete", "projectId": .string(projectId)])
+    guard let project = project(projectId), let snapshot else { return }
+    let ids = (snapshot["threads"]?.array ?? []).filter { $0["projectId"]?.string == projectId }
+    let count = ids.count(where: Sidebar.isListed)
+    let title = project["title"]?.string ?? projectId
+    let question = [
+      count > 0
+        ? "Remove project \"\(title)\" and delete its \(count) thread\(count == 1 ? "" : "s")?" : "Remove project \"\(title)\"?",
+      "Path: \(project["workspaceRoot"]?.string ?? "")",
+      "Environment: \(label)",
+      "\(count > 0 ? "Those threads and any" : "Any") archived threads are deleted from T3 Code. Provider sessions are kept.",
+      "This removes only the project entries, not the files on disk.",
+      "This action cannot be undone.",
+    ].joined(separator: "\n")
+    guard await WebConfirm.ask(question, variant: .destructive) else { return }
+    var mutation: [String: JSON] = ["type": "project.delete", "projectId": .string(projectId), "force": true]
+    if let sequence = snapshot["snapshotSequence"], !sequence.isNull {
+      mutation["expectedThreadIds"] = .array(ids.compactMap { $0.id.map(JSON.string) })
+      mutation["snapshotSequence"] = sequence
+    }
+    _ = await mutateProject(mutation)
   }
 
   struct SearchMatch: Identifiable, Equatable {

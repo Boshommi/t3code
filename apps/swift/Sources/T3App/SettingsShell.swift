@@ -134,6 +134,9 @@ struct SettingsSidebar: View {
         ForEach(pages) { item in
           // A sidebar list tints its icons with the system accent; these follow the theme.
           Label { Text(item.title) } icon: { Icon(item.icon, size: 14).foregroundStyle(.tint) }.tag(item)
+            .listRowBackground(
+              RoundedRectangle(cornerRadius: Theme.Radius.md).fill(item == page ? Theme.InSidebar.sidebarRowActive : .clear)
+                .padding(.horizontal, 10))
         }
         if !hits.isEmpty {
           Section("Settings") {
@@ -159,15 +162,8 @@ struct SettingsSidebar: View {
           Text("No settings found").font(Theme.Text.xs).foregroundStyle(Theme.mutedForeground)
         }
       }
-      Button("Back", icon: .chevronLeft) { page = nil }
-        .buttonStyle(.borderless)
-        .foregroundStyle(Theme.mutedForeground)
-        .padding(.horizontal, 8)
-        .frame(height: 30)
     }
     .padding(8)
-    .background(Theme.sidebar.ignoresSafeArea())
-    .navigationSplitViewColumnWidth(min: 220, ideal: 280)
     .background(windowAnchor)
     .onAppear(perform: installSlashShortcut)
     .onDisappear {
