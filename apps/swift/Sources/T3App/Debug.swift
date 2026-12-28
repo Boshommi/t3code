@@ -199,7 +199,10 @@ enum Debug {
       method_setImplementation(method, imp_implementationWithBlock(block))
     }
     if let method = class_getInstanceMethod(NSOpenPanel.self, NSSelectorFromString("URLs")) {
-      let block: @convention(block) (AnyObject) -> NSArray = { _ in (MainActor.assumeIsolated { panelURL.map { [$0] } ?? [] }) as NSArray }
+      let block: @convention(block) (AnyObject) -> NSArray = { _ in
+        let urls: [URL] = MainActor.assumeIsolated { panelURL.map { [$0] } ?? [] }
+        return urls as NSArray
+      }
       method_setImplementation(method, imp_implementationWithBlock(block))
     }
   }

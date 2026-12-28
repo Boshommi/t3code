@@ -325,7 +325,7 @@ final class DecoratedBlock: NSTextBlock {
   @available(*, unavailable) required init?(coder: NSCoder) { fatalError() }
 
   override func drawBackground(
-    withFrame frameRect: NSRect, in controlView: NSView, characterRange: NSRange, layoutManager: NSLayoutManager
+    withFrame frameRect: NSRect, in controlView: NSView?, characterRange: NSRange, layoutManager: NSLayoutManager
   ) {
     let frame = NSRect(
       x: frameRect.minX + width(for: .margin, edge: .minX), y: frameRect.minY + width(for: .margin, edge: .minY),
