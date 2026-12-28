@@ -19,8 +19,12 @@ import { runParity } from "./parity.ts";
 
 // The Markdown parser is a WebAssembly package none of these rules call, so it is stubbed out.
 const markdownStub = `data:text/javascript,${encodeURIComponent(
-  [...NodeFS.readFileSync(new URL("../../web/src/markdown/wordsHast.ts", import.meta.url), "utf8")
-    .matchAll(/^export function (\w+)/gm)]
+  [
+    ...NodeFS.readFileSync(
+      new URL("../../web/src/markdown/wordsHast.ts", import.meta.url),
+      "utf8",
+    ).matchAll(/^export function (\w+)/gm),
+  ]
     .map((match) => `export const ${match[1]} = () => { throw new Error("stub"); };`)
     .join("\n"),
 )}`;
@@ -117,9 +121,28 @@ const addQuery = (raw: string) => {
 words.forEach(addQuery);
 addQuery("x".repeat(300));
 for (let index = 0; index < 1500; index += 1)
-  addQuery(Array.from({ length: 1 + Math.floor(random() * 6) }, () => pick(words)).join(pick([" ", "  "])));
+  addQuery(
+    Array.from({ length: 1 + Math.floor(random() * 6) }, () => pick(words)).join(pick([" ", "  "])),
+  );
 
-const pieces = ["@", "#", "!", "oc", "12", " ", "(", ")", "、", "é", "-", ".", "a@b", "\n", "，", "🎉"];
+const pieces = [
+  "@",
+  "#",
+  "!",
+  "oc",
+  "12",
+  " ",
+  "(",
+  ")",
+  "、",
+  "é",
+  "-",
+  ".",
+  "a@b",
+  "\n",
+  "，",
+  "🎉",
+];
 for (let index = 0; index < 3000; index += 1) {
   const text = Array.from({ length: 1 + Math.floor(random() * 6) }, () => pick(pieces)).join("");
   const cursor = Math.floor(random() * (text.length + 1));
@@ -158,7 +181,15 @@ const actions = [
   "revert",
   "approve-workflows",
 ] as const;
-const statuses = ["success", "failure", "pending", "cancelled", "skipped", "neutral", "action-required"];
+const statuses = [
+  "success",
+  "failure",
+  "pending",
+  "cancelled",
+  "skipped",
+  "neutral",
+  "action-required",
+];
 for (let index = 0; index < 3000; index += 1) {
   const checks = Array.from({ length: Math.floor(random() * 4) }, () => ({
     name: "check",
@@ -182,7 +213,12 @@ for (let index = 0; index < 3000; index += 1) {
       actions: random() < 0.7 ? actions : some(actions),
       updateMethods: pick([undefined, ["rebase"], []]),
     },
-    mergeCapabilities: { merge: true, squash: random() < 0.7, rebase: false, "fast-forward": false },
+    mergeCapabilities: {
+      merge: true,
+      squash: random() < 0.7,
+      rebase: false,
+      "fast-forward": false,
+    },
   };
   const stackOwnsMerge = random() < 0.2;
   const can = (action: (typeof actions)[number]) => canPerformPullRequestAction(detail, action);
@@ -218,7 +254,14 @@ for (let index = 0; index < 2000; index += 1) {
         id: `r${id}`,
         kind: pick(["review", "review", "issue-comment"]),
         author: login === null ? null : { login, name: null, avatarUrl: null },
-        reviewState: pick(["APPROVED", "changes-requested", "DISMISSED", "COMMENTED", "PENDING", null]),
+        reviewState: pick([
+          "APPROVED",
+          "changes-requested",
+          "DISMISSED",
+          "COMMENTED",
+          "PENDING",
+          null,
+        ]),
         createdAt: at(Math.floor(random() * 20)),
         ...(random() < 0.2 ? { approvalConfirmed: random() < 0.5 } : {}),
       };
@@ -267,14 +310,23 @@ for (let index = 0; index < 1000; index += 1) {
   const scope = pullRequestStackMergeScope(stack, number);
   add(
     { kind: "stack", stack, number },
-    { layers: scope.layers.map((layer) => layer.number), heads: scope.heads, blocker: scope.blocker },
+    {
+      layers: scope.layers.map((layer) => layer.number),
+      heads: scope.heads,
+      blocker: scope.blocker,
+    },
   );
 }
 
 for (const count of [1, 2, 3, 5])
   for (const actors of [[], ["ana"], ["ana", "bo"], ["ana", "bo", "cy", "di"]])
     for (const viewerHasReacted of [true, false]) {
-      const reaction = { content: "rocket" as const, count, actors: actors.slice(0, count), viewerHasReacted };
+      const reaction = {
+        content: "rocket" as const,
+        count,
+        actors: actors.slice(0, count),
+        viewerHasReacted,
+      };
       add({ kind: "reaction", reaction }, pullRequestReactionTooltip(reaction));
     }
 
@@ -329,12 +381,20 @@ git("add", "-A");
 git("-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-qm", "base");
 write(
   "plain.txt",
-  lines(60, (line) => (line === 5 ? "changed" : line === 6 ? null : line === 40 ? "x\ny\nz" : `line ${line}`)),
+  lines(60, (line) =>
+    line === 5 ? "changed" : line === 6 ? null : line === 40 ? "x\ny\nz" : `line ${line}`,
+  ),
 );
 write("with space.txt", lines(6));
-write("café.txt", lines(5, (line) => (line === 2 ? "\u0301combining" : `line ${line}`)));
+write(
+  "café.txt",
+  lines(5, (line) => (line === 2 ? "\u0301combining" : `line ${line}`)),
+);
 NodeFS.renameSync(NodePath.join(repo, "moved.txt"), NodePath.join(repo, "new name.txt"));
-write("new name.txt", lines(30, (line) => (line === 10 ? "edited" : `line ${line}`)));
+write(
+  "new name.txt",
+  lines(30, (line) => (line === 10 ? "edited" : `line ${line}`)),
+);
 NodeFS.rmSync(NodePath.join(repo, "gone.txt"));
 write("dashes.sql", "three\n-- four");
 write("crlf.txt", "a\r\nB\r\nc\r\n");
@@ -385,7 +445,9 @@ const onlyPlain = plainPatch.slice(0, plainPatch.indexOf("\ndiff --git", 1) + 1 
 const rows: Array<{ index: number; line: number; side: string }> = [];
 {
   let index = 0;
-  for (const line of onlyPlain.split("\n").slice(onlyPlain.split("\n").findIndex((row) => row.startsWith("@@")))) {
+  for (const line of onlyPlain
+    .split("\n")
+    .slice(onlyPlain.split("\n").findIndex((row) => row.startsWith("@@")))) {
     const match = /^@@ -(\d+)\S* \+(\d+)/.exec(line);
     if (match) rows.push({ index, line: -1, side: `${match[1]},${match[2]}` });
     else if (/^[ +-]/.test(line)) rows.push({ index, line: 0, side: line[0]! });
@@ -405,7 +467,12 @@ const selectable = rows.filter((row) => row.line > 0);
 for (const ranged of [true, false]) {
   const pairs = selectable.flatMap((from) => selectable.map((to) => [from, to] as const));
   add(
-    { kind: "anchor", patch: onlyPlain, ranged, pairs: pairs.map(([from, to]) => [from.index, to.index]) },
+    {
+      kind: "anchor",
+      patch: onlyPlain,
+      ranged,
+      pairs: pairs.map(([from, to]) => [from.index, to.index]),
+    },
     pairs.map(([from, to]) =>
       resolveDiffReviewAnchor(
         plain,
@@ -476,7 +543,10 @@ cases.forEach((entry, index) => {
   const total = totals.get(entry.input.kind) ?? { passed: 0, all: 0 };
   totals.set(entry.input.kind, total);
   total.all += 1;
-  const [want, got] = [JSON.stringify(canonical(entry.expected)), JSON.stringify(canonical(actual[index]))];
+  const [want, got] = [
+    JSON.stringify(canonical(entry.expected)),
+    JSON.stringify(canonical(actual[index])),
+  ];
   if (want === got) total.passed += 1;
   else if (total.all - total.passed <= 4)
     console.log(

@@ -1,11 +1,7 @@
 #!/usr/bin/env node
-// A stand-in `codex` binary for energy benchmarks: identical, free, repeatable
-// agent output. `app-server` answers each JSON-RPC request with the result
-// recorded for that method in the repo's Codex replay transcripts, and every
-// turn streams a long markdown answer.
-//
-//   FAKE_CODEX_TOKENS  deltas per turn (default 3000)
-//   FAKE_CODEX_RATE    deltas per second (default 60)
+// A stand-in `codex` for energy benchmarks: free, repeatable output. `app-server` answers from the
+// repo's Codex replay transcripts, and every turn streams a long markdown answer.
+// FAKE_CODEX_TOKENS sets deltas per turn (default 3000), FAKE_CODEX_RATE deltas per second (60).
 import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
 import * as NodeCrypto from "node:crypto";
@@ -100,7 +96,7 @@ const request = (method, params) =>
 const notify = (method, params) => send({ method, params });
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 let threadId = NodeCrypto.randomUUID();
-const threadOf = (base) => ({ ...(base?.thread ?? {}), id: threadId, sessionId: threadId });
+const threadOf = (base) => ({ ...base?.thread, id: threadId, sessionId: threadId });
 // Turns can overlap on one process (title generation runs beside a user turn).
 const turns = new Map();
 let turnCwd = null;

@@ -97,7 +97,11 @@ const base = {
   snoozedAt: null,
   lastVisitedAt: at(-100),
 };
-const group = (id: string, icon?: unknown) => ({ id, name: `Group ${id}`, ...(icon ? { icon } : {}) });
+const group = (id: string, icon?: unknown) => ({
+  id,
+  name: `Group ${id}`,
+  ...(icon ? { icon } : {}),
+});
 const icon = { kind: "lucide", name: "rocket", color: "blue" };
 const done = (minutes: number) => ({ latestRunId: "r", latestRunCompletedAt: at(minutes) });
 const question = (minutes: number) => ({
@@ -141,7 +145,7 @@ const shells: any[] = threads.map((thread) => {
   try {
     return decode(thread);
   } catch (error: any) {
-    throw new Error(`fixture ${(thread as any).id}: ${error.message}`);
+    throw new Error(`fixture ${(thread as any).id}: ${error.message}`, { cause: error });
   }
 });
 
@@ -167,12 +171,43 @@ const wakes = [30, 61, 1500, -5].map((minutes) => now + minutes * 60_000).concat
 const rowLayouts = [
   {},
   { top: ["title:wrap", "time"], hidden: ["title", "issues"], keep: ["middle"] },
-  { top: ["spacer", "projectIcon", "spacer", "nope"], bottom: ["branch:compact", "environment:odd", "title"] },
+  {
+    top: ["spacer", "projectIcon", "spacer", "nope"],
+    bottom: ["branch:compact", "environment:odd", "title"],
+  },
 ];
 const recent = [
-  { visits: ["a", "gone", "b"], fill: [["c", 5], ["b", 1], ["d", 9], ["a", 2]], covered: false, tabs: 1 },
-  { visits: ["a", "b", "c"], fill: [["a", 1], ["b", 2], ["c", 3]], backwards: true, covered: false, tabs: 2 },
-  { visits: [], fill: [["a", 1], ["b", 2]], covered: true, tabs: 0 },
+  {
+    visits: ["a", "gone", "b"],
+    fill: [
+      ["c", 5],
+      ["b", 1],
+      ["d", 9],
+      ["a", 2],
+    ],
+    covered: false,
+    tabs: 1,
+  },
+  {
+    visits: ["a", "b", "c"],
+    fill: [
+      ["a", 1],
+      ["b", 2],
+      ["c", 3],
+    ],
+    backwards: true,
+    covered: false,
+    tabs: 2,
+  },
+  {
+    visits: [],
+    fill: [
+      ["a", 1],
+      ["b", 2],
+    ],
+    covered: true,
+    tabs: 0,
+  },
   { visits: ["a"], fill: [["a", 1]], covered: false, tabs: 0 },
 ].map((test) => ({ ...test, fill: test.fill.map(([key, recentUse]) => ({ key, recentUse })) }));
 const groupNames = ["  Release\n 1 ", "", "x".repeat(90), "\t"];
@@ -181,13 +216,18 @@ const threadLinks = [
   { environmentId: "env 1", threadId: "th/é" },
 ];
 
-const file = NodePath.join(NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "t3-organise-")), "in.json");
+const file = NodePath.join(
+  NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "t3-organise-")),
+  "in.json",
+);
 NodeFS.writeFileSync(
   file,
   JSON.stringify({
     now,
     threads,
-    projects: [{ id: "p1", title: "P", workspaceRoot: "/p", createdAt: at(-9000), updatedAt: at(-9000) }],
+    projects: [
+      { id: "p1", title: "P", workspaceRoot: "/p", createdAt: at(-9000), updatedAt: at(-9000) },
+    ],
     snoozeSettings,
     wakes,
     layouts: rowLayouts,
@@ -205,9 +245,11 @@ check(
   "snooze presets",
   actual.snooze,
   snoozeSettings.map((presets) =>
-    settled
-      .resolveSnoozePresets(nowDate, { presets, formatTime: () => "" })
-      .map((preset: any) => ({ id: preset.id, label: preset.label, until: Date.parse(preset.snoozedUntil) })),
+    settled.resolveSnoozePresets(nowDate, { presets, formatTime: () => "" }).map((preset: any) => ({
+      id: preset.id,
+      label: preset.label,
+      until: Date.parse(preset.snoozedUntil),
+    })),
   ),
 );
 check(
@@ -256,11 +298,7 @@ check("pinned", actual.pinned, ids(partition.pinnedThreads));
 check("active", actual.active, ids(partition.activeThreads));
 check("snoozed", actual.snoozed, ids(partition.snoozedThreads));
 check("settled", actual.settled, ids(groups.adjacentGroupMembers(partition.settledThreads)));
-check(
-  "joinable groups",
-  actual.joinable,
-  groups.createListedThreadGroupsCache()(presented),
-);
+check("joinable groups", actual.joinable, groups.createListedThreadGroupsCache()(presented));
 check(
   "hidden threads",
   actual.hidden,
@@ -269,7 +307,11 @@ check(
     .sort(),
 );
 check("group names", actual.groupNames, groupNames.map(groups.threadGroupName));
-check("links", actual.links, threadLinks.map((link) => links.hostedThreadLink(link)));
+check(
+  "links",
+  actual.links,
+  threadLinks.map((link) => links.hostedThreadLink(link)),
+);
 check(
   "recent threads",
   actual.recent,

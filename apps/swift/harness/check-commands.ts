@@ -96,7 +96,16 @@ for (const { method, payload } of payloads) {
 console.log(`${payloads.length - payloadFailures}/${payloads.length} pull request inputs decode`);
 
 // Preview (browser panel) RPC inputs.
-import { PreviewAdjustInput, PreviewClearProfileInput, PreviewCloseInput, PreviewListInput, PreviewOpenInput, PreviewReportProfilesInput, PreviewReportStatusInput, PreviewResizeInput } from "@t3tools/contracts/preview";
+import {
+  PreviewAdjustInput,
+  PreviewClearProfileInput,
+  PreviewCloseInput,
+  PreviewListInput,
+  PreviewOpenInput,
+  PreviewReportProfilesInput,
+  PreviewReportStatusInput,
+  PreviewResizeInput,
+} from "@t3tools/contracts/preview";
 const previewInputs: Record<string, Schema.Top> = {
   "preview.open": PreviewOpenInput,
   "preview.close": PreviewCloseInput,
@@ -140,9 +149,12 @@ const decodeUpdate = Schema.decodeUnknownSync(
 // Not a harness dependency, so it is imported by path.
 const { settings: GitHubSettings } =
   await import("../../../packages/source-control-github/src/shared/definition.ts");
-const decodeGitHub = Schema.decodeUnknownSync(Schema.toCodecJson(GitHubSettings as Schema.Top), {
-  onExcessProperty: "error",
-});
+const decodeGitHub = Schema.decodeUnknownSync(
+  Schema.toCodecJson(GitHubSettings as Schema.Codec<unknown>),
+  {
+    onExcessProperty: "error",
+  },
+);
 const updates = runParity("settings-patches");
 let updateFailures = 0;
 for (const update of updates) {
@@ -170,7 +182,7 @@ for (const { method, payload } of providerPayloads) {
       ? AuthCreatePairingCredentialInput
       : WsRpcGroup.requests.get(method)?.payloadSchema;
     if (schema === undefined) throw new Error("unknown RPC method");
-    Schema.decodeUnknownSync(Schema.toCodecJson(schema as Schema.Top), {
+    Schema.decodeUnknownSync(Schema.toCodecJson(schema as Schema.Codec<unknown>), {
       onExcessProperty: "error",
     })(payload);
   } catch (error: any) {
@@ -195,7 +207,7 @@ for (const [name, subcommand] of [
     try {
       const rpc = WsRpcGroup.requests.get(method);
       if (rpc === undefined) throw new Error("unknown RPC method");
-      Schema.decodeUnknownSync(Schema.toCodecJson(rpc.payloadSchema as Schema.Top), {
+      Schema.decodeUnknownSync(Schema.toCodecJson(rpc.payloadSchema as Schema.Codec<unknown>), {
         onExcessProperty: "error",
       })(payload);
     } catch (error: any) {

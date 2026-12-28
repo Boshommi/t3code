@@ -1,14 +1,14 @@
-// Differential fuzz cases for the Swift reducers.
-//
-// Each case is a raw stream (exactly what the Swift client receives) built
-// from recorded real snapshots: a thread is rebuilt from an empty projection
-// through entity events, mixed with mutations that hit every reducer branch.
-// The expected result comes from the real TS reducers on schema-decoded input,
-// re-encoded through the contract schemas.
-//
+// Differential fuzz cases for the Swift reducers: raw streams rebuilt from recorded snapshots and
+// mixed with mutations that hit every reducer branch. The expected result comes from the real TS
+// reducers on schema-decoded input, re-encoded through the contract schemas.
 //   node harness/gen.ts [cases-per-thread=4] [seed=1]
 import * as NodeFS from "node:fs";
-import { OrchestrationV2ThreadHistoryPage, isKnownOrchestrationV2EventType, OrchestrationV2ShellStreamItem, OrchestrationV2ThreadStreamItem } from "@t3tools/contracts/orchestrationV2";
+import {
+  OrchestrationV2ThreadHistoryPage,
+  isKnownOrchestrationV2EventType,
+  OrchestrationV2ShellStreamItem,
+  OrchestrationV2ThreadStreamItem,
+} from "@t3tools/contracts/orchestrationV2";
 import * as Schema from "effect/Schema";
 import {
   canonical,
@@ -123,7 +123,10 @@ function writeCase(
   extra: Record<string, unknown> = {},
 ) {
   const name = String(caseCount++).padStart(5, "0");
-  NodeFS.writeFileSync(new URL(`${name}.json`, casesDir), JSON.stringify({ kind, items, ...extra }));
+  NodeFS.writeFileSync(
+    new URL(`${name}.json`, casesDir),
+    JSON.stringify({ kind, items, ...extra }),
+  );
   NodeFS.writeFileSync(new URL(`${name}.expected`, casesDir), expected);
 }
 
@@ -214,8 +217,8 @@ function threadCase(snapshot: any) {
   if (chance(0.6)) shuffleNear(body);
 
   const mutations: any[] = [];
-  const runs = real.runs ?? [];
-  const attempts = real.attempts ?? [];
+  const runs: any[] = real.runs ?? [];
+  const attempts: any[] = real.attempts ?? [];
   for (let count = 0; count < 6 + Math.floor(random() * 10); count += 1) {
     const roll = random();
     if (roll < 0.12 && runs.length > 0) {
@@ -266,9 +269,7 @@ function threadCase(snapshot: any) {
       mutations.push(
         event("run.background-work-cancelled", {
           runId: pick(runs).id,
-          restartCancelledBackgroundWork: chance(0.5)
-            ? []
-            : [{ kind: "shell", label: "server" }],
+          restartCancelledBackgroundWork: chance(0.5) ? [] : [{ kind: "shell", label: "server" }],
         }),
       );
     } else if (roll < 0.8) {
@@ -281,7 +282,10 @@ function threadCase(snapshot: any) {
       mutations.push({ ...pick(body), sequence: Math.max(1, sequence - 3) });
     } else if (roll < 0.95 && runs.length > 0) {
       mutations.push(
-        event("run.output-submitted", { runId: pick(runs).id, output: { value: count, submittedAt: real.updatedAt } }),
+        event("run.output-submitted", {
+          runId: pick(runs).id,
+          output: { value: count, submittedAt: real.updatedAt },
+        }),
       );
     } else if (roll < 0.97) {
       mutations.push(event("thread.visit-recorded", { lastVisitedAt: real.updatedAt, opens: [] }));
@@ -594,6 +598,7 @@ function shellCase(shell: any) {
 
 const PageJson = Schema.toCodecJson(OrchestrationV2ThreadHistoryPage);
 const decodePage = Schema.decodeUnknownSync(PageJson);
+const encodePage = Schema.encodeSync(PageJson);
 
 // A bounded snapshot (the tail of a real thread) merged with an older page
 // built from its head: duplicates, overlap with the tail, and unknown rows.
@@ -611,7 +616,8 @@ function historyCase(snapshot: any) {
   };
   let older = rows.slice(Math.max(0, split - 1 - Math.floor(random() * 40)), split);
   // Overlap with the window, also deeper in it, as a page beside a stale cursor does.
-  if (chance(0.3) && tail.length > 0) older = [...older, ...tail.slice(0, 1 + Math.floor(random() * 4))];
+  if (chance(0.3) && tail.length > 0)
+    older = [...older, ...tail.slice(0, 1 + Math.floor(random() * 4))];
   if (chance(0.15)) older = older.filter(() => chance(0.7));
   if (chance(0.2)) {
     const run = pick(snapshot.projection.runs as any[]);
@@ -662,7 +668,7 @@ function historyCase(snapshot: any) {
     reject({ kind: "history-page" });
     return;
   }
-  const encodedPage = Schema.encodeSync(PageJson)(decodedPage);
+  const encodedPage = encodePage(decodedPage);
   const decodedSnapshot = decodeThreadItem(bounded) as any;
   const folded = foldThread([decodedSnapshot]);
   const merged = mergeOlderSubagentsIntoProjection(
@@ -695,8 +701,7 @@ for (let index = 0; recorded.length > 0 && shell.snapshot.threads.length < 12; i
       ...source,
       id: `copy-${index % 3 === 0 ? "B" : "a"}${index}`,
       createdAt: isoNear(-random() * 200),
-      lineage:
-        index === 5 ? { ...source.lineage, sideChat: true } : source.lineage,
+      lineage: index === 5 ? { ...source.lineage, sideChat: true } : source.lineage,
     },
   ];
 }
@@ -718,4 +723,7 @@ for (const file of threadFiles) {
   for (let index = 0; index < casesPerThread; index += 1) threadCase(snapshot);
   for (let index = 0; index < casesPerThread; index += 1) historyCase(snapshot);
 }
-console.log(`${caseCount} cases written, ${rejected} generated items rejected by the schema`, rejectedKinds);
+console.log(
+  `${caseCount} cases written, ${rejected} generated items rejected by the schema`,
+  rejectedKinds,
+);

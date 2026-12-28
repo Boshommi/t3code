@@ -1,7 +1,10 @@
 // Writes Sources/T3Core/KnownTypes.swift from the contract unions, so the
 // Swift client skips exactly the events the TS client decodes as unknown.
 import * as NodeFS from "node:fs";
-import { OrchestrationV2DomainEvent, OrchestrationV2TurnItem } from "@t3tools/contracts/orchestrationV2";
+import {
+  OrchestrationV2DomainEvent,
+  OrchestrationV2TurnItem,
+} from "@t3tools/contracts/orchestrationV2";
 
 const literals = (members: ReadonlyArray<any>, field: string) =>
   [

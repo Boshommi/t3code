@@ -8,7 +8,9 @@ import * as NodeFS from "node:fs";
 import { verifyDpopProof } from "@t3tools/shared/dpop";
 
 const cases = JSON.parse(
-  NodeChildProcess.execFileSync(parityBinary, ["dpop", process.argv[2] ?? "200"], { encoding: "utf8" }),
+  NodeChildProcess.execFileSync(parityBinary, ["dpop", process.argv[2] ?? "200"], {
+    encoding: "utf8",
+  }),
 ) as Array<{
   proof: string;
   method: string;

@@ -127,8 +127,16 @@ const grants = [
   { authenticated: true, scopes: ["orchestration:operate"], auth: { serverUpdateScope: "x" } },
 ].flatMap((session) => scopes.map((scope) => ({ session, scope })));
 
-const run = () => ({ runId: `r${random(8)}`, startedAt: String(random(5)), title: String(random(99)) });
-const question = () => ({ runId: `r${random(4)}`, name: pick(["a", "b"]), askedAt: String(random(3)) });
+const run = () => ({
+  runId: `r${random(8)}`,
+  startedAt: String(random(5)),
+  title: String(random(99)),
+});
+const question = () => ({
+  runId: `r${random(4)}`,
+  name: pick(["a", "b"]),
+  askedAt: String(random(3)),
+});
 const unique = <T>(values: T[], key: (value: T) => string) => [
   ...new Map(values.map((value) => [key(value), value])).values(),
 ];
@@ -158,10 +166,7 @@ const expected = {
       if (page.more === undefined) continue;
       const current = held.get(page.environment);
       const asked = Object.fromEntries(page.asked!.map((key) => [key, current.nextCursors[key]]));
-      held = new Map(held).set(
-        page.environment,
-        list.continueIssuePage(current, page.more, asked),
-      );
+      held = new Map(held).set(page.environment, list.continueIssuePage(current, page.more, asked));
     }
     return list.groupIssues(held, query, [], sort).map((group: any) => ({
       tracker: group.tracker,
@@ -189,10 +194,7 @@ const expected = {
 
 const directory = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "t3-issues-"));
 const file = NodePath.join(directory, "cases.json");
-NodeFS.writeFileSync(
-  file,
-  JSON.stringify({ groups, access, events, queries, grants, workflows }),
-);
+NodeFS.writeFileSync(file, JSON.stringify({ groups, access, events, queries, grants, workflows }));
 const actual = runParity("issues", file);
 NodeFS.rmSync(directory, { recursive: true });
 

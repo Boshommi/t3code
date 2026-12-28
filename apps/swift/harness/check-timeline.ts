@@ -42,7 +42,12 @@ for (const multiSelect of [undefined, false, true])
         for (const initialAnswer of [undefined, "start"])
           for (const offered of [options, []])
             for (const draft of drafts) {
-              const question: any = { id: "q", header: "Topic", question: "Which?", options: offered };
+              const question: any = {
+                id: "q",
+                header: "Topic",
+                question: "Which?",
+                options: offered,
+              };
               if (multiSelect !== undefined) question.multiSelect = multiSelect;
               if (required !== undefined) question.required = required;
               if (minSelections !== undefined) question.minSelections = minSelections;
@@ -68,7 +73,12 @@ for (const text of [
   "🙂".repeat(12_000),
 ]) {
   // The app's own limits: a native text view lays out less at once.
-  const scan = approvalTextParts(text, { length: 20_000, namedRuns: 1e9, tailLength: 4_000, tailNamedRuns: 1e9 });
+  const scan = approvalTextParts(text, {
+    length: 20_000,
+    namedRuns: 1e9,
+    tailLength: 4_000,
+    tailNamedRuns: 1e9,
+  });
   const shown = (parts: any[]) => parts.map(({ text, named = false }) => ({ text, named }));
   const expected = { head: shown(scan.parts), hidden: scan.hiddenLength, tail: shown(scan.tail) };
   cases.push({ kind: "approval", input: { text }, expected });
@@ -81,10 +91,19 @@ for (const status of ["running", "completed", "failed", "cancelled"])
     { attempt: 1, maxAttempts: 5, retryDelayMs: 750 },
     { attempt: 3, maxAttempts: 5, retryDelayMs: 2_340 },
   ]) {
-    const item: any = { type: "error", status, title: null, failure: { class: "transport", message: "Lost it." } };
+    const item: any = {
+      type: "error",
+      status,
+      title: null,
+      failure: { class: "transport", message: "Lost it." },
+    };
     if (retry) item.retry = retry;
     const shown = providerErrorPresentation(item);
-    cases.push({ kind: "failure", input: item, expected: { title: shown.label, message: shown.detail } });
+    cases.push({
+      kind: "failure",
+      input: item,
+      expected: { title: shown.label, message: shown.detail },
+    });
   }
 
 for (const [environmentId, threadId] of [
@@ -97,8 +116,14 @@ for (const [environmentId, threadId] of [
     expected: hostedThreadLink({ environmentId, threadId }),
   });
 
-for (const value of [0, 999, 1_000, 1_049, 1_050, 9_949, 9_999, 10_400, 182_000, 999_499, 999_500, 1_250_000])
-  cases.push({ kind: "tokens", input: { value }, expected: formatContextWindowTokens(value, "en") });
+for (const value of [
+  0, 999, 1_000, 1_049, 1_050, 9_949, 9_999, 10_400, 182_000, 999_499, 999_500, 1_250_000,
+])
+  cases.push({
+    kind: "tokens",
+    input: { value },
+    expected: formatContextWindowTokens(value, "en"),
+  });
 
 for (const text of [
   "plain",
@@ -125,9 +150,16 @@ for (const text of [
   "op://a/b/c/d/e",
   "https://vault/item/field",
 ])
-  cases.push({ kind: "secret", input: { text }, expected: onePassword.definition.isReference(text) });
+  cases.push({
+    kind: "secret",
+    input: { text },
+    expected: onePassword.definition.isReference(text),
+  });
 
-const file = NodePath.join(NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "t3-timeline-")), "cases.json");
+const file = NodePath.join(
+  NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "t3-timeline-")),
+  "cases.json",
+);
 NodeFS.writeFileSync(file, JSON.stringify(cases));
 const answers = runParity("timeline", file);
 
@@ -146,7 +178,9 @@ const normal = (value: any): any =>
 const totals = new Map<string, [number, number]>();
 let failed = 0;
 cases.forEach((test, index) => {
-  const [expected, actual] = [test.expected, answers[index]].map((value) => JSON.stringify(normal(value)));
+  const [expected, actual] = [test.expected, answers[index]].map((value) =>
+    JSON.stringify(normal(value)),
+  );
   const total = totals.get(test.kind) ?? [0, 0];
   total[1] += 1;
   if (expected === actual) total[0] += 1;
@@ -156,5 +190,6 @@ cases.forEach((test, index) => {
     );
   totals.set(test.kind, total);
 });
-for (const [kind, [passed, total]] of totals) console.log(`${passed}/${total} ${kind} cases match the web`);
+for (const [kind, [passed, total]] of totals)
+  console.log(`${passed}/${total} ${kind} cases match the web`);
 process.exit(failed === 0 ? 0 : 1);

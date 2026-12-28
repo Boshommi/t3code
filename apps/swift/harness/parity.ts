@@ -8,9 +8,7 @@ const modifiedAt = (file: string) => NodeFS.statSync(file, { throwIfNoEntry: fal
 export const parityBinary =
   process.env.T3_PARITY ??
   ["debug", "release"]
-    .map((build) =>
-      NodeURL.fileURLToPath(new URL(`../.build/${build}/t3-parity`, import.meta.url)),
-    )
+    .map((build) => NodeURL.fileURLToPath(new URL(`../.build/${build}/t3-parity`, import.meta.url)))
     .toSorted((left, right) => modifiedAt(right) - modifiedAt(left))[0]!;
 
 /** The JSON a `t3-parity` mode prints. */

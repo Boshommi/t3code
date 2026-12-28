@@ -42,7 +42,8 @@ export async function connect() {
           }
         } else if (frame._tag === "Exit") {
           handlers.delete(id);
-          frame.exit._tag === "Success" ? resolve() : reject(new Error(JSON.stringify(frame.exit)));
+          if (frame.exit._tag === "Success") resolve();
+          else reject(new Error(JSON.stringify(frame.exit)));
         }
       });
       socket.send(JSON.stringify({ _tag: "Request", id, tag, payload, headers: [] }));
@@ -55,9 +56,8 @@ export async function connect() {
       handlers.set(id, (frame) => {
         if (frame._tag !== "Exit") return;
         handlers.delete(id);
-        frame.exit._tag === "Success"
-          ? resolve(frame.exit.value)
-          : reject(new Error(JSON.stringify(frame.exit)));
+        if (frame.exit._tag === "Success") resolve(frame.exit.value);
+        else reject(new Error(JSON.stringify(frame.exit)));
       });
       socket.send(JSON.stringify({ _tag: "Request", id, tag, payload, headers: [] }));
     });

@@ -33,7 +33,7 @@ const pieces: Array<() => string> = [
   () => `${E}P${"z".repeat(int(80))}`,
   () => String.fromCharCode(int(32)),
   () => "\u0085\u007f",
-  () => `${int(100)}%${"\r"}`,
+  () => `${int(100)}%\r`,
   () => "\ud83d", // lone high surrogate
   () => "\ude00", // lone low surrogate
   () => "y".repeat(int(400)),

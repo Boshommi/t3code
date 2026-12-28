@@ -1,7 +1,12 @@
 // The TS side of the parity check: the real client reducers, folded the way
 // packages/client-runtime/src/state/{shell,threads}.ts fold stream items.
 import "./gt.ts";
-import type { OrchestrationV2ShellSnapshot, OrchestrationV2ShellStreamItem, OrchestrationV2ThreadProjection, OrchestrationV2ThreadStreamItem } from "@t3tools/contracts/orchestrationV2";
+import type {
+  OrchestrationV2ShellSnapshot,
+  OrchestrationV2ShellStreamItem,
+  OrchestrationV2ThreadProjection,
+  OrchestrationV2ThreadStreamItem,
+} from "@t3tools/contracts/orchestrationV2";
 import {
   applyOrchestrationV2ProjectionEvent,
   applyOrchestrationV2ThreadTextDelta,
@@ -51,7 +56,11 @@ export function foldShell(items: ReadonlyArray<OrchestrationV2ShellStreamItem>, 
     deltas = [];
   };
   const apply = (item: OrchestrationV2ShellStreamItem) => {
-    if (item.kind !== "snapshot" && item.kind !== "synchronized" && item.kind !== "snapshot-required") {
+    if (
+      item.kind !== "snapshot" &&
+      item.kind !== "synchronized" &&
+      item.kind !== "snapshot-required"
+    ) {
       deltas.push(item);
       return;
     }

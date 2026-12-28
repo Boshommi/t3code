@@ -113,10 +113,9 @@ describe("fork database upgrade", () => {
         migrationManifest.filter(([id]) => id >= 68),
       );
       assert.deepStrictEqual(yield* sql`SELECT * FROM peer_environment_links`, []);
-      assert.deepStrictEqual(
-        yield* sql`SELECT preview FROM orchestration_v2_projection_messages`,
-        [{ preview: "Done" }],
-      );
+      assert.deepStrictEqual(yield* sql`SELECT preview FROM orchestration_v2_projection_messages`, [
+        { preview: "Done" },
+      ]);
       yield* expectUpstreamHistoryWithForkData;
     }).pipe(Effect.provide(NodeSqliteClient.layer({ filename: ":memory:" }))),
   );

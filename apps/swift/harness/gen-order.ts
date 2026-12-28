@@ -48,7 +48,7 @@ for (let index = 0; index < count; index += 1) {
       orderedIds: ordered,
       keysById: new Map(keysById),
       movedId,
-      topKey: options.topKey,
+      ...(options.topKey === undefined ? {} : { topKey: options.topKey }),
       ...(options.writableIds ? { writableIds: new Set(options.writableIds) } : {}),
     });
   } catch (error) {

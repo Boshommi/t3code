@@ -24,12 +24,22 @@ const positions = [
   ["a.md", "#L3x"],
 ].map(([path = "", hash = ""]) => ({ path, hash }));
 // A `..` past `/` is left out: the original keeps it as written, Swift drops it, and both name one file.
-const paths = ["a.ts", "./a.ts", "../b/a.ts", "x/./y/../a.ts", "/etc/hosts"].flatMap(
-  (path) => ["/Users/me/repo", "/srv/repo/", "/root/x"].map((cwd) => ({ path, cwd })),
+const paths = ["a.ts", "./a.ts", "../b/a.ts", "x/./y/../a.ts", "/etc/hosts"].flatMap((path) =>
+  ["/Users/me/repo", "/srv/repo/", "/root/x"].map((cwd) => ({ path, cwd })),
 );
-const writes = ["", "ls\r", "a👍".repeat(50_000), "👍".repeat(40_000), "x".repeat(65_536), "x".repeat(65_537)];
+const writes = [
+  "",
+  "ls\r",
+  "a👍".repeat(50_000),
+  "👍".repeat(40_000),
+  "x".repeat(65_536),
+  "x".repeat(65_537),
+];
 
-const file = NodePath.join(NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "t3-files-")), "cases.json");
+const file = NodePath.join(
+  NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "t3-files-")),
+  "cases.json",
+);
 NodeFS.writeFileSync(file, JSON.stringify({ positions, paths, writes }));
 const actual = runParity("files", file);
 

@@ -120,7 +120,11 @@ const overviews: Array<{ subagents: any[]; shells: any[]; complete?: boolean }> 
     shells: [shell("c", { activityRunStatus: "running" })],
   },
   // Rolled back, archived, and a child that ran again after its task ended.
-  { subagents: [agent("a", { runId: "run-0" }), agent("b")], shells: [shell("child-a")], complete: true },
+  {
+    subagents: [agent("a", { runId: "run-0" }), agent("b")],
+    shells: [shell("child-a")],
+    complete: true,
+  },
   {
     subagents: [agent("a")],
     shells: [shell("child-a", { activityRunStatus: "running", activityRunStartedAt: at(7) })],
@@ -128,7 +132,11 @@ const overviews: Array<{ subagents: any[]; shells: any[]; complete?: boolean }> 
   {
     subagents: [agent("a")],
     shells: [
-      shell("child-a", { latestRunStartedAt: at(5), latestRunCompletedAt: at(6), status: "failed" }),
+      shell("child-a", {
+        latestRunStartedAt: at(5),
+        latestRunCompletedAt: at(6),
+        status: "failed",
+      }),
       shell("deep", { activityRunStatus: "running" }, { parentThreadId: "child-a" }),
       shell("side", {}, { sideChat: true }),
       shell("fork", {}, { relationshipToParent: "fork" }),
@@ -196,10 +204,19 @@ const merged = { state: "merged", mergedAt: at(1) };
 const linkSets = [
   [],
   [link(1), link(2), link(3)],
-  [link(3, { snapshot: { baseBranch: "b2" } }), link(2, { snapshot: { baseBranch: "b1" } }), link(1), link(9)],
+  [
+    link(3, { snapshot: { baseBranch: "b2" } }),
+    link(2, { snapshot: { baseBranch: "b1" } }),
+    link(1),
+    link(9),
+  ],
   [link(1, { snapshot: merged }), link(2, { snapshot: merged }), link(5)],
   [link(1, { snapshot: merged }), link(2, { snapshot: merged })],
-  [link(4, { source: "stack-dismissed" }), link(6, { snapshot: { ...merged, baseBranch: "b7" } }), link(7)],
+  [
+    link(4, { source: "stack-dismissed" }),
+    link(6, { snapshot: { ...merged, baseBranch: "b7" } }),
+    link(7),
+  ],
   [8, 6, 7].map((number) =>
     link(number, { stack: { id: 1, layers: [{ number: 6 }, { number: 7 }, { number: 8 }] } }),
   ),
@@ -268,20 +285,50 @@ const steps: Record<number, string[]> = {
 };
 const projections = [
   projection({}),
-  projection({ plans: [plan("run-1")], providerTurns: [turn(1, 10), turn(2, 50_000), turn(3, 1, "old")] }),
-  projection({ runs: running, plans: [plan("run-1"), plan("run-2")], providerTurns: [turn(4, 7, "p1", "a0")] }),
+  projection({
+    plans: [plan("run-1")],
+    providerTurns: [turn(1, 10), turn(2, 50_000), turn(3, 1, "old")],
+  }),
+  projection({
+    runs: running,
+    plans: [plan("run-1"), plan("run-2")],
+    providerTurns: [turn(4, 7, "p1", "a0")],
+  }),
   projection({ runs: running, plans: [plan("run-1", { reportedByRunId: "run-2" })] }),
-  projection({ plans: [plan("run-1", { status: "superseded" })], turnItems: [compaction(5)], providerTurns: [turn(2, 5)] }),
+  projection({
+    plans: [plan("run-1", { status: "superseded" })],
+    turnItems: [compaction(5)],
+    providerTurns: [turn(2, 5)],
+  }),
   projection({ turnItems: [compaction(1)], providerTurns: [turn(2, 5)] }),
-  projection({ providerThreads: [{ id: "p1", updatedAt: at(1), contextUsage: { usedTokens: 12, maxTokens: 100 } }] }),
+  projection({
+    providerThreads: [
+      { id: "p1", updatedAt: at(1), contextUsage: { usedTokens: 12, maxTokens: 100 } },
+    ],
+  }),
   projection({ runs: running, turnItems: [interrupt("run_interrupt_request")] }),
-  projection({ runs: running, turnItems: [interrupt("run_interrupt_request", { unresponsiveAt: at(4) })] }),
-  projection({ runs: running, turnItems: [interrupt("run_interrupt_request"), interrupt("run_interrupt_result")] }),
-  projection({ turnItems: [interrupt("run_interrupt_request", { runId: "run-1", unresponsiveAt: at(4) })] }),
+  projection({
+    runs: running,
+    turnItems: [interrupt("run_interrupt_request", { unresponsiveAt: at(4) })],
+  }),
+  projection({
+    runs: running,
+    turnItems: [interrupt("run_interrupt_request"), interrupt("run_interrupt_result")],
+  }),
+  projection({
+    turnItems: [interrupt("run_interrupt_request", { runId: "run-1", unresponsiveAt: at(4) })],
+  }),
 ];
 
 const now = Date.parse(at(30));
-const calm = { memory: "none", cpu: "none", io: "none", disk: "none", diskFreeBytes: null, heaviestAgents: [] };
+const calm = {
+  memory: "none",
+  cpu: "none",
+  io: "none",
+  disk: "none",
+  diskFreeBytes: null,
+  heaviestAgents: [],
+};
 const pressures = [
   calm,
   { ...calm, disk: "severe", cpu: "severe", severeSince: { disk: 5, cpu: 6 } },
@@ -345,8 +392,13 @@ const cases: Array<[any, unknown]> = [
     const current = resolveThreadCurrentPullRequestLink(links as never);
     const rest = pullRequestListLines(resolveThreadPullRequestChains(links as never))
       .map((line) => line.link)
-      .filter((entry) => current && threadPullRequestKeyOf(entry) !== threadPullRequestKeyOf(current));
-    return [{ kind: "pullRequests", links }, (current ? [current, ...rest] : []).map((entry) => entry.number)];
+      .filter(
+        (entry) => current && threadPullRequestKeyOf(entry) !== threadPullRequestKeyOf(current),
+      );
+    return [
+      { kind: "pullRequests", links },
+      (current ? [current, ...rest] : []).map((entry) => entry.number),
+    ];
   }),
   ...projections.map((source, index): [any, unknown] => {
     const value = decoded(source);
@@ -368,7 +420,11 @@ const cases: Array<[any, unknown]> = [
         stop:
           stop === null
             ? null
-            : { runId: stop.runId, unresponsive: stop.state === "unresponsive", background: stop.background },
+            : {
+                runId: stop.runId,
+                unresponsive: stop.state === "unresponsive",
+                background: stop.background,
+              },
         mergeRunId: resolveLatestMergeBackRun(value)?.id ?? null,
       },
     ];
@@ -408,11 +464,17 @@ const cases: Array<[any, unknown]> = [
       { title: work?.title, labels: work?.items.map((item) => item.label) },
     ];
   }),
-  ...titles.map((title): [any, unknown] => [{ kind: "title", title }, formatSubagentDisplayTitle(title)]),
+  ...titles.map((title): [any, unknown] => [
+    { kind: "title", title },
+    formatSubagentDisplayTitle(title),
+  ]),
   ...sizes.map(([bytes, text]): [any, unknown] => [{ kind: "bytes", bytes }, text]),
 ];
 
-const file = NodePath.join(NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "t3-details-")), "cases.json");
+const file = NodePath.join(
+  NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "t3-details-")),
+  "cases.json",
+);
 NodeFS.writeFileSync(file, JSON.stringify(cases.map(([input]) => input)));
 const answers = runParity("details", file);
 const canonical = (value: any): any =>

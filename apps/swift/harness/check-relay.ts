@@ -1,14 +1,7 @@
-// A local stand-in for the T3 Connect relay (infra/relay), so the Swift relay
-// client (T3Net/Relay.swift) runs end to end against the dev server.
-//
-//   node harness/check-relay.ts          (after swift build --product t3-parity)
-//   node harness/check-relay.ts --serve  (keeps the relay up; prints its URL for
-//                                         T3_RELAY_URL + T3_CONNECT_CLERK_TOKEN app runs)
-//
-// It decodes every request with the relay's contract schemas and verifies DPoP
-// proofs with the shared verifier. Where the real relay asks the environment to
-// mint a thumbprint-bound credential, this one takes a pairing credential from the
-// dev server's admin API, which the environment then binds at `/oauth/token`.
+// A local stand-in for the T3 Connect relay: decodes each request with the relay's contract schemas,
+// verifies DPoP proofs, and takes the environment's credential from the dev server's admin API.
+//   node harness/check-relay.ts [--serve]   (after swift build --product t3-parity; --serve keeps
+//   it up and prints its URL for T3_RELAY_URL + T3_CONNECT_CLERK_TOKEN app runs)
 import { parityBinary } from "./parity.ts";
 import * as NodeChildProcess from "node:child_process";
 import * as NodeFS from "node:fs";
@@ -22,6 +15,12 @@ import {
   RelayListEnvironmentsResponse,
 } from "@t3tools/contracts/relay";
 import { verifyDpopProof } from "@t3tools/shared/dpop";
+
+const decodeDpopAccessTokenResponse = Schema.decodeUnknownSync(RelayDpopAccessTokenResponse);
+const decodeEnvironmentConnectRequest = Schema.decodeUnknownSync(RelayEnvironmentConnectRequest);
+const decodeEnvironmentConnectResponse = Schema.decodeUnknownSync(RelayEnvironmentConnectResponse);
+const decodeEnvironmentStatusResponse = Schema.decodeUnknownSync(RelayEnvironmentStatusResponse);
+const decodeListEnvironmentsResponse = Schema.decodeUnknownSync(RelayListEnvironmentsResponse);
 
 const CLERK_TOKEN = "fake-clerk-session-jwt";
 const [port] = NodeFS.readFileSync("/tmp/t3seed/ports", "utf8").trim().split(/\s+/);
@@ -112,7 +111,7 @@ const httpServer = NodeHttp.createServer(async (request, response) => {
           },
         ],
       };
-      Schema.decodeUnknownSync(RelayListEnvironmentsResponse)(listed);
+      decodeListEnvironmentsResponse(listed);
       return reply(200, listed);
     }
     if (request.method === "POST" && url.pathname === "/v1/client/dpop-token") {
@@ -159,7 +158,7 @@ const httpServer = NodeHttp.createServer(async (request, response) => {
         expires_in: expiresIn,
         scope: form.scope,
       };
-      Schema.decodeUnknownSync(RelayDpopAccessTokenResponse)(issued);
+      decodeDpopAccessTokenResponse(issued);
       return reply(200, issued);
     }
     const match = url.pathname.match(/^\/v1\/environments\/([^/]+)\/(status|connect)$/);
@@ -178,10 +177,10 @@ const httpServer = NodeHttp.createServer(async (request, response) => {
           status: "online",
           checkedAt: new Date().toISOString(),
         };
-        Schema.decodeUnknownSync(RelayEnvironmentStatusResponse)(status);
+        decodeEnvironmentStatusResponse(status);
         return reply(200, status);
       }
-      const input = Schema.decodeUnknownSync(RelayEnvironmentConnectRequest)(JSON.parse(body));
+      const input = decodeEnvironmentConnectRequest(JSON.parse(body));
       if ((input.clientProofKeyThumbprint ?? input.clientKeyThumbprint) !== record.jkt) {
         return reply(401, { reason: "thumbprint" });
       }
@@ -199,7 +198,7 @@ const httpServer = NodeHttp.createServer(async (request, response) => {
         credential,
         expiresAt: new Date(Date.now() + 120_000).toISOString(),
       };
-      Schema.decodeUnknownSync(RelayEnvironmentConnectResponse)(connected);
+      decodeEnvironmentConnectResponse(connected);
       return reply(200, connected);
     }
     reply(404, { reason: "route" });
@@ -216,7 +215,7 @@ if (process.argv.includes("--serve")) {
     `relay ${relayUrl} clerk-token ${CLERK_TOKEN} environment ${descriptor.environmentId}`,
   );
 } else {
-    let failed = false;
+  let failed = false;
   try {
     const output = await new Promise<string>((resolve, reject) =>
       NodeChildProcess.execFile(
