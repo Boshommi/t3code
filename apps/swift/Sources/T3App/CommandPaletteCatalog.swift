@@ -3,8 +3,7 @@ import SwiftUI
 import T3Core
 
 /// Builds the palette's items from the app state (CommandPalette.tsx `OpenCommandPaletteDialog`).
-/// Items for features the Swift app lacks are left out: "No project" and
-/// "New thread without a project" (no scratch projects), "Copy prompt link",
+/// Items for features the Swift app lacks are left out: "Copy prompt link",
 /// "Link pull request", "Show linked pull requests", "Restart agent session",
 /// "Forward ports", "Go to file", "Search project contents", "New project",
 /// "Open WSL folder", "Toggle theme editor" and the Settings search results.
@@ -37,7 +36,7 @@ import T3Core
   /// sidebarProjectGrouping.ts `buildSidebarProjectPickerEntries`: the contextual project first.
   var projectEntries: [ProjectEntry] {
     let preferred = contextualProject
-    let entries = state.sidebar.compactMap { section -> ProjectEntry? in
+    let entries = state.sidebar.filter { !$0.isArchived }.compactMap { section -> ProjectEntry? in
       let isPreferred = preferred.map { ref in section.members.contains(ref) } ?? false
       let target =
         (isPreferred ? preferred : nil)
@@ -139,7 +138,7 @@ import T3Core
     let content: AppModel.SearchMatch? = match.flatMap { $0.source == "user" || $0.source == "assistant" ? $0 : nil }
     var terms: [String] = [row.title]
     if let pr = row.pullRequest { terms += ["#\(pr.text)", pr.text] }
-    terms += [projectTitle ?? "", row.branch ?? "", content?.snippet ?? "", row.threadId]
+    terms += [projectTitle ?? "", row.branch ?? "", row.group?.name ?? "", row.threadId]
     let worktree = !(row.worktreePath ?? "").trimmingCharacters(in: .whitespaces).isEmpty
     let subtitle = PaletteItem.Subtitle.thread(
       project: projectTitle, environment: location(row.environment).label, branch: row.branch, worktree: worktree,
@@ -151,13 +150,54 @@ import T3Core
     item.recency = row.activityAt
     item.status = RowStatus.glyph(row)
     if let content {
-      item.contentMatch = PaletteItem.ContentMatch(fromUser: content.source == "user", snippet: content.snippet, query: query)
+      item.contentMatch = PaletteItem.ContentMatch(fromUser: content.source == "user", snippet: content.snippet, query: query, quality: content.quality)
     }
     // ThreadSearchPullRequestNumber: the badge shows when the query names the PR.
     if let pr = row.pullRequest, !query.isEmpty, query.contains(pr.text.trimmingCharacters(in: ["+"])) {
       item.pullRequest = pr
     }
     return item
+  }
+
+  /// The threads whose messages match, best first (`rankMessageMatches`).
+  static func messageItems(_ items: [PaletteItem]) -> [PaletteItem] {
+    items.filter { $0.contentMatch != nil }.enumerated().sorted { left, right in
+      // Older servers send no quality; their matches count as words.
+      let (a, b) = (left.element.contentMatch?.quality ?? 1, right.element.contentMatch?.quality ?? 1)
+      return a != b ? a > b : left.offset < right.offset
+    }
+    .map(\.element)
+  }
+
+  /// CommandPaletteThreadActions.tsx: the open thread's menu, submenus as pages.
+  private var threadActions: [PaletteItem] {
+    guard let row = state.row(state.selectionTag) else { return [] }
+    return ThreadActions(state: state, row: row).groups.flatMap { $0 }.map(threadAction)
+  }
+
+  private func threadAction(_ item: ThreadMenuItem) -> PaletteItem {
+    let icon = item.icon.isEmpty || item.icon == "checkmark" ? "circle" : item.icon
+    let action: PaletteItem.Action
+    if item.children.isEmpty {
+      action = .run { perform(item.run) }
+    } else {
+      let children = item.children.map { child in
+        var child = child
+        child.disabled = child.disabled || item.disabled
+        return threadAction(child)
+      }
+      action = .page(
+        PalettePage(id: "thread-action:\(item.id)", icon: icon, groups: [PaletteGroup(id: item.id, label: item.title, items: children)]))
+    }
+    return PaletteItem(
+      id: "thread-action:\(item.id)", title: item.title, icon: .symbol(icon), searchTerms: [item.title, "thread"] + item.terms,
+      shortcut: item.shortcut, trailing: item.icon == "checkmark" ? "Current" : nil, disabled: item.disabled, action: action)
+  }
+
+  var recentSearches: [PaletteItem] {
+    RecentSearches.shared.queries.prefix(3).map { query in
+      PaletteItem(id: "search:\(query)", title: query, icon: .symbol("clock"), searchTerms: [query], action: .search(query))
+    }
   }
 
   // MARK: Actions
@@ -206,6 +246,13 @@ import T3Core
           id: "action:new-thread-in", title: "New thread in...", icon: .symbol("square.and.pencil"),
           searchTerms: ["new thread", "project", "pick", "choose", "select"], action: .page(newThreadPage)))
     }
+    if let model, model.phase == .live, model.config["scratchWorkspaceRoot"]?.string != nil {
+      items.append(
+        PaletteItem(
+          id: "action:new-thread-no-project", title: "New thread without a project", icon: .symbol("tray"),
+          searchTerms: ["new thread", "no project", "scratch", "chat"], shortcut: "chat.newWithoutProject",
+          action: .run { perform { Task { await model.startDraftWithoutProject() } } }))
+    }
     if let model, let thread = model.thread {
       items.append(
         PaletteItem(
@@ -249,6 +296,7 @@ import T3Core
           id: "action:add-secret", title: "Add a secret to the message", icon: .symbol("key"),
           searchTerms: ["secret", "api key", "password", "token"], action: .run { perform { Shortcuts.shared.run("composer.addSecret") } }))
     }
+    items += threadActions
     items.append(
       PaletteItem(
         id: "action:add-project", title: "Add project", icon: .symbol("folder.badge.plus"),

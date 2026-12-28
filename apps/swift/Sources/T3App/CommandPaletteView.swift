@@ -29,7 +29,9 @@ struct CommandPaletteView: View {
   private var groups: [PaletteGroup] {
     let catalog = catalog
     if let page {
-      return PaletteSearch.filter(page.groups, query: session.query, inPage: true, projects: [], threads: [])
+      let scoped = PaletteSearch.filter(page.groups, query: session.query, inPage: true, projects: [], threads: [])
+      // A page with no match falls back to the whole palette.
+      if !scoped.isEmpty || session.query.trimmingCharacters(in: .whitespaces).isEmpty { return scoped }
     }
     let threads = threadCache.items(catalog: catalog, state: state, session: session)
     var root: [PaletteGroup] = []
@@ -37,10 +39,13 @@ struct CommandPaletteView: View {
     if !actions.isEmpty { root.append(PaletteGroup(id: "actions", label: "Actions", items: actions)) }
     let recent = Array(threads.prefix(PaletteCatalog.recentThreadLimit))
     if !recent.isEmpty { root.append(PaletteGroup(id: "recent-threads", label: "Recent Threads", items: recent)) }
+    let searches = catalog.recentSearches
+    if !searches.isEmpty { root.append(PaletteGroup(id: "recent-searches", label: "Recent Searches", items: searches)) }
     let searching = !PaletteSearch.normalize(session.query).isEmpty && !actionsOnly
     return PaletteSearch.filter(
       root, query: session.query, inPage: false, projects: searching ? catalog.projectSearchItems : [],
-      threads: searching ? threads : [])
+      threads: searching ? threads : [], nested: searching ? PaletteSearch.nested(actions, query: session.query) : [],
+      messages: searching && session.matchesQuery == threadSearchQuery ? threadCache.messages : [])
   }
 
   var body: some View {
@@ -178,7 +183,10 @@ struct CommandPaletteView: View {
     guard !item.disabled else { return }
     switch item.action {
     case .page(let page): session.push(page)
+    case .search(let query):
+      session.query = query
     case .run(let run):
+      if item.id.hasPrefix("thread:"), !threadSearchQuery.isEmpty { RecentSearches.shared.remember(threadSearchQuery) }
       close()
       run()
     }
@@ -247,12 +255,14 @@ struct CommandPaletteView: View {
 @MainActor final class ThreadItemCache {
   private var key: (sidebar: [ProjectSection], selection: String?, query: String)?
   private var cached: [PaletteItem] = []
+  private(set) var messages: [PaletteItem] = []
 
   func items(catalog: PaletteCatalog, state: AppState, session: PaletteSession) -> [PaletteItem] {
     let next = (state.sidebar, state.selectionTag, session.matchesQuery)
     if let key, key.sidebar == next.0, key.selection == next.1, key.query == next.2 { return cached }
     key = next
     cached = catalog.threadItems(matches: session.matches, query: session.matchesQuery)
+    messages = PaletteCatalog.messageItems(cached)
     return cached
   }
 }
