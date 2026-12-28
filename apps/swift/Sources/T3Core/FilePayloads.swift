@@ -89,13 +89,16 @@ public enum TerminalPayloads {
   /// `resume` only reattaches: the server answers `closed` for a terminal closed
   /// earlier instead of launching it again, so a new pane must not set it.
   public static func attach(
-    threadId: String, terminalId: String, cwd: String, worktreePath: String?, cols: Int, rows: Int, resume: Bool
+    threadId: String, terminalId: String, cwd: String, worktreePath: String?, cols: Int, rows: Int, resume: Bool,
+    shell: String = ""
   ) -> JSON {
     var input = resize(threadId: threadId, terminalId: terminalId, cols: cols, rows: rows).object ?? [:]
     input["cwd"] = .string(cwd)
     input["worktreePath"] = worktreePath.map(JSON.string) ?? .null
     input["restartIfNotRunning"] = true
     input["resume"] = .bool(resume)
+    // Read only when a shell starts; the server falls back to its default for one it lacks.
+    if !shell.isEmpty { input["env"] = ["T3CODE_TERMINAL_SHELL": .string(shell)] }
     return .object(input)
   }
 
@@ -147,7 +150,7 @@ public enum TerminalPayloads {
 
   static let catalog: [(method: String, payload: JSON)] = [
     ("terminal.attach", attach(threadId: "thread-1", terminalId: "term-1", cwd: "/repo", worktreePath: nil, cols: 120, rows: 32, resume: false)),
-    ("terminal.attach", attach(threadId: "thread-1", terminalId: "term-1", cwd: "/repo", worktreePath: "/wt", cols: 5000, rows: 0, resume: true)),
+    ("terminal.attach", attach(threadId: "thread-1", terminalId: "term-1", cwd: "/repo", worktreePath: "/wt", cols: 5000, rows: 0, resume: true, shell: "/bin/bash")),
     ("terminal.resize", resize(threadId: "thread-1", terminalId: "term-1", cols: 80, rows: 24)),
     ("terminal.clear", .object(session(threadId: "thread-1", terminalId: "term-1"))),
     ("terminal.close", close(threadId: "thread-1", terminalId: "term-1")),

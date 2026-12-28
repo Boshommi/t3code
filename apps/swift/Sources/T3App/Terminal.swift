@@ -3,8 +3,7 @@ import SwiftUI
 import T3Core
 import T3Net
 
-/// One shell (`terminal.attach` / `write` / `resize` / `clear` / `restart` /
-/// `close`), emulated by SwiftTerm so full-screen TUIs work.
+/// One shell (`terminal.attach` / `write` / `resize` / `clear` / `close`), emulated by SwiftTerm so full-screen TUIs work.
 @MainActor @Observable
 final class TerminalSession {
   let id: String
@@ -13,9 +12,10 @@ final class TerminalSession {
 
   /// Raw output since the last snapshot, replayed when a view attaches.
   @ObservationIgnored private var history = ""
-  /// The attached emulator; output goes straight to it.
-  @ObservationIgnored var sink: ((String) -> Void)? {
-    didSet { sink?(Self.reset + history) }
+  /// The attached emulator; output goes straight to it. A replay holds output
+  /// from before, whose queries were answered back then.
+  @ObservationIgnored var sink: ((_ text: String, _ replay: Bool) -> Void)? {
+    didSet { sink?(Self.reset + history, true) }
   }
   /// The shell exited or the server closed it; the drawer closes its pane, as the web does.
   @ObservationIgnored var onExit: (() -> Void)?
@@ -36,7 +36,7 @@ final class TerminalSession {
   }
 
   private enum Outgoing {
-    case write(String)
+    case write(String, reply: Bool)
     case resize(Size)
   }
 
@@ -51,27 +51,18 @@ final class TerminalSession {
     self.worktreePath = worktreePath
   }
 
-  private var session: [String: JSON] { ["threadId": .string(threadId), "terminalId": .string(id)] }
+  private var session: [String: JSON] { TerminalPayloads.session(threadId: threadId, terminalId: id) }
 
-  private var launch: [String: JSON] {
-    var input = session
-    input["cwd"] = .string(cwd)
-    input["worktreePath"] = worktreePath.map(JSON.string) ?? .null
-    input["cols"] = .number(Double(size.cols))
-    input["rows"] = .number(Double(size.rows))
-    return input
-  }
-
-  /// `resume` only reattaches: the server answers `closed` for a terminal
-  /// closed earlier instead of launching it again, so a new pane must not set it.
+  /// See `TerminalPayloads.attach` for `resume`. Without it, a shell that has stopped starts again.
   func start(resume: Bool) {
     stop()
-    var input = launch
-    input["restartIfNotRunning"] = true
-    input["resume"] = .bool(resume)
+    error = nil
+    let input = TerminalPayloads.attach(
+      threadId: threadId, terminalId: id, cwd: cwd, worktreePath: worktreePath, cols: size.cols, rows: size.rows,
+      resume: resume, shell: ClientSettings.terminalShell)
     task = Task { [weak self, connection] in
       do {
-        for try await events in connection.stream("terminal.attach", payload: .object(input)) {
+        for try await events in connection.stream("terminal.attach", payload: input) {
           for event in events { self?.apply(event) }
         }
       } catch {
@@ -84,8 +75,9 @@ final class TerminalSession {
       for await item in stream {
         guard let self else { return }
         switch item {
-        case .write(let data): await write(data)
-        case .resize(let size): await call("terminal.resize", resizeInput(size))
+        case .write(let data, let reply): await write(data, reply: reply)
+        case .resize(let size):
+          await call("terminal.resize", TerminalPayloads.resize(threadId: threadId, terminalId: id, cols: size.cols, rows: size.rows))
         }
       }
     }
@@ -102,7 +94,7 @@ final class TerminalSession {
     switch event["type"]?.string {
     case "snapshot", "started", "restarted":
       history = event["snapshot"]?["history"]?.string ?? ""
-      sink?(Self.reset + history)
+      sink?(Self.reset + history, true)
       status = event["snapshot"]?["status"]?.string ?? "running"
       // A shell that exited while detached comes back as an exited snapshot.
       if status == "exited" {
@@ -120,22 +112,25 @@ final class TerminalSession {
       let data = event["data"]?.string ?? ""
       history += data
       if history.utf8.count > Self.historyLimit { history = String(history.suffix(Self.historyLimit / 2)) }
-      sink?(data)
+      sink?(data, false)
     case "cleared":
-      history = ""
-      sink?(Self.reset)
+      // The start of a sequence whose rest is still to come.
+      history = event["pendingControlSequence"]?.string ?? ""
+      sink?(Self.reset + history, true)
     case "exited", "closed":
       status = event["type"]?.string ?? ""
       onExit?()
-    case "error": error = event["message"]?.string
+    case "error":
+      status = "error"
+      error = event["message"]?.string
     default: return
     }
   }
 
   /// Queues a keystroke behind earlier ones.
-  func send(_ data: String) {
+  func send(_ data: String, reply: Bool = false) {
     guard !data.isEmpty else { return }
-    outgoing?.yield(.write(data))
+    outgoing?.yield(.write(data, reply: reply))
   }
 
   func resize(cols: Int, rows: Int) {
@@ -145,59 +140,38 @@ final class TerminalSession {
     outgoing?.yield(.resize(next))
   }
 
-  private func resizeInput(_ size: Size) -> [String: JSON] {
-    var input = session
-    input["cols"] = .number(Double(size.cols))
-    input["rows"] = .number(Double(size.rows))
-    return input
-  }
-
-  func write(_ data: String) async {
-    guard !data.isEmpty else { return }
-    // `TERMINAL_WRITE_MAX_LENGTH`: the server refuses longer writes, such as a large paste.
-    var rest = Substring(data)
-    while !rest.isEmpty {
-      var (end, units) = (rest.startIndex, 0)
-      while end < rest.endIndex {
-        units += rest[end].utf16.count
-        if units > 65_536, end > rest.startIndex { break }
-        end = rest.index(after: end)
-      }
-      var input = session
-      input["data"] = .string(String(rest[..<end]))
-      await call("terminal.write", input)
-      rest = rest[end...]
+  func write(_ data: String, reply: Bool = false) async {
+    for input in TerminalPayloads.writes(threadId: threadId, terminalId: id, data: data, reply: reply) {
+      guard await call("terminal.write", input) else { return }
     }
   }
 
-  func clear() async { await call("terminal.clear", session) }
+  func clear() async { await call("terminal.clear", .object(session)) }
 
   /// Servers no longer have `terminal.restart`: close the shell and attach a new one in its place.
   func restart() async {
     stop()
-    var input = session
-    input["deleteHistory"] = true
-    await call("terminal.close", input)
+    await call("terminal.close", TerminalPayloads.close(threadId: threadId, terminalId: id))
     start(resume: false)
   }
 
   /// `deleteHistory`, falling back to `exit` like `useThreadTerminalActions`.
   func close() async {
     stop()
-    var input = session
-    input["deleteHistory"] = true
-    do { _ = try await connection.call("terminal.close", payload: .object(input)) } catch { await write("exit\n") }
+    do { _ = try await connection.call("terminal.close", payload: TerminalPayloads.close(threadId: threadId, terminalId: id)) } catch { await write("exit\n") }
   }
 
-  private func call(_ method: String, _ input: [String: JSON]) async {
+  @discardableResult private func call(_ method: String, _ input: JSON) async -> Bool {
     do {
-      _ = try await connection.call(method, payload: .object(input))
+      _ = try await connection.call(method, payload: input)
       error = nil
+      return true
     } catch is CancellationError {
       // Closing or restarting the pane cancels its writes; that is no failure.
     } catch {
       self.error = "\(error)"
     }
+    return false
   }
 }
 
@@ -345,10 +319,20 @@ final class TerminalModel {
     attach(id, resume: false)
   }
 
-  /// The pane waiting on "Close terminal?"; the web asks before every close.
+  /// The pane waiting on "Close terminal?".
   var closing: String?
 
-  func close(_ id: String) { closing = id }
+  func close(_ id: String) {
+    if ClientSettings.confirmTerminalClose { closing = id } else { end(id) }
+  }
+
+  /// `terminal.previous` / `terminal.next`, around the ends.
+  func cycle(_ step: Int) -> Bool {
+    let ids = allIds
+    guard ids.count > 1, let index = ids.firstIndex(of: active ?? "") else { return false }
+    active = ids[(index + step + ids.count) % ids.count]
+    return true
+  }
 
   func confirmClose(_ id: String) {
     closing = nil
@@ -479,6 +463,7 @@ struct TerminalPanel: View {
         .help("Clear")
       Button("Restart", systemImage: "arrow.clockwise") { if let id = model.active { Task { await model.sessions[id]?.restart() } } }
         .help("Restart")
+      Button("Find", systemImage: "magnifyingglass") { FocusedFind.show(in: "terminal") }.help("Find (⌘F)")
       Button("Close Terminal", systemImage: "trash") { if let id = model.active { model.close(id) } }
         .help("Close Terminal (\(shortcut("terminal.close", "⌘W")))")
       Button("Hide Terminal Drawer", systemImage: "xmark", action: close).help("Hide the terminal drawer")
@@ -558,7 +543,7 @@ private struct TerminalList: View {
 }
 
 /// The web terminal's palette (`terminalThemeFromApp`, apps/web/src/index.css).
-enum TerminalTheme {
+@MainActor enum TerminalTheme {
   static let background = Theme.background
   static let light: [UInt32] = [
     0x000000, 0xCD3131, 0x107C10, 0x949800, 0x0451A5, 0xBC05BC, 0x0598BC, 0x555555,
@@ -635,6 +620,9 @@ final class T3TerminalView: SwiftTerm.TerminalView {
     guard window?.firstResponder === self else { return super.performKeyEquivalent(with: event) }
     let flags = event.modifierFlags.intersection([.command, .option, .control, .shift])
     switch (flags, event.keyCode) {
+    case ([.command], 3): FocusedFind.perform(.showFindInterface, on: self)
+    case ([.command], 5): FocusedFind.perform(.nextMatch, on: self)
+    case ([.command, .shift], 5): FocusedFind.perform(.previousMatch, on: self)
     case ([.command], 40): send(txt: "\u{0c}")  // ⌘K clears like Ctrl+L
     case ([.command], 123): send(txt: "\u{01}")  // ⌘← line start
     case ([.command], 124): send(txt: "\u{05}")  // ⌘→ line end
@@ -667,7 +655,11 @@ struct EmulatorView: NSViewRepresentable {
     view.setContentHuggingPriority(.defaultLow, for: .horizontal)
     view.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
     view.terminalDelegate = context.coordinator
-    session.sink = { [weak view] text in view?.feed(text: text) }
+    session.sink = { [weak view, weak coordinator = context.coordinator] text, replay in
+      coordinator?.feeding = replay ? .replay : .live
+      view?.feed(text: text)
+      coordinator?.feeding = nil
+    }
     return view
   }
 
@@ -702,6 +694,9 @@ struct EmulatorView: NSViewRepresentable {
     let model: TerminalModel
     /// `focused` as of the last update, to act only on its rising edge.
     var focused = false
+    /// Set while the emulator parses output, when what it sends is an answer to a query.
+    enum Feeding { case replay, live }
+    var feeding: Feeding?
     init(session: TerminalSession, model: TerminalModel) {
       self.session = session
       self.model = model
@@ -710,8 +705,10 @@ struct EmulatorView: NSViewRepresentable {
     // SwiftTerm calls these on the main thread; queuing synchronously keeps keystrokes in order.
     func send(source: SwiftTerm.TerminalView, data: ArraySlice<UInt8>) {
       let text = String(decoding: data, as: UTF8.self)
-      let session = session
-      MainActor.assumeIsolated { session.send(text) }
+      let (session, feeding) = (session, feeding)
+      // A replayed query already has its answer; another would reach the shell as typing.
+      guard feeding != .replay else { return }
+      MainActor.assumeIsolated { session.send(text, reply: feeding == .live) }
     }
 
     func sizeChanged(source: SwiftTerm.TerminalView, newCols: Int, newRows: Int) {

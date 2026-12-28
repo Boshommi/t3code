@@ -47,6 +47,7 @@ struct GeneralSettingsView: View {
   @AppStorage("confirmThreadUnpin") private var confirmUnpin = false
   @AppStorage("confirmThreadArchive") private var confirmArchive = false
   @AppStorage("confirmThreadDelete") private var confirmDelete = true
+  @AppStorage("confirmTerminalClose") private var confirmTerminalClose = true
 
   var body: some View {
     SettingsSection("This app") {
@@ -101,7 +102,11 @@ struct GeneralSettingsView: View {
         "Archive confirmation", description: "Ask before a thread is archived.", isOn: $confirmArchive)
       SettingsToggleRow(
         "Delete confirmation", description: "Ask before deleting a thread and its chat history.", isOn: $confirmDelete)
+      SettingsToggleRow(
+        "Terminal close confirmation", description: "Ask before closing terminals and stopping their running processes.",
+        isOn: $confirmTerminalClose)
     }
+    TerminalSettingsSection()
     DesktopShellSettingsSections()
     GeneralServerSettingsSections(model: model)
     SettingsErrorRow(model: model)

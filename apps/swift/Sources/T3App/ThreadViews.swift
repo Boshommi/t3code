@@ -392,8 +392,8 @@ struct ThreadView: View {
     }
     return [
       "chat.find": {
-        // A focused file has its own find bar.
-        if SourceTextView.findInFocused() { return true }
+        // A focused file or terminal has its own find bar.
+        if FocusedFind.show() { return true }
         finding = true
         findFocused = true
         return true
@@ -410,6 +410,8 @@ struct ThreadView: View {
         shell.close(id)
         return true
       },
+      "terminal.previous": { shell?.cycle(-1) ?? false },
+      "terminal.next": { shell?.cycle(1) ?? false },
       "threadPanel.toggle": {
         showingDetails.toggle()
         return true

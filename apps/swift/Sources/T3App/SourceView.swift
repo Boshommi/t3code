@@ -171,15 +171,13 @@ struct SourceView: NSViewRepresentable {
 final class SourceTextView: NSTextView {
   var quote: () -> Void = {}
 
-  /// Opens the find bar when source has the focus; `chat.find` asks here first.
-  static func findInFocused() -> Bool {
-    guard let window = NSApp.keyWindow, let view = window.firstResponder as? NSView,
-      let source = view as? SourceTextView ?? (view as? NSTextView)?.enclosingSource
-    else { return false }
-    let item = NSMenuItem()
-    item.tag = NSTextFinder.Action.showFindInterface.rawValue
-    source.performTextFinderAction(item)
-    return true
+  override func performKeyEquivalent(with event: NSEvent) -> Bool {
+    let flags = event.modifierFlags.intersection([.command, .option, .control, .shift])
+    if event.keyCode == 5, flags == [.command] || flags == [.command, .shift], FocusedFind.focused(in: window) === self {
+      FocusedFind.perform(flags.contains(.shift) ? .previousMatch : .nextMatch, on: self)
+      return true
+    }
+    return super.performKeyEquivalent(with: event)
   }
 
   override func menu(for event: NSEvent) -> NSMenu? {
@@ -195,18 +193,6 @@ final class SourceTextView: NSTextView {
   }
 
   @objc private func quoteSelection() { quote() }
-}
-
-extension NSView {
-  /// The source view whose find bar holds this field editor.
-  fileprivate var enclosingSource: SourceTextView? {
-    var view: NSView? = self
-    while let current = view {
-      if let scroll = current as? NSScrollView, let source = scroll.documentView as? SourceTextView { return source }
-      view = current.superview
-    }
-    return nil
-  }
 }
 
 /// The gutter: numbers for the lines on screen; a click or drag selects lines.
