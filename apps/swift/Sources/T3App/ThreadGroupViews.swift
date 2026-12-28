@@ -58,7 +58,7 @@ struct ThreadGroupHeading: View {
             .frame(width: Zoom.px(24), height: Zoom.px(24)).contentShape(Rectangle())
         }
         .buttonStyle(.webBare).fixedSize()
-        .help("Group actions for \(group.name)").accessibilityLabel("Group actions for \(group.name)")
+        .webTooltip("Group actions for \(group.name)", describes: false).accessibilityLabel("Group actions for \(group.name)")
       } else {
         HStack(spacing: Zoom.px(6)) {
           if let wake = sharedWake {

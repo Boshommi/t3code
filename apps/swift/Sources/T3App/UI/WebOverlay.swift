@@ -17,7 +17,7 @@ enum WebOverlayRole: Equatable {
 extension EnvironmentValues {
   @Entry var webOverlayRole: WebOverlayRole?
   /// Set for a default action's button, which then takes the initial focus from the fields.
-  @Entry fileprivate var webOverlayModel: WebOverlayModel?
+  @Entry var webOverlayModel: WebOverlayModel?
 }
 
 @MainActor @Observable final class WebOverlayModel {
@@ -26,6 +26,8 @@ extension EnvironmentValues {
   fileprivate(set) var nested = 0
   @ObservationIgnored var hasDefaultAction = false
   @ObservationIgnored var focusesField = false
+  /// Takes Escape first; false lets it close the overlay.
+  @ObservationIgnored var onEscape: (() -> Bool)?
   /// The box itself, from the window's top left; a click beside it is one outside.
   @ObservationIgnored fileprivate var frame = CGRect.zero
 }
@@ -44,10 +46,8 @@ extension EnvironmentValues {
 
   /// Off while an operation must finish: Escape and clicks outside do nothing.
   var closable: Bool
-  /// What Escape does instead of closing.
-  var onEscape: (() -> Void)?
   private let role: WebOverlayRole
-  private let model = WebOverlayModel()
+  let model = WebOverlayModel()
   private let view: WebOverlayView
   private let hosting: WebOverlayHost
   private let parent: WebOverlay?
@@ -176,7 +176,8 @@ extension EnvironmentValues {
     if let input = window.firstResponder as? NSTextInputClient, input.hasMarkedText() { return false }
     switch event.keyCode {
     case 53:
-      if let escape = top.onEscape { escape() } else if top.closable { top.onClose() }
+      if top.model.onEscape?() == true { return true }
+      if top.closable { top.onClose() }
       return true
     case 48:
       // Tab stays inside.

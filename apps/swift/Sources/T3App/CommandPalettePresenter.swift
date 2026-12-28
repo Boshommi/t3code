@@ -89,7 +89,10 @@ enum PaletteIntent {
       role: .command, width: nil, in: window,
       content: AnyView(CommandPaletteView(state: state, session: session) { [weak self] in self?.close() })
     ) { [weak self] in self?.close() }
-    overlay?.onEscape = { [weak self] in self?.escape() }
+    overlay?.model.onEscape = { [weak self] in
+      self?.escape()
+      return true
+    }
     let built = CACurrentMediaTime()
     DispatchQueue.main.async {
       let ms = { (seconds: Double) in Int(seconds * 1000) }

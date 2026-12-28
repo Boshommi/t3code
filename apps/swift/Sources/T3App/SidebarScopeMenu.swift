@@ -130,7 +130,7 @@ struct SidebarScopeMenu: View {
       Spacer(minLength: 0)
       if case .project(let section) = entry {
         if !section.otherEnvironments.isEmpty {
-          Icon(.server, size: 14).foregroundStyle(Theme.mutedForeground).help("Also on \(section.otherEnvironments.joined(separator: ", "))")
+          Icon(.server, size: 14).foregroundStyle(Theme.mutedForeground).webTooltip("Also on \(section.otherEnvironments.joined(separator: ", "))")
         }
         if highlighted || section.isPinned, state.owner(of: section)?.canOrganiseProjects == true {
           RowButton(label: section.isPinned ? "Unpin \(section.title)" : "Pin \(section.title)", icon: section.isPinned ? .pinOff : .pin, idle: .pin, size: 14) {

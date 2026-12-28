@@ -135,7 +135,7 @@ struct SidebarThreadRow: View, Equatable {
   @ViewBuilder private var markers: some View {
     if section == .pinned || thread.section == .pinned { pin }
     if let pressure = context.pressure {
-      Icon(.triangleAlert, size: 12).foregroundStyle(ThreadBadge.Tone.warningText).help(pressure).accessibilityLabel(pressure)
+      Icon(.triangleAlert, size: 12).foregroundStyle(ThreadBadge.Tone.warningText).webTooltip(pressure, describes: false).accessibilityLabel(pressure)
     }
   }
 
@@ -148,7 +148,7 @@ struct SidebarThreadRow: View, Equatable {
       icon().foregroundStyle(SidebarTone.icon)
       if !compact { Text(text).lineLimit(1).truncationMode(.middle).textStyle(.xs) }
     }
-    .help(compact ? text : "")
+    .webTooltip(compact ? text : nil)
   }
 
   private func count(_ value: Int, _ icon: Lucide, _ label: String) -> some View {
@@ -156,7 +156,7 @@ struct SidebarThreadRow: View, Equatable {
       Icon(icon, size: 14).foregroundStyle(SidebarTone.icon)
       Text("\(value)").monospacedDigit().textStyle(.xs)
     }
-    .fixedSize().help("\(value) \(label)")
+    .fixedSize().webTooltip("\(value) \(label)")
   }
 
   // MARK: - Title
@@ -415,7 +415,7 @@ struct RowButton: View {
     }
     .buttonStyle(.plain)
     .onHover { hovered = $0 }
-    .help(label)
+    .webTooltip(label, describes: false)
     .accessibilityLabel(label)
   }
 }
@@ -451,7 +451,7 @@ private struct SnoozeButton: View {
     .buttonStyle(.webBare)
     .onHover { hovered = $0 }
     .fixedSize()
-    .help("Snooze thread")
+    .webTooltip("Snooze thread", describes: false)
     .accessibilityLabel("Snooze thread")
   }
 }
