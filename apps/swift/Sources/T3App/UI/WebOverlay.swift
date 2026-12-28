@@ -10,6 +10,8 @@ enum WebOverlayRole: Equatable {
   case media
   /// Slides in from an edge.
   case sheet(HorizontalEdge)
+  /// The command palette and pickers like it: hangs from a quarter of the way down and hugs its rows.
+  case command
 }
 
 extension EnvironmentValues {
@@ -42,6 +44,8 @@ extension EnvironmentValues {
 
   /// Off while an operation must finish: Escape and clicks outside do nothing.
   var closable: Bool
+  /// What Escape does instead of closing.
+  var onEscape: (() -> Void)?
   private let role: WebOverlayRole
   private let model = WebOverlayModel()
   private let view: WebOverlayView
@@ -59,7 +63,7 @@ extension EnvironmentValues {
     guard let frame = window.contentView?.superview else { return nil }
     (self.role, self.closable, self.onClose) = (role, closable, onClose)
     parent = source.flatMap { source in Self.open.last { source.isDescendant(of: $0.view) } }
-    restoreTo = CommandPalettePresenter.owner(of: window.firstResponder)
+    restoreTo = Self.owner(of: window.firstResponder)
     view = WebOverlayView(frame: frame.bounds)
     view.autoresizingMask = [.width, .height]
     hosting = WebOverlayHost(rootView: AnyView(EmptyView()))
@@ -131,13 +135,21 @@ extension EnvironmentValues {
     if focused, let restoreTo, (restoreTo as? NSView)?.window === window { window?.makeFirstResponder(restoreTo) }
     model.shown = false
     view.inert = true
+    // What a command runs next must not wait for the fade.
+    Shortcuts.shared.dropScopes(in: view)
     view.hide { [hosting, view] in
       hosting.rootView = AnyView(EmptyView())
       view.removeFromSuperview()
     }
   }
 
-  private func focusField() {
+  /// A text field's field editor stands in for the field; focus goes back to the field.
+  private static func owner(of responder: NSResponder?) -> NSResponder? {
+    if let editor = responder as? NSTextView, editor.isFieldEditor, let field = editor.delegate as? NSResponder { return field }
+    return responder
+  }
+
+  func focusField() {
     func field(in view: NSView) -> NSView? {
       if let text = view as? NSTextField, text.isEditable { return text }
       if let text = view as? NSTextView, text.isEditable { return text }
@@ -158,13 +170,13 @@ extension EnvironmentValues {
   }
 
   private static func handle(_ event: NSEvent) -> Bool {
-    guard WebPopup.open.isEmpty, !Shortcuts.shared.recording, !CommandPalettePresenter.shared.isOpen,
+    guard WebPopup.open.isEmpty, !Shortcuts.shared.recording,
       let top = open.last(where: { $0.view.window === event.window }), let window = event.window
     else { return false }
     if let input = window.firstResponder as? NSTextInputClient, input.hasMarkedText() { return false }
     switch event.keyCode {
     case 53:
-      if top.closable { top.onClose() }
+      if let escape = top.onEscape { escape() } else if top.closable { top.onClose() }
       return true
     case 48:
       // Tab stays inside.
@@ -216,10 +228,12 @@ private final class WebOverlayView: NSView {
     addSubview(backdrop, positioned: .below, relativeTo: nil)
     if role == .media { return }
     backdrop.layerUsesCoreImageFilters = true
-    // The web's 4px, which is half that here.
-    let blur = CIFilter(name: "CIGaussianBlur", parameters: [kCIInputRadiusKey: CommandPalettePresenter.blurRadius])
+    let blur = CIFilter(name: "CIGaussianBlur", parameters: [kCIInputRadiusKey: Self.blurRadius])
     backdrop.layer?.backgroundFilters = blur.map { [$0] }
   }
+
+  /// The web's 4px, which is half that here.
+  private static let blurRadius: CGFloat = 2
 
   private static var still: Bool { Debug.unseen || NSWorkspace.shared.accessibilityDisplayShouldReduceMotion }
 
@@ -258,7 +272,7 @@ private final class WebOverlayView: NSView {
         switch role {
         case .media: NSColor.black.withAlphaComponent(0.75)
         case .sheet: Theme.ns(.background).withAlphaComponent(0.6)
-        case .dialog, .alert: Theme.ns(.dialogBackdrop)
+        case .dialog, .alert, .command: Theme.ns(.dialogBackdrop)
         }
       backdrop.layer?.backgroundColor = color.cgColor
     }
@@ -309,6 +323,7 @@ private struct WebOverlayRoot: View {
           .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { model.frame = $0 }
           .accessibilityElement(children: .contain).accessibilityAddTraits(.isModal)
           .opacity(model.shown ? 1 - 0.1 * Double(model.nested) : 0)
+          .padding(.top, role == .command ? commandTop(box.size.height) : 0)
       }
       .animation(still || Debug.unseen ? nil : .easeInOut(duration: 0.2), value: model.shown)
       .animation(still || Debug.unseen ? nil : .easeInOut(duration: 0.2), value: model.nested)
@@ -316,7 +331,16 @@ private struct WebOverlayRoot: View {
   }
 
   private var alignment: Alignment {
-    if case .sheet(let edge) = role { edge == .leading ? .leading : .trailing } else { .center }
+    switch role {
+    case .sheet(let edge): edge == .leading ? .leading : .trailing
+    case .command: .top
+    case .dialog, .alert, .media: .center
+    }
+  }
+
+  /// `--command-viewport-top` in command.tsx.
+  private func commandTop(_ height: CGFloat) -> CGFloat {
+    max(min(height * 0.25, height * 0.9 - Zoom.px(420)), height * 0.1, Zoom.px(16)).rounded()
   }
 
   @ViewBuilder private func popup(in size: CGSize) -> some View {
@@ -327,6 +351,10 @@ private struct WebOverlayRoot: View {
         .offset(x: model.shown ? 0 : Zoom.px(32) * (edge == .leading ? -1 : 1))
     case .media:
       content.frame(maxWidth: size.width * 0.92, maxHeight: size.height * 0.92).fixedSize().scaleEffect(scale)
+    case .command:
+      WebHugHeight(limit: min(Zoom.px(420), size.height * 0.9 - commandTop(size.height))) { content }
+        .frame(width: min(Zoom.px(width ?? 576), size.width - Zoom.px(32)))
+        .scaleEffect(scale)
     case .dialog, .alert:
       content
         .frame(width: min(Zoom.px(width ?? 512), size.width - Zoom.px(32)))

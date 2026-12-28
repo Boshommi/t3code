@@ -5,7 +5,7 @@ import T3Core
 /// One action on a thread, for its context menu and the command palette.
 struct ThreadMenuItem: Identifiable {
   let id: String
-  let title: String
+  var title: String
   let icon: Lucide?
   var terms: [String] = []
   /// The keybinding command that does the same to the open thread.
@@ -53,13 +53,29 @@ struct ThreadMenuItem: Identifiable {
     return groups
   }
 
-  /// The palette also offers what the web keeps in the thread's header.
-  var all: [[ThreadMenuItem]] {
+  /// `buildThreadActionMenuItems`: the same actions as the thread header lists them, for the palette.
+  /// It has no field to rename in, and rows of its own for the link and the project's settings.
+  var palette: [ThreadMenuItem] {
     guard let model else { return [] }
-    var extra: [ThreadMenuItem] = []
-    if row.unread { extra.append(item("mark-read", "Mark read", .mailOpen, .visit)) }
-    if model.canOptOutOfAutoSettle { extra.append(autoSettle(model.shell(row.threadId) ?? .null, model)) }
-    return groups + [extra]
+    let shell = model.shell(row.threadId) ?? .null
+    var items = Dictionary(
+      (status(shell, model) + edit(shell, model) + organise(shell, model) + handOff(shell, model) + copies + end(shell)).map { ($0.id, $0) },
+      uniquingKeysWith: { first, _ in first })
+    if row.unread { items["mark-read"] = item("mark-read", "Mark read", .mailOpen, .visit) }
+    if model.canOptOutOfAutoSettle { items["auto-settle"] = autoSettle(shell, model) }
+    let titles = [
+      "pin": "Pin thread", "unpin": "Unpin thread", "settle": "Settle thread", "unsettle": "Un-settle thread", "wake": "Wake thread",
+      "archive": "Archive thread", "delete": "Delete",
+    ]
+    let order = [
+      "fork", "pin", "unpin", "settle", "unsettle", "snooze", "wake", "group", "ungroup", "regenerate-title", "mark-unread", "mark-read", "move",
+      "continue-elsewhere", "turn-into-project", "auto-settle", "copy", "archive", "delete",
+    ]
+    return order.compactMap { id in
+      guard var item = items[id] else { return nil }
+      if let title = titles[id] { item.title = title }
+      return item
+    }
   }
 
   /// One item stands alone; several share a submenu.
@@ -96,10 +112,7 @@ struct ThreadMenuItem: Identifiable {
   /// threadActionMenu.logic.ts "Auto-settle behavior": follow the server's days, or never.
   private func autoSettle(_ shell: JSON, _ model: AppModel) -> ThreadMenuItem {
     let never = !(shell["autoSettleDisabledAt"] ?? .null).isNull
-    // Absent on older servers, whose default was the same week; null turns it off.
-    let setting = model.serverSettings["sidebarAutoSettleAfterDays"] ?? 7
-    let follow = setting.int.map { "Follow Settings (after \($0) day\($0 == 1 ? "" : "s"))" } ?? "Follow Settings (never)"
-    var on = item("auto-settle-on", follow, nil, .setAutoSettle(true))
+    var on = item("auto-settle-on", "Follow settings", nil, .setAutoSettle(true))
     var off = item("auto-settle-off", "Never", nil, .setAutoSettle(false))
     (on.checked, off.checked) = (!never, never)
     on.disabled = !never

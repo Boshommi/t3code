@@ -57,6 +57,8 @@ enum SettingsRowIndex {
     var id: String { "\(page.rawValue) \(title)" }
   }
 
+  static var all: [Hit] { rows.flatMap { page, titles in titles.map { Hit(page: page, title: $0) } } }
+
   static func hits(_ query: String) -> [Hit] {
     let words = query.split(separator: " ")
     guard !words.isEmpty else { return [] }

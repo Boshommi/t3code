@@ -5,12 +5,13 @@ import SwiftUI
 struct WebScrollArea<Content: View>: View {
   var axes = Axis.Set.vertical
   var fade = false
+  private let scroller: WebScroller?
   @ViewBuilder let content: Content
   @State private var model = WebScrollModel()
   @State private var position = ScrollPosition()
 
-  init(_ axes: Axis.Set = .vertical, fade: Bool = false, @ViewBuilder content: () -> Content) {
-    (self.axes, self.fade, self.content) = (axes, fade, content())
+  init(_ axes: Axis.Set = .vertical, fade: Bool = false, scroller: WebScroller? = nil, @ViewBuilder content: () -> Content) {
+    (self.axes, self.fade, self.scroller, self.content) = (axes, fade, scroller, content())
   }
 
   var body: some View {
@@ -30,7 +31,26 @@ struct WebScrollArea<Content: View>: View {
         }
       }
       .onHover { model.hovering = $0 }
+      .onChange(of: scroller?.request) { _, request in
+        guard let request else { return }
+        let (top, height) = (model.extent.offset.y, model.extent.view.height)
+        if request.from < top { position.scrollTo(y: max(0, request.from)) }
+        if request.to > top + height { position.scrollTo(y: min(request.to - height, model.overflow(.vertical))) }
+      }
   }
+}
+
+/// Scrolls a `WebScrollArea` just far enough to show part of its content.
+@MainActor @Observable final class WebScroller {
+  fileprivate struct Request: Equatable {
+    let id: Int
+    let from, to: CGFloat
+  }
+
+  fileprivate private(set) var request: Request?
+
+  func show(from: CGFloat, to: CGFloat) { request = Request(id: (request?.id ?? 0) + 1, from: from, to: to) }
+  func top() { show(from: 0, to: 0) }
 }
 
 @MainActor @Observable private final class WebScrollModel {

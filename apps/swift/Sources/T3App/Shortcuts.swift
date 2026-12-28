@@ -15,6 +15,9 @@ import T3Core
   /// The window of the command being run, for handlers that click or chain.
   private weak var window: NSWindow?
   fileprivate var scopes: [HandlerView] = []
+
+  /// Its commands stop now, before its views go.
+  func dropScopes(in view: NSView) { scopes.removeAll { $0.isDescendant(of: view) } }
   fileprivate var anchors: [AnchorView] = []
 
   func install(_ state: AppState) {

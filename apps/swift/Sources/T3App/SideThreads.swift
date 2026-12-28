@@ -329,30 +329,3 @@ struct ThreadSideMenuItems: View {
     Button("Continue on Another Machine…") { Shortcuts.shared.menu(SideCommand.handoff) }.disabled(thread?.canHandOff != true)
   }
 }
-
-extension PaletteCatalog {
-  var sideThreadItems: [PaletteItem] {
-    guard let thread = state.current?.thread else { return [] }
-    let run = { (command: String) -> PaletteItem.Action in .run { perform { Shortcuts.shared.run(command) } } }
-    var items: [PaletteItem] = []
-    if thread.details.hasSubagents || !thread.overview.rows.isEmpty {
-      items.append(
-        PaletteItem(
-          id: "action:open-thread-subagents", title: "Show subagents", icon: .symbol(.users),
-          searchTerms: ["subagents", "agents", "lineage", "delegated", "children", "panel"], action: run(SideCommand.subagents)))
-    }
-    if thread.canSideChat {
-      items.append(
-        PaletteItem(
-          id: "action:new-side-chat", title: "New side chat", icon: .symbol(.messagesSquare),
-          searchTerms: ["side chat", "side question", "btw", "ask", "fork"], action: run(SideCommand.sideChat)))
-    }
-    if thread.canHandOff {
-      items.append(
-        PaletteItem(
-          id: "action:hand-off-thread", title: "Continue on another machine", icon: .symbol(.monitorUp),
-          searchTerms: ["hand off", "handoff", "move", "machine", "linked", "environment"], action: run(SideCommand.handoff)))
-    }
-    return items
-  }
-}

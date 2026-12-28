@@ -3,180 +3,143 @@ import SwiftUI
 import T3Core
 
 /// ⌘K: search commands, projects and threads; nested pages for "New thread
-/// in...", themes and appearance (CommandPalette.tsx, CommandPaletteContent.tsx).
+/// in...", themes and adding a project (CommandPalette.tsx, CommandPaletteContent.tsx).
 struct CommandPaletteView: View {
   let state: AppState
   @Bindable var session: PaletteSession
   let close: () -> Void
   @State private var threadCache = ThreadItemCache()
-  @State private var listHeight: CGFloat = 0
+  /// Browses a path typed at the root.
+  @State private var rootEntry: ProjectEntry?
 
-  private var catalog: PaletteCatalog {
-    PaletteCatalog(state: state)
-  }
-
-  private var page: PalettePage? { session.stack.last?.page }
+  private var catalog: PaletteCatalog { PaletteCatalog(state: state) }
+  private var page: PalettePage? { session.page }
+  private var entry: ProjectEntry? { page.map(\.entry) ?? (rootEntry?.isBrowsing == true ? rootEntry : nil) }
   private var actionsOnly: Bool { session.query.hasPrefix(">") }
   /// Content search runs at the root, outside the `>` actions filter.
   private var threadSearchQuery: String {
-    page == nil && !actionsOnly ? session.query.trimmingCharacters(in: .whitespacesAndNewlines) : ""
+    page == nil && !actionsOnly && entry == nil ? session.query.trimmingCharacters(in: .whitespacesAndNewlines) : ""
   }
 
-  private var searchPending: Bool {
-    threadSearchQuery.count >= 2 && session.matchesQuery != threadSearchQuery
-  }
+  private var searchPending: Bool { threadSearchQuery.count >= 2 && session.matchesQuery != threadSearchQuery }
 
   private var groups: [PaletteGroup] {
+    if let entry { return entry.groups }
     let catalog = catalog
     if let page {
-      let scoped = PaletteSearch.filter(page.groups, query: session.query, inPage: true, projects: [], threads: [])
+      let scoped = PaletteSearch.filter(page.groups(), query: session.query, inPage: true)
       // A page with no match falls back to the whole palette.
       if !scoped.isEmpty || page.standsAlone || session.query.trimmingCharacters(in: .whitespaces).isEmpty { return scoped }
     }
     let threads = threadCache.items(catalog: catalog, state: state, session: session)
-    var root: [PaletteGroup] = []
     let actions = catalog.actionItems
-    if !actions.isEmpty { root.append(PaletteGroup(id: "actions", label: "Actions", items: actions)) }
-    let recent = Array(threads.prefix(PaletteCatalog.recentThreadLimit))
+    var root = [PaletteGroup(id: "actions", label: "Actions", items: actions)]
+    let current = "thread:\(state.selectionTag ?? "")"
+    let recent = Array(threads.lazy.filter { $0.id != current }.prefix(PaletteCatalog.recentThreadLimit))
     if !recent.isEmpty { root.append(PaletteGroup(id: "recent-threads", label: "Recent Threads", items: recent)) }
-    let searches = catalog.recentSearches
-    if !searches.isEmpty { root.append(PaletteGroup(id: "recent-searches", label: "Recent Searches", items: searches)) }
     let searching = !PaletteSearch.normalize(session.query).isEmpty && !actionsOnly
+    guard searching else { return PaletteSearch.filter(root, query: session.query, inPage: false) }
     return PaletteSearch.filter(
-      root, query: session.query, inPage: false, projects: searching ? catalog.projectSearchItems : [],
-      threads: searching ? threads : [], nested: searching ? PaletteSearch.nested(actions, query: session.query) : [],
-      messages: searching && session.matchesQuery == threadSearchQuery ? threadCache.messages : [])
+      root, query: session.query, inPage: false, projects: catalog.projectSearchItems, threads: threads,
+      nested: PaletteSearch.nested(actions, query: session.query), settings: catalog.settingsItems,
+      messages: session.matchesQuery == threadSearchQuery ? threadCache.messages : [])
+  }
+
+  private var emptyText: String {
+    if let entry { return entry.empty ?? "No matching commands, projects, or threads." }
+    if searchPending { return "Searching thread messages…" }
+    return page?.empty ?? (actionsOnly ? "No matching actions." : "No matching commands, projects, or threads.")
   }
 
   var body: some View {
+    let entry = entry
     let groups = groups
     let enabled = groups.flatMap(\.items).filter { !$0.disabled }
-    // The panel is 420 points at most, as the web's `max-h-105`; the list gets what the field and footer leave.
-    panel(groups: groups, enabled: enabled, maxList: min(Zoom.px(420) - Zoom.px(96), session.windowHeight * 0.7))
-      .frame(maxWidth: .infinity)
-      .font(Theme.Text.sm)
+    VStack(spacing: 0) {
+      field(entry: entry, enabled: enabled)
+      if let summary = entry?.summary { PaletteSummary(label: summary.label, title: summary.title, detail: summary.detail, icon: summary.icon) }
+      if entry?.isLoading == true, groups.allSatisfy({ $0.items.first?.id == "browse:up" }) {
+        Text("Loading folders...").textStyle(.sm).foregroundStyle(Theme.mutedForeground)
+          .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, Zoom.px(16)).padding(.vertical, Zoom.px(12))
+      }
+      if groups.isEmpty {
+        Text(emptyText).textStyle(.sm).foregroundStyle(Theme.mutedForeground)
+          .frame(maxWidth: .infinity).padding(.vertical, Zoom.px(40))
+      } else {
+        // Entries take typing first: Enter submits them, and no row stands highlighted.
+        PaletteList(groups: groups, session: session, first: entry == nil ? enabled.first?.id : nil, execute: execute)
+          .layoutPriority(-1)
+      }
+      PaletteFooter(session: session, page: page, entry: entry, searching: searchPending && !groups.isEmpty)
+    }
+    .padding(Theme.borderWidth)
+    .clipShape(rounded(Theme.Radius.xl2))
+    .glass(.dialog, radius: Theme.Radius.xl2)
+    .accessibilityElement(children: .contain).accessibilityLabel("Command palette")
+    .onAppear { rootEntry = .root(state) }
     .task(id: threadSearchQuery) { await searchThreads(threadSearchQuery) }
+    .task(id: entry.map { "\($0.model.key) \($0.isBrowsing ? ProjectPath.directory(session.query) : "")" }) { await entry?.load() }
     .shortcutHandlers(handlers(enabled: enabled), modal: true)
   }
 
-  private func panel(groups: [PaletteGroup], enabled: [PaletteItem], maxList: CGFloat) -> some View {
-    VStack(spacing: 0) {
-      HStack(spacing: Zoom.px(8)) {
-        if let page, !page.standsAlone {
-          Button(action: session.pop) {
-            Icon(.arrowLeft, size: 16)
-          }
-          .buttonStyle(.plain).foregroundStyle(.secondary).help("Back")
-        } else {
-          Icon(page?.icon ?? .search, size: 16).foregroundStyle(.secondary)
-            .accessibilityHidden(true)
-        }
-        PaletteSearchField(
-          text: $session.query, placeholder: page == nil ? "Search commands, projects, and threads..." : page?.placeholder ?? "",
-          onKey: { key(key: $0, enabled: enabled) })
+  private func field(entry: ProjectEntry?, enabled: [PaletteItem]) -> some View {
+    HStack(spacing: 0) {
+      if let page, !page.standsAlone {
+        Button(action: session.pop) { Icon(.arrowLeft, size: 16) }
+          .buttonStyle(.webBare).foregroundStyle(Theme.foreground.opacity(0.8)).accessibilityLabel("Back")
+      } else {
+        Icon(entry == nil ? .search : .folderPlus, size: 16).foregroundStyle(entry == nil ? Theme.iconMuted.opacity(0.8) : Theme.foreground.opacity(0.8))
+          .padding(.leading, Zoom.px(entry == nil ? 2 : 0)).padding(.trailing, -Zoom.px(entry == nil ? 2 : 0)).accessibilityHidden(true)
       }
-      .padding(.horizontal, Zoom.px(14))
-      .frame(height: Zoom.px(48))
-      .onChange(of: session.query) { session.highlighted = nil }
-      Divider()
-      results(groups: groups, enabled: enabled, maxList: maxList)
-      Divider()
-      footer
-    }
-    .glassCard(cornerRadius: Zoom.px(14))
-    .overlay { RoundedRectangle(cornerRadius: Zoom.px(14)).strokeBorder(Color.primary.opacity(0.1)) }
-    .clipShape(RoundedRectangle(cornerRadius: Zoom.px(14)))
-    .accessibilityElement(children: .contain)
-    .accessibilityLabel("Command palette")
-  }
-
-  @ViewBuilder private func results(groups: [PaletteGroup], enabled: [PaletteItem], maxList: CGFloat) -> some View {
-    if groups.isEmpty {
-      Text(
-        searchPending
-          ? "Searching thread messages…" : page?.empty
-            ?? (actionsOnly ? "No matching actions." : "No matching commands, projects, or threads.")
+      PaletteSearchField(
+        text: Binding(get: { session.query }, set: edit), placeholder: page == nil && entry == nil ? "Search commands, projects, and threads..." : entry?.placeholder ?? page?.placeholder ?? "",
+        onSubmit: entry.map { entry in { entry.submit() } }, onTab: entry.map { entry in { entry.complete() } },
+        onKey: { key($0, enabled: enabled) }
       )
-      .foregroundStyle(.secondary)
-      .frame(maxWidth: .infinity)
-      .padding(.vertical, Zoom.px(36))
-    } else {
-      ScrollViewReader { proxy in
-        ScrollView {
-          LazyVStack(alignment: .leading, spacing: 0) {
-            ForEach(groups) { group in
-              Text(group.label)
-                .font(.scaled(11, weight: .semibold)).foregroundStyle(.secondary)
-                .padding(.horizontal, Zoom.px(8)).padding(.top, Zoom.px(8)).padding(.bottom, Zoom.px(4))
-                .accessibilityAddTraits(.isHeader)
-              ForEach(group.items) { item in
-                PaletteRow(item: item, highlighted: session.highlighted == item.id) { execute(item) }
-                  .id(item.id)
-                  .onContinuousHover { phase in
-                    // Rows scrolling under a still pointer do not take the highlight.
-                    if case .active = phase, !item.disabled, PointerMoves.shared.moved() { session.highlighted = item.id }
-                  }
-              }
-            }
-          }
-          .padding(Zoom.px(6))
-          .onGeometryChange(for: CGFloat.self, of: \.size.height) { listHeight = $0 }
-        }
-        .frame(height: min(listHeight, maxList))
-        .onChange(of: session.highlighted) { _, id in
-          guard session.scrollOnHighlight, let id else { return }
-          session.scrollOnHighlight = false
-          proxy.scrollTo(id)
-        }
-      }
+      // AppKit draws the text half a point low and a point early.
+      .padding(.leading, Zoom.px(9)).offset(y: -0.5)
+      if let entry { PaletteSubmitButton(session: session, entry: entry) }
     }
-  }
-
-  private var footer: some View {
-    HStack(spacing: Zoom.px(14)) {
-      HStack(spacing: Zoom.px(4)) {
-        KeyHint(symbol: .arrowUp)
-        KeyHint(symbol: .arrowDown)
-        Text("Navigate")
-      }
-      HStack(spacing: Zoom.px(4)) { KeyHint(text: "Enter"); Text(page?.verb ?? "Select") }
-      if let page, !page.standsAlone { HStack(spacing: Zoom.px(4)) { KeyHint(text: "Backspace"); Text("Back") } }
-      HStack(spacing: Zoom.px(4)) { KeyHint(text: "Esc"); Text("Close") }
-      Spacer(minLength: 0)
-      if let note = page?.note { Text(note) }
-    }
-    .font(.scaled(12, weight: .medium))
-    .foregroundStyle(.secondary)
-    .padding(.horizontal, Zoom.px(14))
-    .frame(height: Zoom.px(36))
-    .background(Color.primary.opacity(0.03))
+    .padding(.leading, Zoom.px(16)).padding(.trailing, Zoom.px(entry == nil ? 16 : 10))
+    .frame(height: Zoom.px(48))
   }
 
   // MARK: Behavior
 
-  private func key(key: PaletteSearchField.Key, enabled: [PaletteItem]) -> Bool {
+  private func edit(_ text: String) {
+    let previous = session.query
+    let next = entry?.isBrowsing == true ? ProjectEntry.pasted(previous, text) : text
+    guard next != previous else { return }
+    (session.query, session.highlighted, session.pending) = (next, nil, nil)
+    session.scroller.top()
+    entry?.edited()
+    // Clearing the path leaves the folders, as the page began with one.
+    if next.isEmpty, case .folder = page?.entry?.step { session.pop() }
+  }
+
+  private func key(_ key: PaletteSearchField.Key, enabled: [PaletteItem]) -> Bool {
     switch key {
-    case .escape:
-      close()
+    case .escape: return false
     case .backspaceWhenEmpty:
       guard let page, !page.standsAlone else { return false }
       session.pop()
     case .enter:
-      let id = session.highlighted ?? enabled.first?.id
-      if let item = enabled.first(where: { $0.id == id }) { execute(item) }
+      if let entry, session.highlighted == nil { entry.submit() } else {
+        let id = session.highlighted ?? enabled.first?.id
+        if let item = enabled.first(where: { $0.id == id }) { execute(item) }
+      }
     case .up, .down:
       guard !enabled.isEmpty else { return true }
-      let current = enabled.firstIndex { $0.id == session.highlighted }
-      let next: Int =
+      let current = enabled.firstIndex { $0.id == session.highlighted } ?? (entry == nil ? 0 : nil)
+      let next =
         switch (key, current) {
         case (.down, nil): 0
         case (.up, nil): enabled.count - 1
         case (.down, let index?): (index + 1) % enabled.count
-        case (_, let index?): (index - 1 + enabled.count) % enabled.count
-        default: 0
+        case (_, let index): ((index ?? 0) - 1 + enabled.count) % enabled.count
         }
-      session.scrollOnHighlight = true
       session.highlighted = enabled[next].id
+      if next == 0 { session.scroller.top() } else { PaletteList.show(enabled[next].id, in: groups, session.scroller) }
     }
     return true
   }
@@ -185,8 +148,7 @@ struct CommandPaletteView: View {
     guard !item.disabled else { return }
     switch item.action {
     case .page(let page): session.push(page)
-    case .search(let query):
-      session.query = query
+    case .stay(let run): run()
     case .run(let run):
       if item.id.hasPrefix("thread:"), !threadSearchQuery.isEmpty { RecentSearches.shared.remember(threadSearchQuery) }
       close()
@@ -206,8 +168,6 @@ struct CommandPaletteView: View {
         close()
         return true
       },
-      "chat.new": { runShortcut("chat.new") },
-      "chat.newLocal": { runShortcut("chat.newLocal") },
       "theme.select": {
         session.reset(catalog.themePage)
         return true
@@ -223,7 +183,14 @@ struct CommandPaletteView: View {
         NotificationCenter.default.post(name: .showSettings, object: SettingsPage.usage)
         return true
       },
+      "thread.pin": {
+        let id = session.highlighted ?? (entry == nil ? enabled.first?.id : nil)
+        guard let pin = enabled.first(where: { $0.id == id })?.pin else { return false }
+        pin.toggle()
+        return true
+      },
     ]
+    for command in ["chat.new", "chat.newLocal", "chat.newWithoutProject"] { handlers[command] = { runShortcut(command) } }
     for command in ["chat.find", "thread.copyReference"] {
       handlers[command] = {
         guard let item = catalog.actionItems.first(where: { $0.shortcut == command }) else { return true }
@@ -284,18 +251,174 @@ struct CommandPaletteView: View {
   }
 }
 
-private struct KeyHint: View {
-  var symbol: Lucide?
-  var text: String?
+// MARK: - Parts
+
+/// The rows under their headings. Heights are known, so the panel hugs the list without laying it all out.
+private struct PaletteList: View {
+  let groups: [PaletteGroup]
+  let session: PaletteSession
+  /// The row that stands highlighted until another is chosen.
+  let first: String?
+  let execute: (PaletteItem) -> Void
 
   var body: some View {
-    Group {
-      if let symbol { Icon(symbol, size: 12) } else { Text(text ?? "") }
+    let height = Zoom.px(Self.height(groups))
+    WebScrollArea(fade: true, scroller: session.scroller) {
+      LazyVStack(alignment: .leading, spacing: 0) {
+        ForEach(Array(groups.enumerated()), id: \.element.id) { index, group in
+          if !group.label.isEmpty {
+            Text(group.label).textStyle(.xs, .medium).foregroundStyle(Theme.mutedForeground)
+              .padding(.horizontal, Zoom.px(8)).frame(height: Zoom.px(28))
+              .padding(.top, index == 0 ? 0 : Zoom.px(6)).accessibilityAddTraits(.isHeader)
+          }
+          ForEach(group.items) { item in
+            Row(item: item, session: session, first: first == item.id) { execute(item) }
+          }
+        }
+      }
+      .padding(Zoom.px(8))
+      // The lazy stack only estimates its height, which hid the fade over more rows.
+      .frame(height: height, alignment: .top)
     }
-    .font(.scaled(11, weight: .medium))
-    .foregroundStyle(.primary)
-    .padding(.horizontal, Zoom.px(5))
-    .frame(minWidth: Zoom.px(20), minHeight: Zoom.px(20))
-    .background(Color.primary.opacity(0.08), in: RoundedRectangle(cornerRadius: Zoom.px(4)))
+    .frame(idealHeight: height, maxHeight: height)
+  }
+
+  /// Reads the highlight itself, so moving it redraws two rows and not the palette.
+  private struct Row: View {
+    let item: PaletteItem
+    let session: PaletteSession
+    let first: Bool
+    let action: () -> Void
+
+    var body: some View {
+      PaletteRow(
+        item: item, highlighted: session.highlighted.map { $0 == item.id } ?? first, pending: session.pending == item.id, action: action
+      )
+      .onContinuousHover { phase in
+        // Rows scrolling under a still pointer do not take the highlight.
+        if case .active = phase, !item.disabled, PointerMoves.shared.moved(), session.highlighted != item.id { session.highlighted = item.id }
+      }
+    }
+  }
+
+  private static func heading(_ group: PaletteGroup, first: Bool) -> CGFloat { group.label.isEmpty ? 0 : first ? 28 : 34 }
+
+  static func height(_ groups: [PaletteGroup]) -> CGFloat {
+    groups.enumerated().reduce(16) { sum, next in
+      sum + heading(next.element, first: next.offset == 0) + next.element.items.reduce(0) { $0 + $1.height }
+    }
+  }
+
+  static func show(_ id: String, in groups: [PaletteGroup], _ scroller: WebScroller) {
+    var y: CGFloat = 8
+    for (index, group) in groups.enumerated() {
+      y += heading(group, first: index == 0)
+      for item in group.items {
+        if item.id == id { return scroller.show(from: Zoom.px(y - 24), to: Zoom.px(y + item.height + 24)) }
+        y += item.height
+      }
+    }
+  }
+}
+
+/// What is cloned, or where the new project goes, over the list.
+private struct PaletteSummary: View {
+  let label: String?
+  let title: String
+  let detail: String
+  let icon: PaletteItem.Icon
+
+  var body: some View {
+    VStack(alignment: .leading, spacing: 0) {
+      if let label {
+        Text(label).textStyle(.xs, .medium).foregroundStyle(Theme.mutedForeground).padding(.horizontal, Zoom.px(8)).frame(height: Zoom.px(28))
+      }
+      HStack(alignment: .top, spacing: Zoom.px(8)) {
+        Group {
+          switch icon {
+          case .brand(let brand): BrandIcon(brand, size: 16)
+          case .symbol(let icon): Icon(icon, size: 16)
+          default: EmptyView()
+          }
+        }
+        .foregroundStyle(Theme.iconMuted).frame(height: Zoom.px(20))
+        VStack(alignment: .leading, spacing: 0) {
+          Text(title).textStyle(.sm).foregroundStyle(Theme.foreground).lineLimit(1)
+          Text(detail).textStyle(.xs).foregroundStyle(Theme.mutedForeground.opacity(0.85)).lineLimit(1)
+        }
+      }
+      .padding(.horizontal, Zoom.px(8)).padding(.vertical, Zoom.px(6))
+    }
+    .frame(maxWidth: .infinity, alignment: .leading)
+    .padding([.horizontal, .top], Zoom.px(8))
+  }
+}
+
+/// `CommandPaletteSubmitButton`: Enter does it, or ⌘Enter while a row is highlighted.
+private struct PaletteSubmitButton: View {
+  let session: PaletteSession
+  let entry: ProjectEntry
+
+  var body: some View {
+    if case .folder = entry.step, !entry.isBrowsing { EmptyView() } else {
+      let title = entry.submitTitle(highlighted: session.highlighted)
+      let keys = session.highlighted == nil ? "Enter" : "⌘ Enter"
+      Button(action: entry.submit) {
+        HStack(spacing: Zoom.px(6)) {
+          Text(title)
+          WebKbd(keys).padding(.trailing, -Zoom.px(2))
+        }
+      }
+      .buttonStyle(.web(.outline, size: .xs)).disabled(!entry.canSubmit).fixedSize()
+      .webTooltip("\(title) (\(keys))", describes: false)
+    }
+  }
+}
+
+private struct PaletteFooter: View {
+  let session: PaletteSession
+  let page: PalettePage?
+  let entry: ProjectEntry?
+  /// Messages may still join the results.
+  let searching: Bool
+
+  var body: some View {
+    let nested = page.map { !$0.standsAlone } ?? false
+    let verb = entry.map { $0.footerVerb(highlighted: session.highlighted) } ?? page?.verb ?? "Select"
+    HStack(spacing: Zoom.px(12)) {
+      HStack(spacing: Zoom.px(4)) {
+        key { Icon(.arrowUp, size: 12) }
+        key { Icon(.arrowDown, size: 12) }
+        Text("Navigate").textStyle(.sm, .medium)
+      }
+      if let verb { hint("Enter", verb) }
+      if nested { hint("Backspace", "Back") }
+      hint("Esc", nested ? "Back" : "Close")
+      Spacer(minLength: 0)
+      if let entry, entry.opensFinder {
+        Button("Open in Finder", action: entry.pickInFinder).buttonStyle(.webInline(.muted)).textStyle(.xs, .medium)
+          .padding(.horizontal, Zoom.px(8)).disabled(entry.busy)
+      } else if let note = page?.note ?? (searching ? "Searching messages…" : nil) {
+        Text(note).textStyle(.xs)
+      }
+    }
+    .foregroundStyle(Theme.mutedForeground).lineLimit(1)
+    .padding(.horizontal, Zoom.px(16)).padding(.top, Theme.borderWidth)
+    .frame(height: Zoom.px(entry?.opensFinder == true ? 44 : 40) + Theme.borderWidth)
+    .background { Theme.foreground.opacity(0.025).divider(.top, Theme.foreground.opacity(0.07)) }
+  }
+
+  private func hint(_ name: String, _ action: String) -> some View {
+    HStack(spacing: Zoom.px(4)) {
+      key { Text(name).textStyle(.xs, .medium) }
+      Text(action).textStyle(.sm, .medium)
+    }
+    .fixedSize()
+  }
+
+  private func key(@ViewBuilder _ content: () -> some View) -> some View {
+    content().foregroundStyle(Theme.foreground)
+      .padding(.horizontal, Zoom.px(4)).frame(minWidth: Zoom.px(20), minHeight: Zoom.px(20))
+      .background(Theme.foreground.opacity(0.08), in: rounded(Theme.Radius.sm))
   }
 }
