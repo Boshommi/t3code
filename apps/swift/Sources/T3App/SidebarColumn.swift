@@ -12,6 +12,7 @@ struct SidebarFrame<Content: View>: View {
     VStack(spacing: 0) {
       SidebarTitleBar(state: state)
       content.frame(maxWidth: .infinity, maxHeight: .infinity)
+      if let model = state.current { SidebarProviderUpdatePill(model: model).id(model.key) }
       SidebarFooter(state: state, back: back)
     }
     .background(Theme.InSidebar.sidebar)
@@ -52,7 +53,7 @@ struct SidebarColumn: View {
         SidebarThreadList(state: state)
       }
     }
-    .addsDroppedFolders(state)
+    .modifier(SidebarFolderDrop(state: state))
     .task(id: query) { await search.run(query, state: state) }
     .onChange(of: state.sidebar, initial: true) { model.dropStaleScope(state) }
   }

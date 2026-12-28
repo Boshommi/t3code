@@ -30,6 +30,7 @@ struct SidebarThreadRow: View, Equatable {
   let state: AppState
   @State private var pointed = false
   @State private var menuOpen = false
+  @State private var fileOver = false
   private var hovered: Bool { pointed || menuOpen }
 
   nonisolated static func == (a: Self, b: Self) -> Bool {
@@ -46,6 +47,12 @@ struct SidebarThreadRow: View, Equatable {
     surface
       .contentShape(rounded(Theme.Radius.md))
       .onHover { pointed = $0 }
+      .onDrop(of: [.fileURL], isTargeted: $fileOver) { _ in
+        let (files, folders) = SidebarFolderDrop.dropped()
+        if !files.isEmpty { ComposerInbox.attach(files, to: thread, state: state) }
+        SidebarFolderDrop.add(folders, state: state)
+        return true
+      }
       .onAppear { if Debug.environment["T3_HOVER_ROW"] == thread.title { pointed = true } }
       .accessibilityElement(children: .combine)
       .accessibilityLabel([thread.title, badge?.label ?? time, context.project.title].joined(separator: ", "))
@@ -56,15 +63,15 @@ struct SidebarThreadRow: View, Equatable {
     switch style {
     case .card:
       card.padding(.horizontal, Zoom.px(10)).padding(.vertical, Zoom.px(8))
-        .modifier(RowSurface(hovered: hovered, active: active, picked: picked, focused: focused))
+        .modifier(RowSurface(hovered: hovered || fileOver, filesOver: fileOver, active: active, picked: picked, focused: focused))
         .opacity(thread.running && recedes && !hovered ? 0.7 : 1)
         .padding(.vertical, Zoom.px(2))
     case .slim:
       slim.padding(.horizontal, Zoom.px(10)).frame(maxHeight: .infinity)
-        .modifier(RowSurface(hovered: hovered, active: active, picked: picked, focused: focused))
+        .modifier(RowSurface(hovered: hovered || fileOver, filesOver: fileOver, active: active, picked: picked, focused: focused))
     case .member(let last, let activeGroup):
       member.padding(.leading, Zoom.px(12)).padding(.trailing, Zoom.px(10)).frame(maxHeight: .infinity)
-        .modifier(RowSurface(hovered: hovered, active: active, picked: picked, focused: focused))
+        .modifier(RowSurface(hovered: hovered || fileOver, filesOver: fileOver, active: active, picked: picked, focused: focused))
         .opacity(thread.running && recedes && !hovered ? 0.7 : 1)
         .padding(.leading, Zoom.px(20))
         .background(alignment: .topLeading) { GroupRail(last: last, lit: activeGroup) }
@@ -300,6 +307,7 @@ enum SidebarTone {
 /// A row's fill, focus ring and the bar that marks the open thread.
 private struct RowSurface: ViewModifier {
   let hovered: Bool
+  let filesOver: Bool
   let active: Bool
   let picked: Bool
   let focused: Bool
@@ -312,6 +320,7 @@ private struct RowSurface: ViewModifier {
       .background(picked ? Theme.InSidebar.sidebarRowSelected : hovered ? Theme.InSidebar.sidebarRowHover : .clear, in: shape)
       .overlay { if picked, scheme == .light { shape.strokeBorder(Theme.InSidebar.sidebarBorder.opacity(0.7), lineWidth: 1) } }
       .overlay { if focused { shape.strokeBorder(Theme.InSidebar.primary, lineWidth: 2) } }
+      .overlay { if filesOver { shape.strokeBorder(Theme.InSidebar.primary.opacity(0.7), lineWidth: 1) } }
       .overlay(alignment: .leading) {
         if active {
           UnevenRoundedRectangle(bottomTrailingRadius: Zoom.px(4), topTrailingRadius: Zoom.px(4))
