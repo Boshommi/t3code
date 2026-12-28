@@ -67,7 +67,6 @@ public enum Sidebar {
     groups: [ProjectGroup], environments: [(key: String, snapshot: JSON)], now: Date, workingShelf: Bool,
     sortOrder: String = "updated_at", options: SidebarOptions = SidebarOptions()
   ) -> [ProjectShelves] {
-    let nowMs = now.timeIntervalSince1970 * 1000
     var groupOf: [ProjectRef: String] = [:]
     for group in groups {
       for member in group.members where groupOf[member] == nil { groupOf[member] = group.key }
@@ -110,42 +109,10 @@ public enum Sidebar {
     }
 
     return sorted.map { group, _ in
-      var pinned: [SidebarThread] = [], active: [SidebarThread] = [], working: [SidebarThread] = []
-      var snoozed: [SidebarThread] = [], settled: [SidebarThread] = []
-      for entry in byGroup[group.key] ?? [] {
-        let thread = entry.json
-        if effectiveSnoozed(thread, nowMs: nowMs) {
-          snoozed.append(entry)
-        } else if thread["settledOverride"]?.string == "settled" {
-          settled.append(entry)
-        } else if present(thread["pinnedAt"]) {
-          pinned.append(entry)
-        } else if workingShelf, groupId(entry) == nil, isWorking(thread) {
-          working.append(entry)
-        } else {
-          active.append(entry)
-        }
-      }
-      // `placePinnedGroups`: a pinned member keeps its whole group in Pinned.
-      let pinnedGroups = Set(pinned.compactMap(groupId))
-      let isPinnedGroup = { (entry: SidebarThread) in groupId(entry).map(pinnedGroups.contains) ?? false }
-      pinned += active.filter(isPinnedGroup)
-      active.removeAll(where: isPinnedGroup)
+      let list = ThreadList(byGroup[group.key] ?? [], now: now, inbox: workingShelf)
       var shelves = ProjectShelves(
-        projectId: group.key,
-        title: group.label,
-        representative: group.representative,
-        members: group.members,
-        pinned: adjacent(sortPinned(pinned)),
-        active: adjacent(
-          sortActive(active, context: byGroup[group.key] ?? [], inbox: workingShelf), groupsFirst: true),
-        snoozed: adjacent(
-          snoozed.enumerated().sorted {
-            let (left, right) = (ms($0.element.json["snoozedUntil"]) ?? 0, ms($1.element.json["snoozedUntil"]) ?? 0)
-            return left != right ? left < right : $0.offset < $1.offset
-          }.map(\.element), groupsFirst: true),
-        settled: adjacent(sortSettled(settled)))
-      shelves.working = sortBySend(working)
+        projectId: group.key, title: group.label, representative: group.representative, members: group.members,
+        pinned: list.pinned, working: list.working, active: list.active, snoozed: list.snoozed, settled: list.settled)
       let projects = group.members.compactMap { projectOf[$0] }
       shelves.projectPinned = projects.contains { present($0["pinnedAt"]) }
       shelves.projectArchived = !projects.isEmpty && projects.allSatisfy { present($0["archivedAt"]) }

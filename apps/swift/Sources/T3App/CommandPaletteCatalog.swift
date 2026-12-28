@@ -172,7 +172,7 @@ import T3Core
   /// CommandPaletteThreadActions.tsx: the open thread's menu, submenus as pages.
   private var threadActions: [PaletteItem] {
     guard let row = state.row(state.selectionTag) else { return [] }
-    return ThreadActions(state: state, row: row).groups.flatMap { $0 }.map(threadAction)
+    return ThreadActions(state: state, row: row).all.flatMap { $0 }.map(threadAction)
   }
 
   private func threadAction(_ item: ThreadMenuItem) -> PaletteItem {

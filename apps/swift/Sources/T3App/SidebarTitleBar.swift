@@ -1,27 +1,43 @@
 import SwiftUI
 
-/// SidebarChrome.tsx `SidebarChromeHeader` plus the fixed `SidebarTrigger`
-/// from AppSidebarLayout.tsx: the toggle and the "T3 Code" wordmark in the
-/// traffic-light row, so the sidebar fill runs to the top of the window as in
-/// Electron's `hiddenInset` window.
+/// SidebarChrome.tsx `SidebarChromeHeader`: the "T3 Code" wordmark and the history buttons in the
+/// traffic-light row. The toggle at its start belongs to `AppShell`, which keeps it when the sidebar hides.
 struct SidebarTitleBar: View {
-  let toggle: () -> Void
-  /// The two-tier layout's narrow source column leaves the wordmark out, as Mail does.
-  var brand = true
+  let state: AppState
 
   var body: some View {
-    HStack(spacing: Zoom.px(12)) {
-      if brand { SidebarBrand() }
-      Spacer(minLength: 0)
-      SidebarToggleButton(open: true, action: toggle)
+    HStack(spacing: 0) {
+      SidebarBrand().padding(.trailing, Zoom.px(4))
+      Group {
+        HistoryButton(icon: .arrowLeft, label: "Go back", command: "navigation.back", enabled: state.canNavigate(-1)) { _ = state.navigate(-1) }
+        HistoryButton(icon: .arrowRight, label: "Go forward", command: "navigation.forward", enabled: state.canNavigate(1)) { _ = state.navigate(1) }
+      }
     }
-    .padding(.leading, TitleBar.toggleInset)
-    .padding(.trailing, Zoom.px(10))
+    .padding(.leading, TitleBar.contentInsetBesideToggle)
+    .frame(maxWidth: .infinity, alignment: .leading)
     .frame(height: TitleBar.height)
-    .background {
-      Theme.sidebar
-      WindowDragArea()
-    }
+    .background { WindowDragArea() }
+  }
+}
+
+/// `.plain` dims a disabled label on its own, on top of the web's 64 %.
+struct BareButtonStyle: ButtonStyle {
+  func makeBody(configuration: Configuration) -> some View { configuration.label }
+}
+
+private struct HistoryButton: View {
+  let icon: Lucide
+  let label: String
+  let command: String
+  let enabled: Bool
+  let action: () -> Void
+
+  var body: some View {
+    SidebarIconButton(
+      icon: "", label: Shortcuts.shared.label(command).map { "\(label) (\($0))" } ?? label, size: 28, glyph: icon, glyphSize: 14, action: action
+    )
+    .disabled(!enabled)
+    .opacity(enabled ? 1 : 0.64)
   }
 }
 
@@ -32,7 +48,7 @@ struct SidebarToggleButton: View {
 
   var body: some View {
     SidebarIconButton(
-      icon: "", label: "Toggle main sidebar", size: 28, glyph: open ? .panelLeftClose : .panelLeft, action: action)
+      icon: "", label: Shortcuts.shared.label("sidebar.toggle").map { "Toggle main sidebar (\($0))" } ?? "Toggle main sidebar", size: 28, glyph: open ? .panelLeftClose : .panelLeft, action: action)
   }
 }
 

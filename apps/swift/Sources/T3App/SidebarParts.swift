@@ -77,7 +77,7 @@ struct PullRequestBadge: Equatable {
   }
 }
 
-/// The leading status glyph of a compact sidebar row (Sidebar.tsx `topStatus`).
+/// A thread's status as an SF Symbol, for the palette and the recent-thread switcher; rows draw `ThreadBadge`.
 enum RowStatus {
   static func glyph(_ thread: ThreadRow) -> (icon: String, color: Color, label: String)? {
     switch thread.status {
@@ -100,28 +100,5 @@ enum RowStatus {
     if thread.running || thread.status == "waiting" { return true }
     if thread.status == "ready" || thread.status == "approval" { return !thread.unread }
     return false
-  }
-}
-
-/// SidebarProjectGroup.tsx presets; the web keeps project colors and collapsed
-/// projects client-side, so they live in UserDefaults here.
-enum ProjectTint {
-  static let presets: [UInt32] = [
-    0xEF4444, 0xF97316, 0xEAB308, 0x22C55E, 0x14B8A6, 0x3B82F6, 0x8B5CF6, 0xEC4899, 0x64748B,
-  ]
-  static let opacity = 0.14
-
-  /// `key\tRRGGBB` lines.
-  static func decode(_ text: String) -> [String: UInt32] {
-    var colors: [String: UInt32] = [:]
-    for line in text.split(separator: "\n") {
-      let parts = line.split(separator: "\t")
-      if parts.count == 2, let value = UInt32(parts[1], radix: 16) { colors[String(parts[0])] = value }
-    }
-    return colors
-  }
-
-  static func encode(_ colors: [String: UInt32]) -> String {
-    colors.map { "\($0.key)\t\(String($0.value, radix: 16))" }.sorted().joined(separator: "\n")
   }
 }

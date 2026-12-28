@@ -28,20 +28,38 @@ struct ThreadMenuItem: Identifiable {
     ThreadMenuItem(id: id, title: title, icon: icon) { organiser.run(action, [row], state: state) }
   }
 
+  /// The row's context menu, in the web's order: related items sit behind one submenu.
   var groups: [[ThreadMenuItem]] {
     guard let model else { return [] }
     let shell = model.shell(row.threadId) ?? .null
-    return [status(shell, model), edit(shell, model), handOff(model), copies, end(shell)].filter { !$0.isEmpty }
+    let organize = organise(shell, model)
+    return [
+      status(shell, model), edit(shell, model) + Self.nested("organize", "Organize", "folder", organize), handOff(model), copies, end(shell),
+    ].filter { !$0.isEmpty }
+  }
+
+  /// The palette also offers what the web keeps in the thread's header.
+  var all: [[ThreadMenuItem]] {
+    guard let model else { return [] }
+    var extra: [ThreadMenuItem] = []
+    if row.unread { extra.append(item("mark-read", "Mark read", "envelope.open", .visit)) }
+    if model.canOptOutOfAutoSettle { extra.append(autoSettle(model.shell(row.threadId) ?? .null, model)) }
+    return groups + [extra]
+  }
+
+  /// One item stands alone; several share a submenu.
+  private static func nested(_ id: String, _ title: String, _ icon: String, _ items: [ThreadMenuItem]) -> [ThreadMenuItem] {
+    items.count > 1 ? [ThreadMenuItem(id: id, title: title, icon: icon, children: items)] : items
   }
 
   private func status(_ shell: JSON, _ model: AppModel) -> [ThreadMenuItem] {
     let pinned = !(shell["pinnedAt"] ?? .null).isNull
     var items = [
-      pinned ? item("unpin", "Unpin Thread", "pin.slash", .unpin) : item("pin", "Pin Thread", "pin", .pin)
+      pinned ? item("unpin", "Unpin", "pin.slash", .unpin) : item("pin", "Pin", "pin", .pin)
     ]
     items[0].shortcut = "thread.pin"
     if row.section == .snoozed {
-      items.append(item("wake", "Wake Thread", "alarm", .unsnooze))
+      items.append(item("wake", "Wake", "alarm", .unsnooze))
     } else if row.section != .settled, Sidebar.canSnooze(shell, now: Date()) {
       items.append(
         ThreadMenuItem(id: "snooze", title: "Snooze", icon: "moon.zzz", children: Self.snoozeItems(model) { until in
@@ -52,16 +70,11 @@ struct ThreadMenuItem: Identifiable {
     }
     var settle =
       row.section == .settled
-      ? item("unsettle", "Unsettle Thread", "arrow.uturn.backward", .unsettle)
-      : item("settle", "Settle Thread", "checkmark.circle", .settle)
+      ? item("unsettle", "Un-settle", "arrow.uturn.backward", .unsettle)
+      : item("settle", "Settle", "checkmark.circle", .settle)
     settle.shortcut = "thread.settle"
     items.append(settle)
-    if row.unread {
-      items.append(item("mark-read", "Mark as Read", "envelope.open", .visit))
-    } else if Sidebar.canMarkUnread(shell) {
-      items.append(item("mark-unread", "Mark as Unread", "envelope.badge", .markUnread))
-    }
-    if model.canOptOutOfAutoSettle { items.append(autoSettle(shell, model)) }
+    if !row.unread, Sidebar.canMarkUnread(shell) { items.append(item("mark-unread", "Mark unread", "envelope.badge", .markUnread)) }
     return items
   }
 
@@ -75,24 +88,29 @@ struct ThreadMenuItem: Identifiable {
     var off = item("auto-settle-off", "Never", never ? "checkmark" : "", .setAutoSettle(false))
     on.disabled = !never
     off.disabled = never
-    return ThreadMenuItem(id: "auto-settle", title: "Auto-Settle", icon: "timer", children: [on, off])
+    return ThreadMenuItem(id: "auto-settle", title: "Auto-settle behavior", icon: "timer", children: [on, off])
   }
 
   private func edit(_ shell: JSON, _ model: AppModel) -> [ThreadMenuItem] {
-    var items = [ThreadMenuItem(id: "rename", title: "Rename Thread…", icon: "pencil") { organiser.rename(row) }]
-    var regenerate = item("regenerate-title", row.regeneratingTitle ? "Regenerating Title…" : "Regenerate Title", "sparkles", .regenerateTitle)
+    var items = [ThreadMenuItem(id: "rename", title: "Rename…", icon: "pencil") { organiser.rename(row) }]
+    var regenerate = item("regenerate-title", row.regeneratingTitle ? "Regenerating…" : "Regenerate title", "sparkles", .regenerateTitle)
     regenerate.disabled = row.regeneratingTitle
     regenerate.shortcut = "thread.regenerateTitle"
     items.append(regenerate)
+    return items
+  }
+
+  private func organise(_ shell: JSON, _ model: AppModel) -> [ThreadMenuItem] {
+    var items: [ThreadMenuItem] = []
     if model.hasThreadGroups {
       items.append(
         ThreadMenuItem(
-          id: "group", title: row.group == nil ? "Add to Group…" : "Move to Group…", icon: "rectangle.stack.badge.plus",
+          id: "group", title: row.group == nil ? "Add to group…" : "Move to group…", icon: "rectangle.stack.badge.plus",
           terms: ["group", "organize"]
         ) { organiser.sheet = .addToGroup([row]) })
       if row.group != nil {
         items.append(
-          ThreadMenuItem(id: "ungroup", title: "Remove from Group", icon: "rectangle.stack.badge.minus") {
+          ThreadMenuItem(id: "ungroup", title: "Remove from group", icon: "rectangle.stack.badge.minus") {
             Task { await state.setGroup(nil, for: [row]) }
           })
       }
@@ -100,12 +118,12 @@ struct ThreadMenuItem: Identifiable {
     if model.canMoveThreads {
       items.append(
         ThreadMenuItem(
-          id: "move", title: "Move to Project…", icon: "folder", terms: ["move", "project"], disabled: Sidebar.isRunning(shell)
+          id: "move", title: "Move to project…", icon: "folder", terms: ["move", "project"], disabled: Sidebar.isRunning(shell)
         ) { organiser.sheet = .move(row, first: nil) })
     }
     if model.canTurnIntoProject(row) {
       items.append(
-        ThreadMenuItem(id: "turn-into-project", title: "Turn into Project…", icon: "folder.badge.plus", disabled: Sidebar.isRunning(shell)) {
+        ThreadMenuItem(id: "turn-into-project", title: "Turn into project", icon: "folder.badge.plus", disabled: Sidebar.isRunning(shell)) {
           organiser.turnIntoProject(row, state: state)
         })
     }
@@ -116,7 +134,7 @@ struct ThreadMenuItem: Identifiable {
     let targets = model.forkTargets(row)
     if targets.isEmpty { return [] }
     return [
-      ThreadMenuItem(id: "fork", title: "Fork To", icon: "arrow.triangle.branch", children: targets.enumerated().map { index, target in
+      ThreadMenuItem(id: "fork", title: "Fork to", icon: "arrow.triangle.branch", children: targets.enumerated().map { index, target in
         ThreadMenuItem(id: "fork-\(index)", title: target.label, icon: "arrow.triangle.branch") {
           Task { await model.fork(threadId: row.threadId, to: target.selection) }
         }
@@ -133,24 +151,23 @@ struct ThreadMenuItem: Identifiable {
     }
     var items: [ThreadMenuItem] = []
     if let environmentId = model?.environmentId {
-      var link = copy("copy-link", "Copy Thread Link", ThreadOrganise.link(environmentId: environmentId, threadId: row.threadId))
+      var link = copy("copy-link", "Copy link", ThreadOrganise.link(environmentId: environmentId, threadId: row.threadId))
       link = ThreadMenuItem(id: link.id, title: link.title, icon: "link", terms: ["copy", "url", "share"], run: link.run)
       items.append(link)
     }
-    var other: [ThreadMenuItem] = []
+    var other = [copy("copy-id", "Thread ID", row.threadId)]
+    if let branch = row.branch { other.append(copy("copy-branch", "Branch", branch)) }
     if let path = row.worktreePath ?? row.projectId.flatMap({ model?.project($0)?["workspaceRoot"]?.string }) {
       other.append(copy("copy-path", "Path", path))
     }
-    if let branch = row.branch { other.append(copy("copy-branch", "Branch", branch)) }
-    other.append(copy("copy-id", "Thread ID", row.threadId))
-    items.append(ThreadMenuItem(id: "copy", title: "Copy", icon: "doc.on.doc", children: other))
+    items.append(ThreadMenuItem(id: "copy", title: "Copy other", icon: "doc.on.doc", children: other))
     return items
   }
 
   private func end(_ shell: JSON) -> [ThreadMenuItem] {
-    var archive = item("archive", "Archive Thread", "archivebox", .archive)
+    var archive = item("archive", "Archive", "archivebox", .archive)
     archive.disabled = Sidebar.isRunning(shell)
-    var delete = item("delete", ClientSettings.confirmThreadDelete ? "Delete Thread…" : "Delete Thread", "trash", .delete)
+    var delete = item("delete", ClientSettings.confirmThreadDelete ? "Delete…" : "Delete", "trash", .delete)
     delete.destructive = true
     return [archive, delete]
   }
@@ -162,6 +179,53 @@ struct ThreadMenuItem: Identifiable {
         id: "snooze-\(preset.id)", title: preset.when.isEmpty ? preset.label : "\(preset.label) (\(preset.when))", icon: "moon.zzz"
       ) { snooze(preset.picked(at: Date())) }
     } + [ThreadMenuItem(id: "snooze-custom", title: "Custom…", icon: "calendar", run: custom)]
+  }
+}
+
+/// The menu over several picked threads (Sidebar.tsx's bulk actions).
+@MainActor struct PickedThreadActions {
+  let state: AppState
+  let rows: [ThreadRow]
+
+  var groups: [[ThreadMenuItem]] {
+    let organiser = ThreadOrganiser.shared
+    let count = rows.count
+    let run = { (id: String, title: String, icon: String, action: ThreadAction, rows: [ThreadRow]) in
+      ThreadMenuItem(id: id, title: title, icon: icon) {
+        SidebarModel.shared.picked = []
+        organiser.run(action, rows, state: state)
+      }
+    }
+    let shell = { (row: ThreadRow) in state.environment(row.environment)?.shell(row.threadId) ?? .null }
+    var status: [ThreadMenuItem] = []
+    let pinned = rows.filter { $0.section == .pinned }
+    if !pinned.isEmpty { status.append(run("unpin", "Unpin (\(pinned.count))", "pin.slash", .unpin, pinned)) }
+    let able = rows.filter { $0.section != .settled && $0.section != .snoozed && Sidebar.canSnooze(shell($0), now: Date()) }
+    if let model = able.first.flatMap({ state.environment($0.environment) }) {
+      status.append(ThreadMenuItem(id: "snooze", title: "Snooze (\(able.count))", icon: "moon.zzz", children: ThreadActions.snoozeItems(model) {
+        SidebarModel.shared.picked = []
+        organiser.run(.snooze(until: $0), able, state: state)
+      } custom: {
+        organiser.sheet = .snooze(able, title: "\(able.count) threads")
+      }))
+    }
+    let open = rows.filter { $0.section != .settled }
+    if !open.isEmpty { status.append(run("settle", "Settle (\(open.count))", "checkmark.circle", .settle, open)) }
+    let read = rows.filter { !$0.unread && Sidebar.canMarkUnread(shell($0)) }
+    if !read.isEmpty { status.append(run("mark-unread", "Mark unread (\(read.count))", "envelope.badge", .markUnread, read)) }
+    var edit = [run("regenerate-title", "Regenerate title (\(count))", "sparkles", .regenerateTitle, rows)]
+    if rows.allSatisfy({ state.environment($0.environment)?.hasThreadGroups == true }) {
+      edit.append(ThreadMenuItem(id: "group", title: "Add to group…", icon: "rectangle.stack.badge.plus") { organiser.sheet = .addToGroup(rows) })
+      let grouped = rows.filter { $0.group != nil }
+      if !grouped.isEmpty {
+        edit.append(ThreadMenuItem(id: "ungroup", title: "Remove from group", icon: "rectangle.stack.badge.minus") {
+          Task { await state.setGroup(nil, for: grouped) }
+        })
+      }
+    }
+    var delete = run("delete", "Delete (\(count))", "trash", .delete, rows)
+    delete.destructive = true
+    return [status, edit, [delete]].filter { !$0.isEmpty }
   }
 }
 

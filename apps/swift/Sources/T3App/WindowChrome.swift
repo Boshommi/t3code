@@ -4,13 +4,13 @@ import SwiftUI
 /// Electron's `hiddenInset` window: no toolbar, the header rows drawn by the
 /// app, and the traffic lights moved into them. The unified toolbar is fixed at
 /// 52pt, but the web's `--workspace-topbar-height` (52px) grows with the zoom.
-enum TitleBar {
+@MainActor enum TitleBar {
   static var height: CGFloat { Zoom.px(52) }
-  /// `--desktop-window-controls-inset` plus the trigger's 1px margin: the
-  /// sidebar toggle's x, clear of the traffic lights at any zoom.
-  static var toggleInset: CGFloat { 90 + Zoom.px(1) }
+  /// `--desktop-window-controls-inset`: the sidebar toggle's x, clear of the
+  /// traffic lights at any zoom and at the edge in full screen, which has none.
+  static var toggleInset: CGFloat { SidebarModel.shared.fullScreen ? Zoom.px(10) : 90 }
   /// `--workspace-titlebar-content-left`: header content once the sidebar is hidden.
-  static var contentInsetBesideToggle: CGFloat { 90 + Zoom.px(28 + 12) }
+  static var contentInsetBesideToggle: CGFloat { toggleInset + Zoom.px(28 + 12) }
 }
 
 /// Electron's `setWindowButtonPosition({ x: 16, y: height / 2 - 7 })`.

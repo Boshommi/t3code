@@ -132,53 +132,69 @@ struct UsageMeter: View {
   }
 }
 
-/// SidebarHostPressureWarning.tsx: a line per connected machine that is short on something.
-struct HostPressureNotices: View {
+/// SidebarHostPressureWarning.tsx: one triangle in the footer while a connected machine is short on something.
+struct HostPressureButton: View {
   let state: AppState
+  @State private var showing = false
+  @State private var hovered = false
+
+  private struct Warning: Identifiable {
+    let app: AppModel
+    let name: String
+    let environmentId: String
+    let pressure: HostPressure
+    let kinds: [HostPressure.Kind]
+    let id: String
+  }
+
+  /// A dismissal with an end shows again at the server's next report.
+  private var warnings: [Warning] {
+    state.environments.filter { $0.phase == .live }.compactMap { app in
+      guard let pressure = app.hostPressure else { return nil }
+      let id = app.environmentId ?? app.key
+      let kinds = pressure.shown(environmentId: id, dismissals: HostPressureDismissals.shared.all, now: Date())
+      return kinds.isEmpty ? nil : Warning(app: app, name: state.label(app), environmentId: id, pressure: pressure, kinds: kinds, id: app.key)
+    }
+  }
 
   var body: some View {
-    // A dismissal with an end shows again at the server's next report.
-    VStack(spacing: 0) {
-      ForEach(state.environments.filter { $0.phase == .live }, id: \.key) { app in
-        if let pressure = app.hostPressure {
-          let id = app.config["environment"]?["environmentId"]?.string ?? app.key
-          let kinds = pressure.shown(environmentId: id, dismissals: HostPressureDismissals.shared.all, now: Date())
-          if !kinds.isEmpty {
-            HostPressureNotice(app: app, name: state.label(app), environmentId: id, pressure: pressure, kinds: kinds)
+    let warnings = warnings
+    if let first = warnings.first {
+      let title = HostPressure.title(first.kinds[0], name: first.name)
+      Button { showing.toggle() } label: {
+        Icon(.triangleAlert, size: 16).foregroundStyle(ThreadBadge.Tone.warningText)
+          .frame(width: Zoom.px(32), height: Zoom.px(32))
+          .background(hovered || showing ? Theme.sidebarRowHover : .clear, in: RoundedRectangle(cornerRadius: Zoom.px(8)))
+          .contentShape(Rectangle())
+      }
+      .buttonStyle(.plain)
+      .onHover { hovered = $0 }
+      .help(title).accessibilityLabel(title)
+      .popover(isPresented: $showing, arrowEdge: .top) {
+        VStack(alignment: .leading, spacing: Zoom.px(16)) {
+          ForEach(warnings) { warning in
+            HostPressureDetails(
+              app: warning.app, name: warning.name, environmentId: warning.environmentId, pressure: warning.pressure, kinds: warning.kinds,
+              showing: $showing)
           }
         }
+        .padding(Zoom.px(14))
+        .frame(width: Zoom.px(340), alignment: .leading)
       }
     }
   }
 }
 
-private struct HostPressureNotice: View {
+private struct HostPressureDetails: View {
   let app: AppModel
   let name: String
   let environmentId: String
   let pressure: HostPressure
   let kinds: [HostPressure.Kind]
-  @State private var showing = false
+  @Binding var showing: Bool
   @State private var stopping: String?
 
   var body: some View {
-    Button { showing.toggle() } label: {
-      HStack(spacing: Zoom.px(6)) {
-        Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(Theme.warning).accessibilityHidden(true)
-        Text(HostPressure.title(kinds[0], name: name)).lineLimit(1)
-        Spacer(minLength: 0)
-      }
-      .font(Theme.Text.xs)
-      .padding(.horizontal, Zoom.px(8)).frame(minHeight: Zoom.px(28))
-      .background(Theme.warning.opacity(0.12), in: RoundedRectangle(cornerRadius: Theme.Radius.md))
-      .contentShape(Rectangle())
-    }
-    .buttonStyle(.plain)
-    .padding(.horizontal, Zoom.px(8)).padding(.bottom, Zoom.px(8))
-    .popover(isPresented: $showing, arrowEdge: .trailing) { details }
-  }
-
-  private var details: some View {
     VStack(alignment: .leading, spacing: Zoom.px(12)) {
       ForEach(kinds, id: \.self) { kind in
         VStack(alignment: .leading, spacing: Zoom.px(2)) {
@@ -200,8 +216,6 @@ private struct HostPressureNotice: View {
       .fixedSize()
     }
     .font(.scaled(12))
-    .padding(Zoom.px(14))
-    .frame(width: Zoom.px(340), alignment: .leading)
   }
 
   private func agentRow(_ agent: HostPressure.Agent) -> some View {

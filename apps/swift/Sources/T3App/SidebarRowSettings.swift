@@ -1,14 +1,14 @@
 import SwiftUI
 import T3Core
 
-/// Appearance → "Sidebar thread rows" (SidebarRowLayoutRow.tsx): this app's own row, or one the user arranges.
+/// Appearance → "Sidebar thread rows" (SidebarRowLayoutRow.tsx): what each row shows, and where.
 struct SidebarRowsSettingRow: View {
   private let rows = SidebarRows.shared
   @State private var customizing = false
 
   var body: some View {
     SettingsRow("Sidebar thread rows", description: "Choose what each thread row shows, and where.") {
-      if rows.layout != nil { Button("Reset") { rows.set([:]) }.controlSize(.small) }
+      if rows.customized { Button("Reset") { rows.set([:]) }.controlSize(.small) }
       Button("Customize…") { customizing = true }.controlSize(.small)
     }
     .onAppear { if Debug.settingsSheet("sidebar-rows") { customizing = true } }
@@ -16,7 +16,7 @@ struct SidebarRowsSettingRow: View {
   }
 }
 
-/// Lines of `id` or `id:form`, saved as they change. Until the first change the app keeps its own row.
+/// Lines of `id` or `id:form`, saved as they change.
 private struct SidebarRowEditor: View {
   let done: () -> Void
   private let rows = SidebarRows.shared
@@ -24,16 +24,14 @@ private struct SidebarRowEditor: View {
   private static let lines = [("top", "Top line"), ("middle", "Middle line"), ("bottom", "Bottom line"), ("hidden", "Hidden")]
   private static let maxSpacers = 6
 
-  private var layout: SidebarRowLayout? {
-    rows.layout ?? SidebarRowLayout(stored: ["top": ["projectIcon", "projectName", "spacer", "time"]])
-  }
+  private var layout: SidebarRowLayout { rows.layout }
 
   private func tokens(_ line: String) -> [SidebarRowLayout.Token] {
     switch line {
-    case "top": layout?.top ?? []
-    case "middle": layout?.middle ?? []
-    case "bottom": layout?.bottom ?? []
-    default: layout?.hidden ?? []
+    case "top": layout.top
+    case "middle": layout.middle
+    case "bottom": layout.bottom
+    default: layout.hidden
     }
   }
 
@@ -41,11 +39,7 @@ private struct SidebarRowEditor: View {
     VStack(alignment: .leading, spacing: 12) {
       VStack(alignment: .leading, spacing: 4) {
         Text("Sidebar thread rows").font(.headline)
-        Text(
-          rows.layout == nil
-            ? "The sidebar shows this app's own row. Change anything here to use your layout instead."
-            : "Drag items to reorder them, or pick another line."
-        )
+        Text("Drag items to reorder them, or pick another line.")
         .font(Theme.Text.sm).foregroundStyle(Theme.mutedForeground)
       }
       List {
@@ -61,14 +55,14 @@ private struct SidebarRowEditor: View {
         }
       }
       .frame(height: 400)
-      Toggle("Give every row the same height", isOn: Binding(get: { layout?.keepsLines ?? false }, set: { save([:], keep: $0) }))
+      Toggle("Give every row the same height", isOn: Binding(get: { layout.keepsLines }, set: { save([:], keep: $0) }))
       HStack {
         Button("Add spacer") {
           let line = "bottom"
           save([line: tokens(line) + [.init(id: "new", item: .spacer, form: nil)]])
         }
         .disabled(Self.lines.flatMap { tokens($0.0) }.count { $0.item == .spacer } >= Self.maxSpacers)
-        Button("Reset") { rows.set([:]) }.disabled(rows.layout == nil)
+        Button("Reset") { rows.set([:]) }.disabled(!rows.customized)
         Spacer()
         Button("Done", action: done).keyboardShortcut(.defaultAction)
       }
@@ -118,7 +112,7 @@ private struct SidebarRowEditor: View {
     for (line, _) in Self.lines {
       stored[line] = .array((changes[line] ?? tokens(line)).map { .string($0.item.rawValue + ($0.form.map { ":\($0)" } ?? "")) })
     }
-    if keep ?? layout?.keepsLines ?? false { stored["keep"] = ["middle", "bottom"] }
+    if keep ?? layout.keepsLines { stored["keep"] = ["middle", "bottom"] }
     rows.set(.object(stored))
   }
 

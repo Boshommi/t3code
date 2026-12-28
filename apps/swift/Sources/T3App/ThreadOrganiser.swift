@@ -159,12 +159,13 @@ extension AppState {
 
   var sheet: Sheet?
   var confirmation: Confirmation?
-  var renaming: ThreadRow?
-  var title = ""
 
+  /// Edits the title in the sidebar's row, which shows even in a closed shelf meanwhile.
   func rename(_ row: ThreadRow) {
-    title = row.title
-    renaming = row
+    let sidebar = SidebarModel.shared
+    if sidebar.narrow { sidebar.sheet = true } else { sidebar.open = true }
+    sidebar.query = ""
+    sidebar.renaming = row.id
   }
 
   /// Runs an action, asking first where Settings → General says to.
@@ -256,15 +257,6 @@ struct ThreadOrganiserDialogs: ViewModifier {
             },
             cancel: close)
         }
-      }
-      .alert("Rename thread", isPresented: Binding(get: { organiser.renaming != nil }, set: { if !$0 { organiser.renaming = nil } })) {
-        TextField("Title", text: $organiser.title)
-        Button("Rename") {
-          let title = organiser.title.trimmingCharacters(in: .whitespacesAndNewlines)
-          if let row = organiser.renaming, !title.isEmpty { organiser.run(.rename(title), [row], state: state) }
-          organiser.renaming = nil
-        }
-        Button("Cancel", role: .cancel) { organiser.renaming = nil }
       }
       .confirmationDialog(
         confirmation?.title ?? "",

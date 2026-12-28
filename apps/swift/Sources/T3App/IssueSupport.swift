@@ -94,7 +94,7 @@ extension Notification.Name {
 }
 
 extension AppModel {
-  var servesIssues: Bool { capabilities["issues"]?.bool == true }
+  var servesIssues: Bool { config["environment"]?["capabilities"]?["issues"]?.bool == true }
 }
 
 /// `T3_OPEN_ISSUES=1` opens the issues page at launch and

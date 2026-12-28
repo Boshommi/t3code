@@ -39,7 +39,10 @@ public struct SidebarRowLayout: Equatable, Sendable {
     "hidden": ["branch:wide"],
   ]
 
-  /// Nil for an empty layout: the app then draws its own Mail-style row.
+  /// The layout of a client that stored none.
+  public static let standard = SidebarRowLayout(stored: .object(defaults.mapValues { .array($0.map(JSON.string)) }))!
+
+  /// Nil for an empty layout, which stands for `standard`.
   public init?(stored: JSON?) {
     let read = { (line: String) in stored?[line]?.array?.compactMap(\.string) ?? [] }
     guard Self.lines.contains(where: { !read($0).isEmpty }) else { return nil }

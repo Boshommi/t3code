@@ -53,6 +53,20 @@ extension Sidebar {
     return earlier.suffix(2) + [current]
   }
 
+  /// models.ts `resolveWorkingStartedAt`, or for a waiting thread when its run ended.
+  public static func busySince(_ thread: JSON) -> Double? {
+    switch status(thread) {
+    case "preparing", "working":
+      if let at = thread["activityRunStartedAt"], runtimeStatus(thread) != nil { return ms(at) }
+      guard latestRunCompletedAt(thread) == nil, present(thread["latestRunId"]),
+        thread["latestRunId"]?.string == thread["activeRunId"]?.string
+      else { return nil }
+      return ms(thread["latestRunStartedAt"]) ?? ms(thread["latestRunRequestedAt"])
+    case "waiting": return latestRunCompletedAt(thread).flatMap(parse)
+    default: return nil
+    }
+  }
+
   /// When the first snoozed thread wakes, so the list can move it then.
   public static func nextWake(_ snapshot: JSON, now: Date) -> Date? {
     let nowMs = now.timeIntervalSince1970 * 1000

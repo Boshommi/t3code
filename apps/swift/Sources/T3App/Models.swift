@@ -246,6 +246,10 @@ struct ThreadRow: Identifiable, Equatable {
   let providers: [String]
   let issues: Int
   let regeneratingTitle: Bool
+  /// When the work or wait its badge names began, in milliseconds.
+  let since: Double?
+  /// The thread works on an active goal.
+  let goal: Bool
 
   var needsAttention: Bool { ["approval", "input", "action", "request"].contains(status) }
   var running: Bool { status == "working" || status == "preparing" }
@@ -259,7 +263,9 @@ struct ThreadRow: Identifiable, Equatable {
     providers = Sidebar.providerStack(thread)
     issues = thread["issues"]?.array?.count ?? 0
     regeneratingTitle = thread["titleRegeneration"].map { !$0.isNull } ?? false
-    self.subagents = subagents
+    goal = thread["goal"]?["status"]?.string == "active"
+    since = Sidebar.busySince(thread)
+    self.subagents = thread["runningSubagentCount"]?.int ?? subagents
     self.environment = environment
     threadId = thread.id ?? ""
     id = "\(environment)|\(threadId)"
@@ -903,35 +909,11 @@ final class AppModel {
 
   var canReorderActive: Bool { capabilities["threadActiveReorder"]?.bool == true }
 
-  /// Sidebar drag: Sidebar.logic.ts arranges with `planPinnedReorder` over the
-  /// shelf's order keys, keeping other rows' keys reserved.
-  func reorder(projectIds: Set<String>, pinned: Bool, orderedIds: [String], movedId: String) async {
-    let field = pinned ? "pinOrderKey" : "activeOrderKey"
-    let threads = (shell.snapshot?["threads"]?.array ?? []).filter { projectIds.contains($0["projectId"]?.string ?? "") }
-    let moving = Set(orderedIds)
-    let placed = pinned
-      ? [:]
-      : Sidebar.activeSortKeys(
-        threads.filter { moving.contains($0.id ?? "") }, context: threads.filter(Sidebar.isVisible),
-        inbox: ClientSettings.workingShelf, grouped: hasThreadGroups)
-    let keys = threads.compactMap { thread -> (id: String, key: String?)? in
-      guard let id = thread.id else { return nil }
-      let key = placed[id] ?? thread[field]?.string
-      return orderedIds.contains(id) || key != nil ? (id, key) : nil
-    }
-    let plan = ThreadOrder.plan(
-      orderedIds: orderedIds, keysById: keys, movedId: movedId, writableIds: moving,
-      topKey: pinned ? nil : Sidebar.orderKey(at: Date().timeIntervalSince1970 * 1000))
-    for write in plan {
-      await perform(pinned ? .reorderPinned(orderKey: write.orderKey) : .reorderActive(orderKey: write.orderKey), threadId: write.id)
-    }
-  }
-
   /// The reverses of the latest run of one kind of action, settle, snooze,
   /// unpin or archive, for five seconds (showThreadUndoNotice.ts).
   @ObservationIgnored private var undos: [(action: ThreadAction, threadId: String)] = []
   @ObservationIgnored private var undoExpiry: Task<Void, Never>?
-  /// "Settled 2 threads" while `undos` lasts, for the sidebar footer.
+  /// "Settled" or "Settled 2" while `undos` lasts, for the sidebar footer.
   private(set) var undoNotice: String?
 
   /// `thread.undo`: false when nothing was done in the last five seconds.
@@ -947,7 +929,7 @@ final class AppModel {
     guard let reverse = action.undo, let verb = Self.undoVerb(action) else { return }
     if undoNotice?.hasPrefix(verb) != true { undos = [] }
     undos.append((reverse, threadId))
-    undoNotice = "\(verb) \(undos.count) thread\(undos.count == 1 ? "" : "s")"
+    undoNotice = undos.count == 1 ? verb : "\(verb) \(undos.count)"
     undoExpiry?.cancel()
     undoExpiry = Task { [weak self] in
       try? await Task.sleep(for: .seconds(5))
@@ -1875,6 +1857,23 @@ struct PullRequestLink: Equatable, Identifiable {
   var id: String { "\(host)/\(repository)#\(number)" }
 }
 
+/// Every project's threads as the sidebar lists them (T3Core `ThreadList`).
+struct ThreadShelves: Equatable {
+  var pinned: [ThreadRow] = []
+  var active: [ThreadRow] = []
+  var working: [ThreadRow] = []
+  var snoozed: [ThreadRow] = []
+  var settled: [ThreadRow] = []
+
+  var all: [ThreadRow] { pinned + active + working + snoozed + settled }
+
+  func filter(_ keep: (ThreadRow) -> Bool) -> ThreadShelves {
+    ThreadShelves(
+      pinned: pinned.filter(keep), active: active.filter(keep), working: working.filter(keep), snoozed: snoozed.filter(keep),
+      settled: settled.filter(keep))
+  }
+}
+
 /// Every connected environment and which one the window shows.
 @MainActor @Observable
 final class AppState {
@@ -1884,6 +1883,7 @@ final class AppState {
   }
   /// Every environment's projects, grouped by repository (Sidebar.tsx project groups).
   var sidebar: [ProjectSection] = []
+  private(set) var list = ThreadShelves()
   var pairingError: String?
   var pairing = false
   /// The server this app starts and connects to (LocalBackend.swift).
@@ -1963,6 +1963,19 @@ final class AppState {
     let ordered = next.filter { $0.isPinned && !$0.isArchived } + next.filter { !$0.isPinned && !$0.isArchived }
       + next.filter(\.isArchived)
     if ordered != sidebar { sidebar = ordered }
+    let made = Dictionary(next.flatMap(\.everyThread).map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+    let shelves = ThreadList(
+      environments: live, projects: nil, now: Date(), workingShelf: ClientSettings.workingShelf, options: sidebarOptions)
+    let rows = { (threads: [SidebarThread]) in
+      threads.map { thread in
+        made["\(thread.environment)|\(thread.id ?? "")"]
+          ?? ThreadRow(thread.json, environment: thread.environment, group: thread.group)
+      }
+    }
+    let list = ThreadShelves(
+      pinned: rows(shelves.pinned), active: rows(shelves.active), working: rows(shelves.working), snoozed: rows(shelves.snoozed),
+      settled: rows(shelves.settled))
+    if list != self.list { self.list = list }
     scheduleWake(live.compactMap { Sidebar.nextWake($0.snapshot, now: Date()) }.min())
   }
 
@@ -1982,8 +1995,10 @@ final class AppState {
     }
   }
 
-  /// Sidebar order across every environment, for previous / next / jump commands.
-  var orderedThreads: [ThreadRow] { sidebar.flatMap { $0.pinned + $0.working + $0.active } }
+  /// The rows as the sidebar shows them, for previous / next / jump commands.
+  var orderedThreads: [ThreadRow] {
+    SidebarModel.shared.items(self).compactMap { if case .thread(let row, _, _) = $0 { row } else { nil } }
+  }
 
   func open(_ row: ThreadRow) { environment(row.environment)?.open(threadId: row.threadId) }
 
@@ -1995,8 +2010,10 @@ final class AppState {
   }
 
   /// Opened threads, for `navigation.back` / `forward` (the web's router history).
-  @ObservationIgnored private var history: [String] = []
-  @ObservationIgnored private var historyIndex = -1
+  private var history: [String] = []
+  private var historyIndex = -1
+
+  func canNavigate(_ step: Int) -> Bool { history.indices.contains(historyIndex + step) }
 
   func recordVisit() {
     if let tag = selectionTag { RecentThreadSwitcher.shared.visits = RecentThreads.visit(RecentThreadSwitcher.shared.visits, tag) }

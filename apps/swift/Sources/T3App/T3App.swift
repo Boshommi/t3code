@@ -51,7 +51,7 @@ struct T3App: App {
     WindowGroup("T3 Code") {
       RootView(state: state)
         .webLineBreaks()
-        .frame(minWidth: 820, minHeight: 520)
+        .frame(minWidth: 400, minHeight: 360)
         // The theme's primary color is the app's accent, so selection, links and
         // controls match the send button and the palette in Appearance, not the system's.
         .tint(Theme.primary)
@@ -142,10 +142,6 @@ struct RootView: View {
   @State private var settingsProject: String?
   /// The server and thread open when Settings opened; pairing a server there selects the new one.
   @State private var beforeSettings: (key: String?, tag: String?)?
-  /// Tier visibility, kept across launches: 0 shows both lists, 1 the thread list only, 2 neither.
-  @AppStorage("sidebar.hiddenTiers") private var hiddenTiers = 0
-  @State private var columns = NavigationSplitViewVisibility.all
-  @State private var settingsColumns = NavigationSplitViewVisibility.all
 
   /// Window-wide commands (AppSidebarLayout.tsx, _chat.tsx, Sidebar.tsx, CommandPalette.tsx).
   private func handlers(_ model: AppModel) -> [String: () -> Bool] {
@@ -175,7 +171,7 @@ struct RootView: View {
     }
     var handlers: [String: () -> Bool] = [
       "sidebar.toggle": {
-        toggleSidebar()
+        SidebarModel.shared.toggle()
         return true
       },
       "navigation.back": { state.navigate(-1) },
@@ -236,63 +232,11 @@ struct RootView: View {
     return handlers
   }
 
-  /// Snaps unless Settings → Appearance → Panel animations sets a duration,
-  /// as the web does; every frame of a slide lays out the whole pane.
-  /// The first press hides the projects, the second the thread list, the third brings both back.
-  private func toggleSidebar() {
-    let ms = ClientSettings.panelAnimationDurationMs
-    let animated = ms > 0 && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
-    withAnimation(animated ? .easeOut(duration: Double(ms) / 1000) : nil) {
-      if settingsPage != nil {
-        settingsColumns = settingsColumns == .detailOnly ? .all : .detailOnly
-      } else {
-        hiddenTiers = (hiddenTiers + 1) % 3
-        columns = hiddenTiers == 0 ? .all : .detailOnly
-      }
-    }
+  /// Leaves Settings or Issues for what was open before.
+  private var back: (() -> Void)? {
+    if settingsPage != nil { return { settingsPage = nil } }
+    return IssuesPresenter.shared.isOpen ? { IssuesPresenter.shared.close(state) } : nil
   }
-
-  /// Settings keep the two-column layout: its pages in the sidebar, the page beside them.
-  /// Otherwise tier 1 is the split view's sidebar and tier 2 leads the detail:
-  /// a three-column split view on macOS will not hide its middle column.
-  @ViewBuilder private func split(model: AppModel, settingsModel: AppModel) -> some View {
-    if settingsPage != nil {
-      NavigationSplitView(columnVisibility: $settingsColumns) {
-        SettingsSidebar(page: $settingsPage)
-          .safeAreaInset(edge: .top, spacing: 0) { SidebarTitleBar(toggle: toggleSidebar) }
-          .ignoresSafeArea(.container, edges: .top)
-          .toolbar(removing: .sidebarToggle)
-      } detail: {
-        detail(model: model, settingsModel: settingsModel)
-          .environment(\.headerLeadingInset, settingsColumns == .detailOnly ? TitleBar.contentInsetBesideToggle : nil)
-          .ignoresSafeArea(.container, edges: .top)
-      }
-    } else {
-      NavigationSplitView(columnVisibility: $columns) {
-        SourcesSidebar(state: state, toggle: toggleSidebar, addServer: { addingServer = true })
-          .ignoresSafeArea(.container, edges: .top)
-          .toolbar(removing: .sidebarToggle)
-      } detail: {
-        HStack(spacing: 0) {
-          if hiddenTiers < 2 {
-            ThreadListPane(state: state)
-              .environment(\.threadListLeadingInset, hiddenTiers == 1 ? TitleBar.contentInsetBesideToggle : nil)
-          }
-          detail(model: model, settingsModel: settingsModel)
-            .environment(\.headerLeadingInset, hiddenTiers == 2 ? TitleBar.contentInsetBesideToggle : nil)
-        }
-        .ignoresSafeArea(.container, edges: .top)
-      }
-      .onAppear { columns = hiddenTiers == 0 ? .all : .detailOnly }
-      // Collapsing tier 1 by dragging its edge counts as the first press.
-      .onChange(of: columns) { _, columns in
-        if columns == .all { hiddenTiers = 0 } else if hiddenTiers == 0 { hiddenTiers = 1 }
-      }
-    }
-  }
-
-  /// Tier 1 holds the toggle; once it is hidden the toggle stays where it was.
-  private var sidebarHidden: Bool { settingsPage != nil ? settingsColumns == .detailOnly : hiddenTiers > 0 }
 
   var body: some View {
     if state.environments.isEmpty {
@@ -302,14 +246,12 @@ struct RootView: View {
       }
     } else if let model = state.current {
       let settingsModel = settingsEnvironment.flatMap(state.environment) ?? model
-      split(model: model, settingsModel: settingsModel)
-      .overlay(alignment: .topLeading) {
-        if sidebarHidden {
-          SidebarToggleButton(open: false, action: toggleSidebar)
-            .frame(height: TitleBar.height)
-            .padding(.leading, TitleBar.toggleInset)
-            .ignoresSafeArea(.container, edges: .top)
+      AppShell(state: state) {
+        SidebarFrame(state: state, back: back) {
+          if settingsPage != nil { SettingsSidebar(page: $settingsPage) } else { SidebarColumn(state: state) }
         }
+      } detail: {
+        detail(model: model, settingsModel: settingsModel)
       }
       .background(TrafficLights(height: TitleBar.height))
       .environment(model)
@@ -337,6 +279,8 @@ struct RootView: View {
       .onReceive(NotificationCenter.default.publisher(for: .showIssues)) { _ in (beforeSettings, settingsPage) = (nil, nil) }
       .onReceive(NotificationCenter.default.publisher(for: .closeSettings)) { _ in settingsPage = nil }
       .modifier(ThreadOrganiserDialogs(state: state))
+      .modifier(AddProjectFlow(state: state))
+      .modifier(ListSheets(state: state))
       .overlay { RecentThreadOverlay(state: state) }
       .onReceive(NotificationCenter.default.publisher(for: .showSettings)) { note in
         settingsPage = note.object as? SettingsPage ?? settingsPage ?? .general
@@ -399,6 +343,26 @@ struct RootView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .workspaceHeader {}
     }
+  }
+}
+
+/// The archived threads and pull requests the footer, menus and palette open.
+private struct ListSheets: ViewModifier {
+  let state: AppState
+  @State private var archived = false
+  /// `T3_OPEN_PULL_REQUESTS=1` opens the list at launch, for scripted checks.
+  @State private var pullRequests = Debug.environment["T3_OPEN_PULL_REQUESTS"] != nil
+
+  func body(content: Content) -> some View {
+    content
+      .sheet(isPresented: $pullRequests) {
+        if let model = state.current { PullRequestsView(model: model) { pullRequests = false } }
+      }
+      .sheet(isPresented: $archived) {
+        if let model = state.current { ArchivedThreadsView(model: model) { archived = false } }
+      }
+      .onReceive(NotificationCenter.default.publisher(for: .showArchived)) { _ in archived = true }
+      .onReceive(NotificationCenter.default.publisher(for: .showPullRequests)) { _ in pullRequests = true }
   }
 }
 

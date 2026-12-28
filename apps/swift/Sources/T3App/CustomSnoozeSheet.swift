@@ -60,25 +60,3 @@ struct CustomSnoozeSheet: View {
     }
   }
 }
-
-/// The footer status after a settle, snooze, unpin or archive; a click undoes it.
-struct UndoNotice: View {
-  let model: AppModel
-
-  var body: some View {
-    if let notice = model.undoNotice {
-      let key = Shortcuts.shared.label("thread.undo") ?? "⌘Z"
-      Button {
-        _ = model.undoLastAction()
-      } label: {
-        Text("\(notice), \(key) to undo")
-          .font(Theme.Text.xs).foregroundStyle(Theme.mutedForeground)
-          .padding(.horizontal, Zoom.px(8)).frame(maxWidth: .infinity, minHeight: Zoom.px(28), alignment: .leading)
-          .background(Theme.sidebarRowHover, in: RoundedRectangle(cornerRadius: Theme.Radius.md))
-          .contentShape(Rectangle())
-      }
-      .buttonStyle(.plain)
-      .accessibilityHint("Undoes the last action")
-    }
-  }
-}

@@ -1,30 +1,25 @@
 import SwiftUI
 import T3Core
 
-/// contracts `ProjectIconColor` and the glyphs `ThreadGroupIconEditor` suggests. SF Symbols
-/// stand in for lucide's; a lucide name without one shows the default stack.
+/// contracts `ProjectIconColor` and the glyphs `ThreadGroupIconEditor` suggests.
 @MainActor enum GroupIcon {
   static let colors = ProjectIconColor.names
-  static let symbols: KeyValuePairs = [
-    "folder-code": "folder", "bug": "ladybug", "git-pull-request": "arrow.triangle.pull", "git-branch": "arrow.triangle.branch",
-    "terminal": "terminal", "code-xml": "chevron.left.forwardslash.chevron.right", "list-todo": "checklist", "calendar": "calendar",
-    "kanban": "rectangle.split.3x1", "briefcase": "briefcase", "target": "target", "flag": "flag", "star": "star",
-    "heart": "heart", "rocket": "paperplane", "sparkles": "sparkles", "zap": "bolt", "bot": "cpu", "database": "cylinder.split.1x2",
-    "server": "server.rack", "globe": "globe", "cloud": "cloud", "layers": "square.3.layers.3d", "blocks": "square.grid.2x2",
-    "message-square": "bubble.left", "users": "person.2", "mail": "envelope", "book-open": "book", "palette": "paintpalette",
-    "lightbulb": "lightbulb",
+  static let suggested = [
+    "folder-code", "bug", "git-pull-request", "git-branch", "terminal", "code-xml", "list-todo", "calendar", "kanban", "briefcase",
+    "target", "flag", "star", "heart", "rocket", "sparkles", "zap", "bot", "database", "server", "globe", "cloud", "layers", "blocks",
+    "message-square", "users", "mail", "book-open", "palette", "lightbulb",
   ]
 
   static func color(_ name: String?) -> Color {
     name.map(ProjectIconColor.color) ?? .secondary
   }
 
-  static func symbol(_ name: String?) -> String { symbols.first { $0.key == name }?.value ?? "rectangle.stack" }
+  static func glyph(_ name: String?) -> Lucide { name.flatMap(Lucide.init(named:)) ?? .layers }
 }
 
 struct GroupIconView: View {
   let icon: JSON?
-  var size: CGFloat = 14
+  var size: CGFloat = 16
 
   var body: some View {
     let color = GroupIcon.color(icon?["color"]?.string)
@@ -33,44 +28,65 @@ struct GroupIconView: View {
       case "emoji": Text(icon?["emoji"]?.string ?? "").font(.scaled(size * 0.85))
       case "monogram":
         ProjectMonogram(text: icon?["text"]?.string ?? "", color: color, size: size)
-      default: Image(systemName: GroupIcon.symbol(icon?["name"]?.string)).font(.scaled(size * 0.8)).foregroundStyle(color)
+      default: Icon(GroupIcon.glyph(icon?["name"]?.string), size: size).foregroundStyle(color)
       }
     }
-    .frame(width: Zoom.px(size + 2), height: Zoom.px(size + 2))
+    .frame(width: Zoom.px(size), height: Zoom.px(size))
     .accessibilityHidden(true)
   }
 }
 
-/// A group's heading in the thread list: a collapsible row over its members.
+/// SidebarThreadGroup.tsx's heading: a collapsible row over its members.
 struct ThreadGroupHeading: View {
   let group: ThreadGroup
   let section: ThreadListSection
   let members: [ThreadRow]
   let collapsed: Bool
+  /// Holds the open thread.
+  let active: Bool
   let now: Date
+  let state: AppState
   let toggle: () -> Void
+  @State private var hovered = false
+
+  private var actions: GroupActions { GroupActions(state: state, group: group, section: section, rows: members) }
 
   var body: some View {
-    Button(action: toggle) {
-      HStack(spacing: Zoom.px(6)) {
-        Image(systemName: "chevron.right").font(.scaled(9, weight: .semibold)).rotationEffect(.degrees(collapsed ? 0 : 90))
-          .foregroundStyle(.secondary).frame(width: Zoom.px(10))
-        GroupIconView(icon: group.icon)
-        Text(group.name).font(.scaled(12, weight: .semibold)).lineLimit(1)
-        Spacer(minLength: Zoom.px(4))
-        HStack(spacing: Zoom.px(6)) {
-          if let wake = sharedWake { Label(SnoozePreset.wakeLabel(wake, now: now), systemImage: "moon.zzz") }
-          if collapsed, let status = Self.urgent(members) {
-            Image(systemName: status.icon).foregroundStyle(status.color).help(status.label).accessibilityLabel(status.label)
-          }
-          Text("\(members.count)").monospacedDigit().accessibilityLabel("\(members.count) threads")
+    HStack(spacing: Zoom.px(8)) {
+      Icon(.chevronDown, size: 12).rotationEffect(.degrees(collapsed ? -90 : 0)).foregroundStyle(Theme.mutedForeground)
+      GroupIconView(icon: group.icon)
+      Text(group.name).font(.scaled(14, weight: .medium)).lineLimit(1)
+        .foregroundStyle(Theme.foreground.opacity(active || hovered ? 1 : 0.75))
+        .frame(maxWidth: .infinity, alignment: .leading)
+      if hovered {
+        Menu { ThreadMenu { actions.groups } } label: {
+          Icon(.ellipsis, size: 14).foregroundStyle(Theme.mutedForeground)
+            .frame(width: Zoom.px(24), height: Zoom.px(24)).contentShape(Rectangle())
         }
-        .font(.scaled(11)).foregroundStyle(.secondary).fixedSize()
+        .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
+        .help("Group actions for \(group.name)").accessibilityLabel("Group actions for \(group.name)")
+      } else {
+        HStack(spacing: Zoom.px(6)) {
+          if let wake = sharedWake {
+            Icon(.alarmClock, size: 12)
+            Text(SnoozePreset.wakeLabel(wake, now: now))
+          }
+          if collapsed, let badge = Self.urgent(members) { ThreadBadgeIcon(badge: badge) } else { Text("\(members.count)").monospacedDigit() }
+        }
+        .font(.scaled(12)).foregroundStyle(SidebarTone.secondary).fixedSize()
       }
-      .frame(minHeight: Zoom.px(24))
-      .contentShape(Rectangle())
     }
-    .buttonStyle(.plain)
+    .padding(.leading, Zoom.px(6)).padding(.trailing, Zoom.px(10))
+    .frame(maxHeight: .infinity)
+    .background(hovered ? Theme.sidebarRowHover : .clear, in: RoundedRectangle(cornerRadius: Theme.radiusSmall))
+    .contentShape(Rectangle())
+    .padding(.top, Zoom.px(4))
+    .onHover { hovered = $0 }
+    .onTapGesture(perform: toggle)
+    .contextMenu { ThreadMenu { actions.groups } }
+    .accessibilityElement(children: .combine)
+    .accessibilityAddTraits(.isButton)
+    .accessibilityLabel("\(group.name), \(members.count) threads")
     .accessibilityHint(collapsed ? "Expands the group" : "Collapses the group")
   }
 
@@ -81,7 +97,7 @@ struct ThreadGroupHeading: View {
   }
 
   /// The member that needs the user most, as SidebarThreadGroup.tsx ranks them.
-  static func urgent(_ members: [ThreadRow]) -> (icon: String, color: Color, label: String)? {
+  static func urgent(_ members: [ThreadRow]) -> ThreadBadge? {
     let rank = { (row: ThreadRow) -> Int in
       switch row.status {
       case "input": 0
@@ -93,7 +109,7 @@ struct ThreadGroupHeading: View {
       default: row.unread ? 6 : 7
       }
     }
-    return members.min { rank($0) < rank($1) }.flatMap(RowStatus.glyph)
+    return members.min { rank($0) < rank($1) }.flatMap { ThreadBadge($0) }
   }
 }
 
@@ -112,25 +128,25 @@ struct ThreadGroupHeading: View {
     var status: [ThreadMenuItem] = []
     if section == .pinned {
       // Any pinned member, listed here or not, would bring the group back to Pinned.
-      status.append(run("unpin", "Unpin Group", "pin.slash", .unpin, state.members(of: group.id).filter {
+      status.append(run("unpin", "Unpin group", "pin.slash", .unpin, state.members(of: group.id).filter {
         state.environment($0.environment)?.shell($0.threadId)?["pinnedAt"].map { !$0.isNull } == true
       }))
     } else if section == .active || section == .working {
-      status.append(run("pin", "Pin Group", "pin", .pin, rows))
+      status.append(run("pin", "Pin group", "pin", .pin, rows))
     }
     if section == .settled {
-      status.append(run("reopen", "Reopen Group", "arrow.uturn.backward", .unsettle, rows))
+      status.append(run("reopen", "Reopen group", "arrow.uturn.backward", .unsettle, rows))
     } else {
-      status.append(run("settle", "Settle Group", "checkmark.circle", .settle, rows))
+      status.append(run("settle", "Settle group", "checkmark.circle", .settle, rows))
       if section == .snoozed {
-        status.append(run("wake", "Wake Group", "alarm", .unsnooze, rows))
+        status.append(run("wake", "Wake group", "alarm", .unsnooze, rows))
       } else if let model = rows.first.flatMap({ state.environment($0.environment) }) {
         let able = rows.filter { row in
           state.environment(row.environment)?.shell(row.threadId).map { Sidebar.canSnooze($0, now: Date()) } == true
         }
         if !able.isEmpty {
           status.append(
-            ThreadMenuItem(id: "snooze", title: "Snooze Group", icon: "moon.zzz", children: ThreadActions.snoozeItems(model) { until in
+            ThreadMenuItem(id: "snooze", title: "Snooze group", icon: "moon.zzz", children: ThreadActions.snoozeItems(model) { until in
               organiser.run(.snooze(until: until), able, state: state)
             } custom: {
               organiser.sheet = .snooze(able, title: group.name)
@@ -141,8 +157,8 @@ struct ThreadGroupHeading: View {
     return [
       newThread, status,
       [
-        ThreadMenuItem(id: "edit", title: "Edit Group…", icon: "pencil") { organiser.sheet = .editGroup(group) },
-        ThreadMenuItem(id: "ungroup", title: "Ungroup Threads…", icon: "rectangle.stack.badge.minus") {
+        ThreadMenuItem(id: "edit", title: "Edit group", icon: "pencil") { organiser.sheet = .editGroup(group) },
+        ThreadMenuItem(id: "ungroup", title: "Ungroup threads", icon: "rectangle.stack.badge.minus") {
           organiser.ungroup(group, state: state)
         },
       ],
@@ -168,9 +184,9 @@ struct ThreadGroupHeading: View {
     }
     guard let first = targets.first else { return [] }
     if targets.count > 1 {
-      return [ThreadMenuItem(id: "new", title: "New Thread in Group", icon: "square.and.pencil", children: targets)]
+      return [ThreadMenuItem(id: "new", title: "New thread in group", icon: "square.and.pencil", children: targets)]
     }
-    return [ThreadMenuItem(id: "new", title: "New Thread in Group", icon: "square.and.pencil", run: first.run)]
+    return [ThreadMenuItem(id: "new", title: "New thread in group", icon: "square.and.pencil", run: first.run)]
   }
 }
 
@@ -342,10 +358,10 @@ private struct GroupIconEditor: View {
       switch draft.kind {
       case .symbol:
         LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: Zoom.px(4)), count: 10), spacing: Zoom.px(4)) {
-          ForEach(GroupIcon.symbols.map(\.key), id: \.self) { name in
+          ForEach(GroupIcon.suggested, id: \.self) { name in
             let chosen = draft.symbol == name
             Button { draft.symbol = chosen ? nil : name } label: {
-              Image(systemName: GroupIcon.symbol(name)).font(.scaled(13)).foregroundStyle(GroupIcon.color(draft.color))
+              Icon(GroupIcon.glyph(name), size: 16).foregroundStyle(GroupIcon.color(draft.color))
                 .frame(width: Zoom.px(28), height: Zoom.px(28))
                 .background(chosen ? GroupIcon.color(draft.color).opacity(0.2) : .clear, in: RoundedRectangle(cornerRadius: Zoom.px(6)))
                 .contentShape(Rectangle())
