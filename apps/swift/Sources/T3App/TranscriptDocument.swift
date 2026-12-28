@@ -178,6 +178,7 @@ struct TranscriptDocument: NSViewRepresentable {
       scrollView.drawsBackground = false
       scrollView.contentView.drawsBackground = false
       scrollView.automaticallyAdjustsContentInsets = false
+      scrollView.contentView.automaticallyAdjustsContentInsets = false
       let clip = scrollView.contentView
       clip.postsBoundsChangedNotifications = true
       clip.postsFrameChangedNotifications = true
@@ -206,6 +207,9 @@ struct TranscriptDocument: NSViewRepresentable {
           top: next.layout.verticalPadding, left: 0,
           bottom: max(0, next.layout.verticalPadding - next.layout.spacing) + next.layout.bottomInset,
           right: 0)
+        // The clip view otherwise takes them at its next layout, and until then stops every
+        // scroll short of the end.
+        scrollView.contentView.contentInsets = scrollView.contentInsets
       }
       segmentsById = Dictionary(next.segments.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
       adjusting = true

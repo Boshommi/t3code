@@ -871,7 +871,7 @@ struct PreviewHost: ViewModifier {
           .shortcutAnchor("rightPanel")
           .overlay(alignment: .leading) {
             ZStack(alignment: .leading) {
-              Divider()
+              HStack { Divider() }
               if !maximized { resizeEdge }
             }
           }
