@@ -34,6 +34,11 @@ extension EnvironmentValues {
   private(set) static var open: [WebOverlay] = []
   private static var monitor: Any?
 
+  /// The window in use, for what no view presents.
+  static var front: NSWindow? {
+    WebGallery.window ?? NSApp.keyWindow?.root ?? NSApp.mainWindow ?? NSApp.windows.first { $0.isVisible && $0.canBecomeMain }
+  }
+
   /// Off while an operation must finish: Escape and clicks outside do nothing.
   var closable: Bool
   private let role: WebOverlayRole
@@ -47,10 +52,9 @@ extension EnvironmentValues {
   /// `source` is a view inside the window, or inside the dialog this one is nested in.
   init?(
     role: WebOverlayRole, width: CGFloat?, closable: Bool = true, in window: NSWindow, from source: NSView? = nil,
-    content: AnyView, environment: EnvironmentValues = EnvironmentValues(), onClose: @escaping () -> Void
+    content: AnyView, environment: EnvironmentValues? = nil, onClose: @escaping () -> Void
   ) {
-    var window = window
-    while let next = window.parent { window = next }
+    let window = window.root
     guard let frame = window.contentView?.superview else { return nil }
     (self.role, self.closable, self.onClose) = (role, closable, onClose)
     parent = source.flatMap { source in Self.open.last { source.isDescendant(of: $0.view) } }
@@ -88,23 +92,27 @@ extension EnvironmentValues {
     view.show()
   }
 
-  func update(content: AnyView, width: CGFloat?, environment: EnvironmentValues) {
-    var environment = environment
-    environment.webLineBreaks()
-    environment.webOverlayRole = role
-    environment.webOverlayModel = model
-    environment.webPopupSpace = WebPopupSpace()
-    environment.webPopupOpen = nil
-    environment.webCurrentColor = nil
-    environment.webJoin = .none
-    environment.isEnabled = true
-    environment.lineLimit = nil
-    environment.multilineTextAlignment = .leading
-    environment.webDismiss = WebDismissAction(owner: ObjectIdentifier(self)) { [weak self] in self?.onClose() }
+  /// Without an `environment` to pass on, the window's own appearance holds.
+  func update(content: AnyView, width: CGFloat?, environment given: EnvironmentValues?) {
+    let (role, model) = (role, model)
+    let dismiss = WebDismissAction(owner: ObjectIdentifier(self)) { [weak self] in self?.onClose() }
     hosting.rootView = AnyView(
       WebOverlayRoot(role: role, width: width, model: model, content: content)
         .shortcutHandlers([:], modal: true)
-        .environment(\.self, environment))
+        .transformEnvironment(\.self) { environment in
+          if let given { environment = given }
+          environment.webLineBreaks()
+          environment.webOverlayRole = role
+          environment.webOverlayModel = model
+          environment.webPopupSpace = WebPopupSpace()
+          environment.webPopupOpen = nil
+          environment.webCurrentColor = nil
+          environment.webJoin = .none
+          environment.isEnabled = true
+          environment.lineLimit = nil
+          environment.multilineTextAlignment = .leading
+          environment.webDismiss = dismiss
+        })
   }
 
   /// Takes it off the screen. Dismissing goes through `onClose`, whose owner then calls this.
@@ -168,6 +176,11 @@ extension EnvironmentValues {
     default: return false
     }
   }
+}
+
+extension NSWindow {
+  /// The window a popup belongs to in the end.
+  var root: NSWindow { parent?.root ?? self }
 }
 
 /// Key equivalents reach only the innermost overlay, so a dialog below cannot answer Return.
@@ -600,8 +613,7 @@ struct WebDialogClose: View {
   }
 
   private static func show(_ message: String, variant: WebButtonVariant, confirm: String) async -> Bool {
-    guard let window = NSApp.keyWindow ?? NSApp.mainWindow ?? NSApp.windows.first(where: { $0.isVisible && $0.canBecomeMain })
-    else { return false }
+    guard let window = WebOverlay.front else { return false }
     let copy = copy(message)
     var overlay: WebOverlay?
     let answer = await withCheckedContinuation { (waiting: CheckedContinuation<Bool, Never>) in

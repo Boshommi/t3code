@@ -214,7 +214,7 @@ struct WebTooltipBox<Content: View>: View {
 }
 
 /// `before:shadow-[0_1px…]` of popups: the bottom edge darker in light, the top one lighter in dark.
-private struct WebPopupEdge: View {
+struct WebPopupEdge: View {
   let radius: CGFloat
   @Environment(\.colorScheme) private var scheme
 

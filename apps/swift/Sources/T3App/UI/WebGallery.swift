@@ -1,7 +1,7 @@
 import AppKit
 import SwiftUI
 
-/// `T3_OPEN_GALLERY=<scene>` (1 or controls, fields, menus, floats, dialog, alert, sheet, layout, toast) opens a
+/// `T3_OPEN_GALLERY=<scene>` (1 or controls, fields, menus, floats, dialog, alert, sheet, layout, toast, confirm) opens a
 /// second window with every shared control, for comparing them with the web's; the snapshot writes it as `-w1`.
 enum WebGallery {
   @MainActor private(set) static var window: NSWindow?
@@ -13,6 +13,12 @@ enum WebGallery {
   }
 
   @MainActor private static func open(_ scene: String) {
+    // Over the app itself: the blur, the traffic lights and a toast above the dialog.
+    if scene == "confirm" {
+      WebToasts.show(.info, "Update available", timeout: nil)
+      Task { trace(await WebConfirm.ask("Delete this? It cannot be undone.", variant: .destructive)) }
+      return
+    }
     let window = KeyWindow(
       contentRect: NSRect(x: (NSScreen.main?.visibleFrame.minX ?? 0) + 20, y: 0, width: 1400, height: 900), styleMask: .borderless, backing: .buffered, defer: false)
     window.isReleasedWhenClosed = false
@@ -20,6 +26,8 @@ enum WebGallery {
     window.makeKeyAndOrderFront(nil)
     self.window = window
   }
+
+  @MainActor private static func trace(_ answer: Bool) { Debug.trace("confirmed \(answer)") }
 
   private final class KeyWindow: NSWindow {
     override var canBecomeKey: Bool { true }
@@ -37,6 +45,7 @@ enum WebGallery {
         case "floats": Floats()
         case "dialog", "alert", "sheet": Dialogs(scene: scene)
         case "toast": Toasts()
+        case "layout": Layouts()
         default: Controls()
         }
       }
@@ -224,6 +233,14 @@ enum WebGallery {
       }
       .buttonStyle(.web(.outline)).at(20, 20)
       WebSelect(selection: $letter, options: ["Alpha", "Beta", "Gamma"].map { .init($0, $0) }, fill: true).at(420, 20, width: 200)
+      if Debug.environment["T3_GALLERY_CLOSED"] != nil {
+        WebSelect(selection: $letter, options: (0..<80).map { .init("Option \($0)", "Option \($0)") }, fill: true).at(420, 400, width: 200)
+        WebButton("Ask", variant: .outline) {
+          Task {
+            WebGallery.trace(await WebConfirm.ask("Delete this? It cannot be undone.", variant: .destructive))
+          }
+        }.at(700, 400)
+      }
       WebCombobox(search: "Search branches...", isOpen: $third) {
         WebMenuPicker(selection: $branch, options: ["main", "develop", "feature/ui"].map { .init($0, $0) })
       } label: {
@@ -311,6 +328,72 @@ extension WebGallery {
             }
           }
         }
+    }
+  }
+
+  private struct Layouts: View {
+    private struct File: Identifiable {
+      let name, size: String
+      var id: String { name }
+    }
+    @State private var on = true
+    @State private var open = true
+    @State private var closed = false
+    private let callouts: [WebCalloutVariant] = [.default, .error, .info, .success, .warning]
+
+    var body: some View {
+      WebPageEmpty("No messages yet", icon: .inbox, description: "Send a message to start the conversation.") {
+        WebEmptyTiles {
+          WebEmptyTile("Projects", icon: .folder, description: "Add a folder")
+          WebEmptyTile("Branches", icon: .gitBranch, description: "Pick a branch")
+        }
+      }
+      .at(0, 30, width: 700)
+      WebEmpty("Nothing here", icon: .inbox, description: "Try another filter.") { WebButton("Reset", size: .sm) {} }
+        .at(700, 0, width: 700)
+      ForEach(callouts.indices, id: \.self) { index in
+        let y = 300 + CGFloat(index) * 76
+        if index % 2 == 1 {
+          WebCallout("Heads up", icon: .info, description: "Something to know about.", variant: callouts[index]) {
+            WebButton("Fix", variant: .outline, size: .xs) {}
+          }
+          .at(20, y, width: 440)
+        } else {
+          WebCallout("Heads up", icon: .info, description: "Something to know about.", variant: callouts[index])
+          .at(20, y, width: 440)
+        }
+      }
+      WebCallout(nil, icon: .triangleAlert, description: "Compact warning.", variant: .warning, compact: true).at(20, 690, width: 440)
+      WebTable(["Name", "Size"], rows: [File(name: "alpha.txt", size: "12 KB"), File(name: "beta.txt", size: "4 KB")]) { file in
+        Text(file.name)
+        Text(file.size)
+      }
+      .at(500, 300, width: 320)
+      VStack(alignment: .leading, spacing: 8) {
+        WebSkeleton().frame(width: 192, height: 16)
+        WebSkeleton(.card).frame(width: 192, height: 48)
+        WebSkeleton(.pill).frame(width: 80, height: 24)
+      }
+      .at(500, 440)
+      WebSectionHeader("Section", isExpanded: $open).at(500, 570, width: 300)
+      WebSectionHeader("Closed", isExpanded: $closed, tone: .accent).at(500, 610, width: 300)
+      WebList {
+        WebListRow("t3code", description: "~/projects/t3code", action: {}) { Icon(.folder) }
+        WebListRow("demo", description: "~/projects/demo", action: {}) { Icon(.folder) }
+      }
+      .at(500, 660, width: 300)
+      SettingsSection("General", description: "What this section is for.") {
+        SettingsToggleRow("Time format", description: "How this setting changes what you see in the app.", isOn: $on)
+        SettingsToggleRow("Word wrap", description: "How this setting changes what you see in the app.", isOn: $on) {}
+      }
+      .at(840, 300, width: 550)
+      // Too narrow for the control beside the text.
+      SettingsCard { SettingsToggleRow("Narrow", description: "The control goes below.", isOn: $on) }.at(840, 540, width: 300)
+      WebScrollArea(fade: true) {
+        VStack(alignment: .leading, spacing: 0) { ForEach(0..<30, id: \.self) { Text("Line \($0)").textStyle(.sm) } }
+          .frame(maxWidth: .infinity, alignment: .leading).padding(12)
+      }
+      .frame(height: 160).outline(Theme.border, radius: 8).at(1160, 540, width: 220)
     }
   }
 

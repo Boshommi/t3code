@@ -153,8 +153,7 @@ struct WebToast: Identifiable {
   // MARK: Window
 
   private func attach() {
-    let window = NSApp.keyWindow.map(Self.root) ?? NSApp.mainWindow ?? NSApp.windows.first { $0.isVisible && $0.canBecomeMain }
-    guard let frame = (WebGallery.window ?? window)?.contentView?.superview else { return }
+    guard let frame = WebOverlay.front?.contentView?.superview else { return }
     if host?.superview === frame { return }
     host?.removeFromSuperview()
     let host = WebToastHost(model: self)
@@ -181,8 +180,6 @@ struct WebToast: Identifiable {
     observers.forEach(NotificationCenter.default.removeObserver)
     observers = []
   }
-
-  private static func root(_ window: NSWindow) -> NSWindow { window.parent.map(root) ?? window }
 
   // MARK: Layout
 

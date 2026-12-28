@@ -120,8 +120,8 @@ extension EnvironmentValues {
   private mutating func setAvoidsOrphans(_ avoids: Bool)
 
   /// Fills each line of text as the browser does. SwiftUI moves a second word down rather than end on a single one.
-  mutating func webLineBreaks() {
-    if webCanSetOrphans { setAvoidsOrphans(false) }
+  mutating func webLineBreaks(pretty: Bool = false) {
+    if webCanSetOrphans { setAvoidsOrphans(pretty) }
   }
 }
 
@@ -130,7 +130,10 @@ private let webCanSetOrphans =
 
 extension View {
   /// Breaks lines of text where the browser does. For the root of a window or hosting view; popups and dialogs have it.
-  func webLineBreaks() -> some View { transformEnvironment(\.self) { $0.webLineBreaks() } }
+  /// `pretty` is the web's `text-pretty`, which does avoid a last line of one word.
+  func webLineBreaks(pretty: Bool = false) -> some View {
+    transformEnvironment(\.self) { $0.webLineBreaks(pretty: pretty) }
+  }
 
   /// A Lucide icon in a row of text: the web pulls in 2 px on both sides.
   func webIconInset() -> some View { padding(.horizontal, -Zoom.px(2)) }
