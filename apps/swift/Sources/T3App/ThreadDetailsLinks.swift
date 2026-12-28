@@ -482,7 +482,7 @@ private struct IssueRow: View {
       .accessibilityLabel("Issue \(displayKey): \(title)")
       HStack(spacing: Zoom.px(6)) {
         Text(displayKey).monospacedDigit().lineLimit(1)
-        IssueTrackerIcon(tracker: link["tracker"]?.string, size: 12)
+        IssueTrackerIcon(kind: link["tracker"]?.string ?? "", size: 12)
         status
       }
       .textStyle(.xs).foregroundStyle(Theme.mutedForeground)
@@ -513,7 +513,7 @@ private struct IssueRow: View {
       let names = people.compactMap { $0["name"]?.string ?? $0["login"]?.string }.formatted(.list(type: .and))
       HStack(spacing: Zoom.px(4)) {
         HStack(spacing: Zoom.px(-4)) {
-          ForEach(people.prefix(3).indices, id: \.self) { ActorAvatar(actor: people[$0]) }
+          ForEach(people.prefix(3).indices, id: \.self) { ActorAvatar(actor: people[$0], ringed: true) }
         }
         if people.count > 3 { Text("+\(people.count - 3)") }
       }
@@ -545,7 +545,7 @@ private struct IssueRow: View {
               Text(login).lineLimit(1)
             }
           }
-          IssueTrackerIcon(tracker: link["tracker"]?.string, size: 12)
+          IssueTrackerIcon(kind: link["tracker"]?.string ?? "", size: 12)
           Text(link["scope"]?.string ?? "").lineLimit(1)
           Spacer(minLength: 0)
           Text(IssueText.ago(issue?["updatedAt"]?.string ?? link["linkedAt"]?.string)).monospacedDigit().fixedSize()
@@ -554,41 +554,5 @@ private struct IssueRow: View {
       }
     }
     .frame(width: Zoom.px(304))
-  }
-}
-
-/// `issueTrackerPresentation(…).Icon`.
-struct IssueTrackerIcon: View {
-  let tracker: String?
-  var size: CGFloat = 12
-
-  var body: some View {
-    switch tracker {
-    case "linear": BrandIcon(.linear, size: size)
-    case "jira": BrandIcon(.jira, size: size)
-    case "github", "gitlab", "bitbucket", "azure-devops", "forgejo": GitHostIcon(provider: tracker, size: size)
-    default: Icon(.ticket, size: size)
-    }
-  }
-}
-
-/// `PullRequestActorAvatar`: the picture, or the first letter while there is none.
-struct ActorAvatar: View {
-  let actor: JSON
-  var size: CGFloat = 16
-
-  var body: some View {
-    let letter = Text(actor["login"]?.string?.prefix(1).uppercased() ?? "G").textStyle(.xs3, .medium).foregroundStyle(Theme.mutedForeground)
-    Group {
-      if let url = actor["avatarUrl"]?.string.flatMap(URL.init(string:)) {
-        AsyncImage(url: url) { $0.resizable().scaledToFill() } placeholder: { letter }
-      } else {
-        letter
-      }
-    }
-    .frame(width: Zoom.px(size), height: Zoom.px(size))
-    .background(Theme.muted).clipShape(Circle())
-    .overlay { Circle().inset(by: -Zoom.px(1)).strokeBorder(Theme.background, lineWidth: Zoom.px(1)) }
-    .accessibilityHidden(true)
   }
 }

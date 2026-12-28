@@ -75,8 +75,6 @@ struct WebInput<Trailing: View>: View {
   private let mono: Bool
   private let secure: Bool
   private let invalid: Bool
-  /// A spinner in the icon's place.
-  private let busy: Bool
   /// Another height than the size's, as an input group with its own border has.
   private let height: CGFloat?
   private let trailing: Trailing
@@ -382,7 +380,8 @@ struct WebTextArea: View {
       WebTextAreaView(
         text: $text, placeholder: placeholder, placeholderColor: Theme.ns(.mutedForeground).opacity(0.7), mono: false,
         inset: NSSize(width: Zoom.px(14), height: Zoom.px(4)), minimum: Zoom.px(CGFloat(rows ?? 2) * 20 - 8),
-        maximum: Zoom.px(248), fixed: nil, enabled: enabled, color: Theme.ns(.foreground), focus: { _ in }, onSubmit: onSubmit)
+        maximum: Zoom.px(248), fixed: nil, enabled: enabled, color: Theme.ns(.foreground),
+        style: .sm, highlight: nil, focus: { _ in }, onSubmit: onSubmit)
         .padding(.top, Zoom.px(8))
         .webDisabled(!enabled)
     } else {

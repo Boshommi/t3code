@@ -332,15 +332,7 @@ private struct ScheduledTaskRow: View {
 
   private var schedule: String {
     let next = task["nextRunAt"]?.string.flatMap(Sidebar.parse).map { Date(timeIntervalSince1970: $0 / 1000) }
-    return ScheduledTasks.scheduleLabel(
-      task["schedule"] ?? .null, zone: ScheduledTasks.zoneLabel(timeZone, at: next),
-      time: { text in
-        let parts = text.split(separator: ":").compactMap { Int($0) }
-        guard parts.count == 2, let date = Calendar.current.date(from: DateComponents(year: 2001, hour: parts[0], minute: parts[1]))
-        else { return text }
-        return ClientSettings.formatTime(date)
-      },
-      date: { IssueText.date($0) }, weekday: { Calendar.current.shortWeekdaySymbols[$0] })
+    return ScheduledTasksView.scheduleLabel(task["schedule"] ?? .null, timeZone: timeZone, nextRun: next)
   }
 
   private var next: String {
@@ -538,5 +530,20 @@ private struct WebhookDeliveryRow: View {
       .contentShape(Rectangle())
     }
     .buttonStyle(.webBare).webPointer().onHover { hovering = $0 }
+  }
+}
+
+extension ScheduledTasksView {
+  /// When a task runs, in the reader's clock.
+  static func scheduleLabel(_ schedule: JSON, timeZone: String?, nextRun: Date?) -> String {
+    ScheduledTasks.scheduleLabel(
+      schedule, zone: ScheduledTasks.zoneLabel(timeZone, at: nextRun),
+      time: { text in
+        let parts = text.split(separator: ":").compactMap { Int($0) }
+        guard parts.count == 2, let date = Calendar.current.date(from: DateComponents(year: 2001, hour: parts[0], minute: parts[1]))
+        else { return text }
+        return ClientSettings.formatTime(date)
+      },
+      date: { IssueText.date($0) }, weekday: { Calendar.current.shortWeekdaySymbols[$0] })
   }
 }
