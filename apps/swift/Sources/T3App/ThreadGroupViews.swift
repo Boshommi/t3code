@@ -1,15 +1,8 @@
 import SwiftUI
 import T3Core
 
-/// contracts `ProjectIconColor` and the glyphs `ThreadGroupIconEditor` suggests.
+/// contracts `ProjectIconColor` and a saved glyph.
 @MainActor enum GroupIcon {
-  static let colors = ProjectIconColor.names
-  static let suggested = [
-    "folder-code", "bug", "git-pull-request", "git-branch", "terminal", "code-xml", "list-todo", "calendar", "kanban", "briefcase",
-    "target", "flag", "star", "heart", "rocket", "sparkles", "zap", "bot", "database", "server", "globe", "cloud", "layers", "blocks",
-    "message-square", "users", "mail", "book-open", "palette", "lightbulb",
-  ]
-
   static func color(_ name: String?) -> Color {
     name.map(ProjectIconColor.color) ?? .secondary
   }
@@ -124,7 +117,7 @@ struct ThreadGroupHeading: View {
   var groups: [[ThreadMenuItem]] {
     let organiser = ThreadOrganiser.shared
     let run = { (id: String, title: String, icon: Lucide, action: ThreadAction, rows: [ThreadRow]) in
-      ThreadMenuItem(id: id, title: title, icon: icon) { organiser.run(action, rows, state: state) }
+      ThreadMenuItem(id: id, title: title, icon: icon) { organiser.run(action, rows, group: group, state: state) }
     }
     var status: [ThreadMenuItem] = []
     if section == .pinned {
@@ -150,7 +143,7 @@ struct ThreadGroupHeading: View {
             ThreadMenuItem(id: "snooze", title: "Snooze group", icon: .clock, children: ThreadActions.snoozeItems(model) { until in
               organiser.run(.snooze(until: until), able, state: state)
             } custom: {
-              organiser.sheet = .snooze(able, title: group.name)
+              organiser.sheet = .snooze(able)
             }))
         }
       }
@@ -160,7 +153,7 @@ struct ThreadGroupHeading: View {
       [
         ThreadMenuItem(id: "edit", title: "Edit group", icon: .pencil) { organiser.sheet = .editGroup(group) },
         ThreadMenuItem(id: "ungroup", title: "Ungroup threads", icon: .ungroup) {
-          organiser.ungroup(group, state: state)
+          organiser.sheet = .ungroup(group)
         },
       ],
     ].filter { !$0.isEmpty }
@@ -188,205 +181,5 @@ struct ThreadGroupHeading: View {
       return [ThreadMenuItem(id: "new", title: "New thread in group", icon: .squarePen, children: targets)]
     }
     return [ThreadMenuItem(id: "new", title: "New thread in group", icon: .squarePen, run: first.run)]
-  }
-}
-
-/// ThreadGroupDialog.tsx "Add to group": pick a group or type a new one's name.
-struct ThreadGroupPicker: View {
-  let state: AppState
-  let rows: [ThreadRow]
-  let close: () -> Void
-  @State private var name = ""
-  @State private var draft = GroupIconDraft(icon: nil)
-  @State private var selected: String?
-
-  private var groups: [ThreadGroup] {
-    let current = rows.count == 1 ? rows[0].group?.id : nil
-    return state.joinableGroups.filter { group in
-      group.id != current && (name.isEmpty || group.name.localizedStandardContains(name.trimmingCharacters(in: .whitespaces)))
-    }
-  }
-
-  /// A name an existing group has joins that group instead of making a second one.
-  private var target: ThreadGroup? {
-    if let selected, let group = state.joinableGroups.first(where: { $0.id == selected }) { return group }
-    guard let name = ThreadGroups.name(name) else { return nil }
-    if let match = state.joinableGroups.first(where: { $0.name.caseInsensitiveCompare(name) == .orderedSame }) { return match }
-    guard case .some(let icon) = draft.icon else { return nil }
-    return ThreadGroup(id: UUID().uuidString.lowercased(), name: name, icon: icon)
-  }
-
-  var body: some View {
-    let isNew = selected == nil && !name.isEmpty && target.map { group in !state.joinableGroups.contains { $0.id == group.id } } ?? true
-    VStack(alignment: .leading, spacing: Zoom.px(12)) {
-      Text("Add to group").font(.ui(.headline))
-      TextField("Find or create a group", text: $name).textFieldStyle(.roundedBorder)
-        .onChange(of: name) { selected = nil }
-        .onSubmit(save)
-      if !groups.isEmpty {
-        List(groups, selection: $selected) { group in
-          HStack(spacing: Zoom.px(8)) {
-            GroupIconView(icon: group.icon)
-            Text(group.name).lineLimit(1)
-          }
-          .tag(group.id)
-        }
-        .listStyle(.bordered)
-        .frame(height: min(Zoom.px(200), CGFloat(groups.count) * Zoom.px(28) + Zoom.px(12)))
-      }
-      if isNew, ThreadGroups.name(name) != nil {
-        Text("New group “\(ThreadGroups.name(name) ?? "")”").font(Theme.Text.xs).foregroundStyle(.secondary)
-        GroupIconEditor(draft: $draft)
-      }
-      DialogButtons(verb: isNew && !name.isEmpty ? "Create Group" : "Add", enabled: target != nil, cancel: close, save: save)
-    }
-    .padding(Zoom.px(20))
-    .frame(width: Zoom.px(380))
-  }
-
-  private func save() {
-    guard let group = target else { return }
-    close()
-    Task { await state.setGroup(group, for: rows) }
-  }
-}
-
-/// ThreadGroupDialog.tsx "Edit group": name, icon and color.
-struct ThreadGroupEditor: View {
-  let state: AppState
-  let group: ThreadGroup
-  let close: () -> Void
-  @State private var name: String
-  @State private var draft: GroupIconDraft
-
-  init(state: AppState, group: ThreadGroup, close: @escaping () -> Void) {
-    self.state = state
-    self.group = group
-    self.close = close
-    _name = State(initialValue: group.name)
-    _draft = State(initialValue: GroupIconDraft(icon: group.icon))
-  }
-
-  private var edited: ThreadGroup? {
-    guard let name = ThreadGroups.name(name), case .some(let icon) = draft.icon else { return nil }
-    return ThreadGroup(id: group.id, name: name, icon: icon)
-  }
-
-  var body: some View {
-    VStack(alignment: .leading, spacing: Zoom.px(12)) {
-      VStack(alignment: .leading, spacing: Zoom.px(4)) {
-        Text("Edit group").font(.ui(.headline))
-        Text("Change the group's name, icon, and color.").font(Theme.Text.xs).foregroundStyle(Theme.InSidebar.mutedForeground)
-      }
-      TextField("Name", text: $name).textFieldStyle(.roundedBorder).onSubmit(save)
-      GroupIconEditor(draft: $draft)
-      DialogButtons(verb: "Save", enabled: edited != nil, cancel: close, save: save)
-    }
-    .padding(Zoom.px(20))
-    .frame(width: Zoom.px(380))
-  }
-
-  private func save() {
-    guard let edited else { return }
-    close()
-    Task { await state.editGroup(group, to: edited) }
-  }
-}
-
-private struct DialogButtons: View {
-  let verb: String
-  let enabled: Bool
-  let cancel: () -> Void
-  let save: () -> Void
-
-  var body: some View {
-    HStack {
-      Spacer()
-      Button("Cancel", role: .cancel, action: cancel).keyboardShortcut(.cancelAction)
-      Button(verb, action: save).keyboardShortcut(.defaultAction).disabled(!enabled)
-    }
-  }
-}
-
-struct GroupIconDraft {
-  enum Kind: Hashable { case symbol, emoji, letters }
-  var kind = Kind.symbol
-  var color = "blue"
-  var symbol: String?
-  var emoji = ""
-  var letters = ""
-  private let original: JSON?
-
-  init(icon: JSON?) {
-    original = icon
-    color = icon?["color"]?.string ?? "blue"
-    switch icon?["kind"]?.string {
-    case "emoji":
-      kind = .emoji
-      emoji = icon?["emoji"]?.string ?? ""
-    case "monogram":
-      kind = .letters
-      letters = icon?["text"]?.string ?? ""
-    default: symbol = icon?["name"]?.string
-    }
-  }
-
-  /// `.some(nil)` is a group without an icon; nil means what was typed is not valid.
-  var icon: JSON?? {
-    switch kind {
-    case .symbol:
-      return .some(symbol.map { ["kind": "lucide", "name": .string($0), "color": .string(color)] })
-    case .emoji:
-      if original?["emoji"]?.string == emoji { return .some(original) }
-      return ThreadGroups.emoji(emoji).map { .some(["kind": "emoji", "emoji": .string($0)]) }
-    case .letters:
-      return ThreadGroups.monogram(letters).map { .some(["kind": "monogram", "text": .string($0), "color": .string(color)]) }
-    }
-  }
-}
-
-private struct GroupIconEditor: View {
-  @Binding var draft: GroupIconDraft
-
-  var body: some View {
-    VStack(alignment: .leading, spacing: Zoom.px(10)) {
-      Picker("Icon", selection: $draft.kind) {
-        Text("Icon").tag(GroupIconDraft.Kind.symbol)
-        Text("Emoji").tag(GroupIconDraft.Kind.emoji)
-        Text("Letters").tag(GroupIconDraft.Kind.letters)
-      }
-      .pickerStyle(.segmented).labelsHidden()
-      switch draft.kind {
-      case .symbol:
-        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: Zoom.px(4)), count: 10), spacing: Zoom.px(4)) {
-          ForEach(GroupIcon.suggested, id: \.self) { name in
-            let chosen = draft.symbol == name
-            Button { draft.symbol = chosen ? nil : name } label: {
-              Icon(GroupIcon.glyph(name), size: 16).foregroundStyle(GroupIcon.color(draft.color))
-                .frame(width: Zoom.px(28), height: Zoom.px(28))
-                .background(chosen ? GroupIcon.color(draft.color).opacity(0.2) : .clear, in: rounded(Zoom.px(6)))
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain).help(name).accessibilityLabel(name)
-            .accessibilityAddTraits(chosen ? .isSelected : [])
-          }
-        }
-      case .emoji: TextField("One emoji", text: $draft.emoji).textFieldStyle(.roundedBorder)
-      case .letters: TextField("One or two letters", text: $draft.letters).textFieldStyle(.roundedBorder)
-      }
-      if draft.kind != .emoji {
-        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: Zoom.px(4)), count: 9), spacing: Zoom.px(6)) {
-          ForEach(GroupIcon.colors, id: \.self) { name in
-            Button { draft.color = name } label: {
-              Circle().fill(GroupIcon.color(name)).frame(width: Zoom.px(18), height: Zoom.px(18))
-                .overlay { Circle().strokeBorder(Theme.InSidebar.foreground.opacity(draft.color == name ? 0.8 : 0.1), lineWidth: draft.color == name ? 2 : 1) }
-                .contentShape(Circle())
-            }
-            .buttonStyle(.plain).help(name.capitalized).accessibilityLabel(name.capitalized)
-            .accessibilityAddTraits(draft.color == name ? .isSelected : [])
-          }
-        }
-      }
-    }
   }
 }

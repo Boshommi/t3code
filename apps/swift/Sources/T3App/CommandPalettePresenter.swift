@@ -8,6 +8,8 @@ enum PaletteIntent {
   case root
   case newThreadIn
   case changeTheme
+  /// ThreadProjectPicker.tsx.
+  case moveThread(ThreadRow)
 }
 
 /// The palette's query, page stack and highlight, kept outside the view so
@@ -77,6 +79,7 @@ enum PaletteIntent {
       case .root: nil
       case .newThreadIn: catalog.newThreadPage
       case .changeTheme: catalog.themePage
+      case .moveThread(let row): catalog.movePage(row)
       }
     if isOpen {
       session.reset(page)
@@ -86,7 +89,7 @@ enum PaletteIntent {
       let frame = window.contentView?.superview else { return }
     session.reset(page)
     // A fresh root opens with its first row highlighted; a direct-open page does not (`highlightClearedRef`).
-    session.highlighted = page == nil ? catalog.actionItems.first?.id : nil
+    session.highlighted = page == nil ? catalog.actionItems.first?.id : page?.standsAlone == true ? page?.groups.first?.items.first?.id : nil
     restoreTo = Self.owner(of: window.firstResponder)
 
     let overlay = PaletteOverlayView(frame: frame.bounds)

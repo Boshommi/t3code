@@ -88,6 +88,42 @@ import T3Core
     PalettePage(id: "new-thread-in", icon: .squarePen, groups: [PaletteGroup(id: "projects", label: "Projects", items: newThreadItems)])
   }
 
+  /// Every other project on the thread's machine, and "No project".
+  func movePage(_ row: ThreadRow) -> PalettePage {
+    let model = state.environment(row.environment)
+    let shell = model?.shell(row.threadId) ?? .null
+    let place = location(row.environment)
+    let move = { (target: ThreadOrganise.Destination, title: String) in
+      PaletteItem.Action.run {
+        perform {
+          Task {
+            guard let model else { return }
+            if await model.organise("threads.moveWorkspace", ThreadOrganise.moveWorkspace(threadId: row.threadId, to: target)) != nil {
+              WebToasts.show(.success, "Thread moved", description: title)
+            } else {
+              WebToasts.show(.error, "Could not change the workspace.", description: model.actionError, stacked: true)
+            }
+          }
+        }
+      }
+    }
+    let projects = state.sidebar.flatMap(\.members).filter { $0.environment == row.environment }.compactMap { project($0) }
+      .filter { model?.isScratch($0) != true && ThreadOrganise.canMove(shell, to: $0) }
+    var items = projects.map { project in
+      let title = project["title"]?.string ?? ""
+      let root = project["workspaceRoot"]?.string ?? ""
+      return PaletteItem(
+        id: "move:\(project.id ?? "")", title: title, subtitle: .location(remote: place.remote, label: place.label, path: root),
+        icon: .project(title), searchTerms: [title, root], action: move(.project(project.id ?? ""), title))
+    }
+    if let model, !(row.projectId.map { model.isScratch(model.project($0)) } ?? false) {
+      items.append(PaletteItem(id: "move:none", title: "No project", icon: .symbol(.messageSquareDashed), searchTerms: ["no project", "without project", "none"], action: move(.scratch, "No project")))
+    }
+    return PalettePage(
+      id: "move-thread", icon: .folder, groups: items.isEmpty ? [] : [PaletteGroup(id: "projects", label: "Projects", items: items)],
+      placeholder: "Move to project…", verb: "Move", note: "Files don't move", empty: "No matching projects.")
+  }
+
   /// Search results for projects: open the latest thread, else start one.
   var projectSearchItems: [PaletteItem] {
     projectEntries.map { entry in

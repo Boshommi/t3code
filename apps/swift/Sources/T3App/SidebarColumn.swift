@@ -98,7 +98,7 @@ private struct ScopeButton: View {
     }
     .buttonStyle(.plain)
     .onHover { hovered = $0 }
-    .help(label).accessibilityLabel(label)
+    .webTooltip(label, describes: false).accessibilityLabel(label)
   }
 
   private var label: String { scoped.isEmpty ? "Projects" : "Projects: \(scoped.map(\.title).joined(separator: ", "))" }
@@ -125,6 +125,6 @@ private struct ScopeChip: View {
     }
     .buttonStyle(.plain)
     .onHover { hovered = $0 }
-    .help("Show all projects").accessibilityLabel("Show all projects")
+    .webTooltip("Show all projects", describes: false).accessibilityLabel("Show all projects")
   }
 }

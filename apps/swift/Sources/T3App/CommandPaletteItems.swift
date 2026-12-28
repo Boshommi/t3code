@@ -100,6 +100,13 @@ struct PalettePage {
   let id: String
   let icon: Lucide
   let groups: [PaletteGroup]
+  var placeholder = "Search..."
+  var verb = "Select"
+  /// At the footer's end.
+  var note: String?
+  /// Set for a picker of its own, with no way back to the whole palette: what it says without a match.
+  var empty: String?
+  var standsAlone: Bool { empty != nil }
 }
 
 /// CommandPalette.logic.ts `filterCommandPaletteGroups` and its ranking.

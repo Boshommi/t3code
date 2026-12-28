@@ -174,7 +174,7 @@ struct WebLabel: View {
   init(_ title: String) { self.title = title }
 
   var body: some View {
-    Text(title).textStyle(.sm, .medium).foregroundStyle(Theme.foreground)
+    Text(title).textStyle(.sm.leading(16), .medium).foregroundStyle(Theme.foreground)
   }
 }
 

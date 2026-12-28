@@ -19,7 +19,7 @@ struct SidebarIconButton: View {
     }
     .buttonStyle(BareButtonStyle())
     .onHover { hovered = $0 }
-    .help(label)
+    .webTooltip(label, describes: false)
     .accessibilityLabel(label)
   }
 }

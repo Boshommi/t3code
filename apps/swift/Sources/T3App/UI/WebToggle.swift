@@ -88,6 +88,7 @@ struct WebToggle: View {
     @Environment(\.isFocused) private var focused
     @Environment(\.colorScheme) private var scheme
     @Environment(\.webJoin) private var join
+    @Environment(\.webFill) private var fill
 
     var body: some View {
       let metrics = style.size.metrics
@@ -99,7 +100,7 @@ struct WebToggle: View {
         .lineLimit(1)
         .padding(.leading, Zoom.px(variant == .pill ? 13 : metrics.padding) - (join.hasLeading ? 1 : 0))
         .padding(.trailing, Zoom.px(variant == .pill ? 13 : metrics.padding) - (join.hasTrailing ? 1 : 0))
-        .frame(minWidth: style.size == .segmented ? nil : height, minHeight: height, maxHeight: height)
+        .frame(minWidth: style.size == .segmented ? nil : height, maxWidth: fill ? .infinity : nil, minHeight: height, maxHeight: height)
         .background { background(shape) }
         .overlay { if focused { WebFocusRing(shape: shape) } }
         .contentShape(Rectangle())
@@ -175,6 +176,8 @@ struct WebToggleGroup<Value: Hashable>: View {
   var size: WebToggleSize?
   /// Shows only the icons; the titles stay as accessibility labels.
   var iconsOnly = false
+  /// The options share the width offered.
+  var fill = false
 
   var body: some View {
     let size = size ?? (variant == .segmented ? .segmented : .default)
@@ -188,7 +191,8 @@ struct WebToggleGroup<Value: Hashable>: View {
     }
     .padding(variant == .segmented ? Zoom.px(2) : 0)
     .background { if variant == .segmented { WebShape(radius: Zoom.px(8)).fill(Theme.input.opacity(0.4)) } }
-    .fixedSize()
+    .environment(\.webFill, fill)
+    .fixedSize(horizontal: !fill, vertical: true)
   }
 
   @ViewBuilder private func toggle(_ option: WebOption<Value>, size: WebToggleSize) -> some View {

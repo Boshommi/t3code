@@ -80,7 +80,7 @@ struct ThreadMenuItem: Identifiable {
         ThreadMenuItem(id: "snooze", title: "Snooze", icon: .clock, disabled: !Sidebar.canSnooze(shell, now: Date()), children: Self.snoozeItems(model) { until in
           organiser.run(.snooze(until: until), [row], state: state)
         } custom: {
-          organiser.sheet = .snooze([row], title: row.title)
+          organiser.sheet = .snooze([row])
         }))
     }
     var settle =
@@ -135,7 +135,7 @@ struct ThreadMenuItem: Identifiable {
       items.append(
         ThreadMenuItem(
           id: "move", title: "Move to project…", icon: .folder, terms: ["move", "project"], disabled: Sidebar.isRunning(shell)
-        ) { organiser.sheet = .move(row, first: nil) })
+        ) { CommandPalettePresenter.shared.present(.moveThread(row), state: state) })
     }
     if model.canTurnIntoProject(row) {
       items.append(
@@ -234,7 +234,7 @@ struct ThreadMenuItem: Identifiable {
         SidebarModel.shared.picked = []
         organiser.run(.snooze(until: $0), able, state: state)
       } custom: {
-        organiser.sheet = .snooze(able, title: "\(able.count) threads")
+        organiser.sheet = .snooze(able)
       }))
     }
     let open = rows.filter { $0.section != .settled }

@@ -442,7 +442,7 @@ private struct SnoozeButton: View {
           }
         }
         WebMenuDivider()
-        WebMenuItem("Custom…") { ThreadOrganiser.shared.sheet = .snooze([thread], title: thread.title) }
+        WebMenuItem("Custom…") { ThreadOrganiser.shared.sheet = .snooze([thread]) }
       }
     } label: {
       Icon(.clock, size: 12).foregroundStyle(hovered || isOpen ? Theme.InSidebar.foreground : Theme.InSidebar.mutedForeground)

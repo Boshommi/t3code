@@ -20,6 +20,8 @@ enum WebJoin: Equatable {
 
 extension EnvironmentValues {
   @Entry var webJoin = WebJoin.none
+  /// Set by a `WebToggleGroup` whose options share its width.
+  @Entry var webFill = false
   /// Set on a popup's trigger: whether it is open. A trigger keeps its hover look while open and does not shrink when pressed.
   @Entry var webPopupOpen: Bool?
   /// CSS `currentColor`, for views that cannot read the foreground style (`WebSpinner`).

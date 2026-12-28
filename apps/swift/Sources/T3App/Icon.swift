@@ -23,6 +23,7 @@ struct Lucide: Hashable, Sendable {
   }
 
   private static let outlines = index(LucideData.outlines)
+  static let allNames = outlines.keys.sorted()
   private static let aliases = index(LucideData.aliases).mapValues(String.init)
   private static let parsed = Mutex<[String: Outline]>([:])
 

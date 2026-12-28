@@ -139,29 +139,27 @@ extension AppState {
   enum Sheet: Identifiable {
     case addToGroup([ThreadRow])
     case editGroup(ThreadGroup)
-    case move(ThreadRow, first: String?)
-    case snooze([ThreadRow], title: String)
+    case ungroup(ThreadGroup)
+    case snooze([ThreadRow])
+
+    var width: CGFloat {
+      switch self {
+      case .editGroup: 544
+      default: 448
+      }
+    }
 
     var id: String {
       switch self {
       case .addToGroup(let rows): "add-\(rows.first?.id ?? "")"
       case .editGroup(let group): "edit-\(group.id)"
-      case .move(let row, _): "move-\(row.id)"
-      case .snooze(let rows, _): "snooze-\(rows.first?.id ?? "")"
+      case .ungroup(let group): "ungroup-\(group.id)"
+      case .snooze(let rows): "snooze-\(rows.first?.id ?? "")"
       }
     }
   }
 
-  struct Confirmation {
-    let title: String
-    let message: String
-    let verb: String
-    var destructive = false
-    let run: () -> Void
-  }
-
   var sheet: Sheet?
-  var confirmation: Confirmation?
 
   /// Edits the title in the sidebar's row, which shows even in a closed shelf meanwhile.
   func rename(_ row: ThreadRow) {
@@ -171,42 +169,38 @@ extension AppState {
     sidebar.renaming = row.id
   }
 
-  /// Runs an action, asking first where Settings → General says to.
-  func run(_ action: ThreadAction, _ rows: [ThreadRow], state: AppState) {
-    let perform = {
-      Task { for row in rows { await state.environment(row.environment)?.perform(action, threadId: row.threadId) } }
-    }
-    let name = rows.count == 1 ? "“\(rows[0].title)”" : "\(rows.count) threads"
-    switch action {
-    case .archive where ClientSettings.confirmThreadArchive:
-      confirmation = Confirmation(title: "Archive \(name)?", message: "", verb: "Archive") { _ = perform() }
-    case .unpin where ClientSettings.confirmThreadUnpin:
-      confirmation = Confirmation(title: "Unpin \(name)?", message: "", verb: "Unpin") { _ = perform() }
-    case .delete where ClientSettings.confirmThreadDelete:
-      confirmation = Confirmation(
-        title: "Delete \(name)?", message: "The thread and its history are removed. This cannot be undone.", verb: "Delete",
-        destructive: true
-      ) { _ = perform() }
-    default: _ = perform()
+  /// Runs an action, asking first where Settings → General says to. `group` names the group all `rows` belong to.
+  func run(_ action: ThreadAction, _ rows: [ThreadRow], group: ThreadGroup? = nil, state: AppState) {
+    Task {
+      if let question = Self.question(action, rows, group: group) {
+        let destructive = if case .delete = action { true } else { false }
+        guard await WebConfirm.ask(question, variant: destructive ? .destructive : .default) else { return }
+      }
+      for row in rows { await state.environment(row.environment)?.perform(action, threadId: row.threadId) }
     }
   }
 
-  func ungroup(_ group: ThreadGroup, state: AppState) {
-    confirmation = Confirmation(
-      title: "Ungroup “\(group.name)”?", message: "Threads stay in their current lists.", verb: "Ungroup"
-    ) {
-      Task { await state.setGroup(nil, for: state.members(of: group.id)) }
+  private static func question(_ action: ThreadAction, _ rows: [ThreadRow], group: ThreadGroup?) -> String? {
+    let many = "\(rows.count) threads"
+    let one = rows.count == 1 ? "thread \"\(rows[0].title)\"" : nil
+    switch action {
+    case .archive where ClientSettings.confirmThreadArchive: return "Archive \(one ?? many)?"
+    case .unpin where ClientSettings.confirmThreadUnpin:
+      if let group { return "Unpin group \"\(group.name)\"?\nThis will move the group's threads out of your pinned section." }
+      return "Unpin \(one ?? many)?\nThis will move \(one == nil ? "these threads" : "the thread") out of your pinned section."
+    case .delete where ClientSettings.confirmThreadDelete:
+      return "Delete \(one ?? many)?\nThis permanently clears conversation history for \(one == nil ? "these threads" : "this thread")."
+    default: return nil
     }
   }
 
   func turnIntoProject(_ row: ThreadRow, state: AppState) {
-    confirmation = Confirmation(
-      title: "Turn “\(row.title)” into a project?", message: "Its folder becomes a new project, and the thread moves there.",
-      verb: "Turn into Project"
-    ) {
-      Task {
-        await state.environment(row.environment)?
-          .organise("projects.createFromThread", ThreadOrganise.createProject(fromThread: row.threadId))
+    Task {
+      guard let model = state.environment(row.environment) else { return }
+      if await model.organise("projects.createFromThread", ThreadOrganise.createProject(fromThread: row.threadId)) != nil {
+        WebToasts.show(.success, "Project created", description: row.title)
+      } else {
+        WebToasts.show(.error, "Could not turn thread into a project", description: model.actionError, stacked: true)
       }
     }
   }
@@ -232,8 +226,8 @@ struct ThreadOrganiserDialogs: ViewModifier {
     switch name {
     case "group": organiser.sheet = .addToGroup([row])
     case "edit-group": organiser.sheet = (row.group ?? state.joinableGroups.first).map { .editGroup($0) }
-    case "move": organiser.sheet = .move(row, first: nil)
-    case "snooze": organiser.sheet = .snooze([row], title: row.title)
+    case "move": CommandPalettePresenter.shared.present(.moveThread(row), state: state)
+    case "snooze": organiser.sheet = .snooze([row])
     case "recent": RecentThreadSwitcher.shared.preview(state)
     default: break
     }
@@ -242,35 +236,15 @@ struct ThreadOrganiserDialogs: ViewModifier {
   @MainActor private static var opened = false
 
   func body(content: Content) -> some View {
-    let confirmation = organiser.confirmation
     content
       .task(id: state.selectionTag) { openForDebugging() }
-      .sheet(item: $organiser.sheet) { sheet in
-        let close = { organiser.sheet = nil }
+      .webDialog(item: $organiser.sheet, width: organiser.sheet?.width ?? 512) { sheet in
         switch sheet {
-        case .addToGroup(let rows): ThreadGroupPicker(state: state, rows: rows, close: close)
-        case .editGroup(let group): ThreadGroupEditor(state: state, group: group, close: close)
-        case .move(let row, let first): MoveThreadSheet(state: state, row: row, first: first, close: close)
-        case .snooze(let rows, let title):
-          CustomSnoozeSheet(
-            title: title,
-            snooze: { until in
-              close()
-              organiser.run(.snooze(until: until), rows, state: state)
-            },
-            cancel: close)
+        case .addToGroup(let rows): AddToGroupDialog(state: state, rows: rows)
+        case .editGroup(let group): EditGroupDialog(state: state, group: group)
+        case .ungroup(let group): UngroupDialog(state: state, group: group)
+        case .snooze(let rows): CustomSnoozeDialog { until in organiser.run(.snooze(until: until), rows, state: state) }
         }
-      }
-      .confirmationDialog(
-        confirmation?.title ?? "",
-        isPresented: Binding(get: { organiser.confirmation != nil }, set: { if !$0 { organiser.confirmation = nil } })
-      ) {
-        Button(confirmation?.verb ?? "Continue", role: confirmation?.destructive == true ? .destructive : nil) {
-          confirmation?.run()
-          organiser.confirmation = nil
-        }
-      } message: {
-        if let message = confirmation?.message, !message.isEmpty { Text(message) }
       }
   }
 }

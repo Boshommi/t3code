@@ -23,6 +23,7 @@ extension EnvironmentValues {
   /// Dialogs opened from inside this one, which push it back.
   fileprivate(set) var nested = 0
   @ObservationIgnored var hasDefaultAction = false
+  @ObservationIgnored var focusesField = false
   /// The box itself, from the window's top left; a click beside it is one outside.
   @ObservationIgnored fileprivate var frame = CGRect.zero
 }
@@ -87,7 +88,7 @@ extension EnvironmentValues {
     DispatchQueue.main.async { [weak self] in
       guard let self else { return }
       model.shown = true
-      if view.window?.firstResponder === view, !model.hasDefaultAction { focusField() }
+      if view.window?.firstResponder === view, model.focusesField || !model.hasDefaultAction { focusField() }
     }
     view.show()
   }
@@ -453,6 +454,7 @@ struct WebDialog<Panel: View, Footer: View>: View {
   enum FooterStyle { case `default`, bare }
 
   let title: String?
+  private var titleIcon: Lucide?
   let description: Text?
   let showsClose: Bool?
   let footerStyle: FooterStyle
@@ -474,6 +476,13 @@ struct WebDialog<Panel: View, Footer: View>: View {
   ) {
     (self.title, self.description, self.showsClose, self.footerStyle) = (title, description, showsClose, footerStyle)
     (self.panel, self.footer) = (panel(), footer())
+  }
+
+  /// An icon before the title.
+  func titleIcon(_ icon: Lucide) -> Self {
+    var copy = self
+    copy.titleIcon = icon
+    return copy
   }
 
   private var hasPanel: Bool { Panel.self != EmptyView.self }
@@ -501,7 +510,10 @@ struct WebDialog<Panel: View, Footer: View>: View {
   private var header: some View {
     VStack(alignment: .leading, spacing: Zoom.px(8)) {
       if let title {
-        Text(title).textStyle(.xl.leading(times: TextStyle.snug), .semibold).accessibilityAddTraits(.isHeader)
+        HStack(spacing: Zoom.px(8)) {
+          if let titleIcon { Icon(titleIcon, size: 16) }
+          Text(title).textStyle(.xl.leading(times: TextStyle.snug), .semibold).accessibilityAddTraits(.isHeader)
+        }
       }
       if let description { description.textStyle(.sm).foregroundStyle(Theme.mutedForeground) }
     }
@@ -595,6 +607,17 @@ struct WebDialogClose: View {
   var body: some View { WebButton(title, variant: variant) { dismiss() } }
 }
 
+extension View {
+  /// `autoFocus` on a dialog's first text field, also when it has a `WebDialogAction`.
+  func webAutoFocus() -> some View { modifier(WebAutoFocus()) }
+}
+
+private struct WebAutoFocus: ViewModifier {
+  @Environment(\.webOverlayModel) private var model
+
+  func body(content: Content) -> some View { content.onAppear { model?.focusesField = true } }
+}
+
 // MARK: - Confirm
 
 /// The web's `LocalApi.confirm`: asks in an alert dialog and waits for the answer. Questions wait for each other.
@@ -630,7 +653,9 @@ struct WebDialogClose: View {
           WebButton(confirm, variant: variant) { answer(true) }
         }
       })
-      overlay = WebOverlay(role: .alert, width: nil, in: window, content: AnyView(content)) { answer(false) }
+      // No SwiftUI view presents it, so nothing hands the window's appearance down.
+      let dark = window.effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+      overlay = WebOverlay(role: .alert, width: nil, in: window, content: AnyView(content.environment(\.colorScheme, dark ? .dark : .light))) { answer(false) }
       if overlay == nil { answer(false) }
     }
     overlay?.close()

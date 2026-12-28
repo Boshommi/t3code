@@ -31,7 +31,7 @@ struct CommandPaletteView: View {
     if let page {
       let scoped = PaletteSearch.filter(page.groups, query: session.query, inPage: true, projects: [], threads: [])
       // A page with no match falls back to the whole palette.
-      if !scoped.isEmpty || session.query.trimmingCharacters(in: .whitespaces).isEmpty { return scoped }
+      if !scoped.isEmpty || page.standsAlone || session.query.trimmingCharacters(in: .whitespaces).isEmpty { return scoped }
     }
     let threads = threadCache.items(catalog: catalog, state: state, session: session)
     var root: [PaletteGroup] = []
@@ -62,17 +62,17 @@ struct CommandPaletteView: View {
   private func panel(groups: [PaletteGroup], enabled: [PaletteItem], maxList: CGFloat) -> some View {
     VStack(spacing: 0) {
       HStack(spacing: Zoom.px(8)) {
-        if page != nil {
+        if let page, !page.standsAlone {
           Button(action: session.pop) {
             Icon(.arrowLeft, size: 16)
           }
           .buttonStyle(.plain).foregroundStyle(.secondary).help("Back")
         } else {
-          Icon(.search, size: 16).foregroundStyle(.secondary)
+          Icon(page?.icon ?? .search, size: 16).foregroundStyle(.secondary)
             .accessibilityHidden(true)
         }
         PaletteSearchField(
-          text: $session.query, placeholder: page == nil ? "Search commands, projects, and threads..." : "Search...",
+          text: $session.query, placeholder: page == nil ? "Search commands, projects, and threads..." : page?.placeholder ?? "",
           onKey: { key(key: $0, enabled: enabled) })
       }
       .padding(.horizontal, Zoom.px(14))
@@ -94,7 +94,8 @@ struct CommandPaletteView: View {
     if groups.isEmpty {
       Text(
         searchPending
-          ? "Searching thread messages…" : actionsOnly ? "No matching actions." : "No matching commands, projects, or threads."
+          ? "Searching thread messages…" : page?.empty
+            ?? (actionsOnly ? "No matching actions." : "No matching commands, projects, or threads.")
       )
       .foregroundStyle(.secondary)
       .frame(maxWidth: .infinity)
@@ -138,10 +139,11 @@ struct CommandPaletteView: View {
         KeyHint(symbol: .arrowDown)
         Text("Navigate")
       }
-      HStack(spacing: Zoom.px(4)) { KeyHint(text: "Enter"); Text("Select") }
-      if page != nil { HStack(spacing: Zoom.px(4)) { KeyHint(text: "Backspace"); Text("Back") } }
+      HStack(spacing: Zoom.px(4)) { KeyHint(text: "Enter"); Text(page?.verb ?? "Select") }
+      if let page, !page.standsAlone { HStack(spacing: Zoom.px(4)) { KeyHint(text: "Backspace"); Text("Back") } }
       HStack(spacing: Zoom.px(4)) { KeyHint(text: "Esc"); Text("Close") }
       Spacer(minLength: 0)
+      if let note = page?.note { Text(note) }
     }
     .font(.scaled(12, weight: .medium))
     .foregroundStyle(.secondary)
@@ -157,7 +159,7 @@ struct CommandPaletteView: View {
     case .escape:
       close()
     case .backspaceWhenEmpty:
-      guard page != nil else { return false }
+      guard let page, !page.standsAlone else { return false }
       session.pop()
     case .enter:
       let id = session.highlighted ?? enabled.first?.id
