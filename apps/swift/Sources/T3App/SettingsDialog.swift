@@ -495,9 +495,7 @@ private struct SettingsPageView: View {
     case .browser: BrowserSettingsView(scope: scope)
     case .scheduledTasks: ScheduledTasksView(scope: scope)
     case .projects: ProjectsSettingsView(model: model)
-    case .sourceControl:
-      SourceControlSettingsView(model: model)
-      IssueTrackerSettingsSection(model: model)
+    case .sourceControl: SourceControlSettingsView(scope: scope)
     case .worktrees: WorktreesSettingsView(scope: scope)
     case .maintenance: MaintenanceSettingsView(scope: scope)
     case .connections:
@@ -505,7 +503,7 @@ private struct SettingsPageView: View {
       LocalServerSettingsView(backend: state.localBackend)
       ServerSettingsView(model: model, state: state)
     case .access: ConnectionsSettingsView(state: state, model: model)
-    case .secrets: EmptyView()
+    case .secrets: SecretsSettingsView(scope: scope)
     case .about: AboutSettingsView(state: state)
     case .diagnostics: DiagnosticsSettingsView(model: model)
     case .archived: ArchivedSettingsView(scope: scope)

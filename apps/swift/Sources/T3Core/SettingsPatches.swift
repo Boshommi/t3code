@@ -21,12 +21,7 @@ public enum SettingsPatch {
   }
 
   /// The server folds this into a custom background activity profile and keeps
-  /// the other overrides (serverSettings.ts `applyServerSettingsPatch`).
-  public static func gitFetchInterval(seconds: Int) -> JSON {
-    set("automaticGitFetchInterval", .number(Double(max(seconds, 0) * 1000)))
-  }
-
-  /// Like `gitFetchInterval`; 0 turns background provider checks off.
+  /// the other overrides (serverSettings.ts `applyServerSettingsPatch`). 0 turns the checks off.
   public static func providerHealthInterval(seconds: Int) -> JSON {
     set("providerHealthRefreshInterval", .number(Double(max(seconds, 0) * 1000)))
   }
@@ -71,42 +66,11 @@ public enum SettingsPatch {
     set("textGenerationModelSelection", selection(instanceId: instanceId, model: model).setting("options", []))
   }
 
-  public static func writingStyle(mode: String, customInstructions: String, followTemplates: Bool) -> JSON {
-    set("sourceControlWritingStyle", [
-      "mode": .string(mode), "customInstructions": .string(trimmed(customInstructions)),
-      "followChangeRequestTemplates": .bool(followTemplates),
-    ])
-  }
-
   public static func observability(traces: String, metrics: String, logs: String) -> JSON {
     set("observability", [
       "otlpTracesUrl": .string(trimmed(traces)), "otlpMetricsUrl": .string(trimmed(metrics)),
       "otlpLogsUrl": .string(trimmed(logs)),
     ])
-  }
-
-  /// The token map travels whole: the other saved tokens keep their redaction
-  /// markers, which the server reads as "unchanged". An empty token removes it.
-  public static func githubToken(current: JSON?, host: String, token: String) -> JSON {
-    var tokens = current?.object ?? [:]
-    tokens[normalizedHost(host)] = .string(trimmed(token))
-    return set("sourceControlHosts", ["github": ["tokens": .object(tokens)]])
-  }
-
-  /// GitHubAccountSettings.logic.ts `nextGitHubHosts`: an enabled host that
-  /// follows gh's active login needs no entry. `account: .some(nil)` clears it.
-  public static func githubHost(current: JSON?, host: String, enabled: Bool? = nil, account: String?? = nil) -> JSON {
-    var hosts = current?.object ?? [:]
-    let previous = hosts[host]
-    let isEnabled = enabled ?? previous?["enabled"]?.bool ?? true
-    let chosen: String? = account == nil ? previous?["account"]?.string : account!
-    hosts[host] = nil
-    if !isEnabled || chosen != nil {
-      var entry: [String: JSON] = ["enabled": .bool(isEnabled)]
-      if let chosen { entry["account"] = .string(chosen) }
-      hosts[host] = .object(entry)
-    }
-    return set("sourceControlHosts", ["github": ["hosts": .object(hosts)]])
   }
 
   /// Entries replace the project's whole override set, so this sends the stored
@@ -159,11 +123,9 @@ public enum SettingsPatch {
   }
 
   public static func trimmed(_ text: String) -> String { text.trimmingCharacters(in: .whitespacesAndNewlines) }
-  static func normalizedHost(_ host: String) -> String { trimmed(host).lowercased() }
 
   public static var catalog: [JSON] {
     let codex = selection(instanceId: "codex", model: "gpt-5")
-    let hosts: JSON = ["github.com": ["enabled": true, "account": "work"], "ghe.acme.dev": ["enabled": false]]
     return [
       set("defaultModelSelection", codex), set("defaultModelSelection", .null),
       set("defaultRuntimeMode", "approval-required"), set("defaultThreadEnvMode", "worktree"),
@@ -177,15 +139,9 @@ public enum SettingsPatch {
       backgroundProfile("battery-saver"), set("newWorktreesStartFromOrigin", false),
       set("addProjectBaseDirectory", "~/code"), textGenerationModel(instanceId: "claudeAgent", model: "claude-haiku"),
       set("enableAgentBrowserAccess", false), set("defaultAutoPull", true), set("removeAgentCreditsOnMerge", true),
-      set("pullRequestMergeMethod", "squash"), set("pullRequestMergeMethod", .null), gitFetchInterval(seconds: 60), providerHealthInterval(seconds: 0),
+      set("pullRequestMergeMethod", "squash"), set("pullRequestMergeMethod", .null), providerHealthInterval(seconds: 0),
       providerHealthInterval(seconds: 600),
-      githubToken(current: ["github.com": "••••redacted"], host: " GHE.Acme.dev ", token: "ghp_example"),
-      githubToken(current: nil, host: "github.com", token: ""),
-      githubHost(current: hosts, host: "github.com", account: .some(nil)),
-      githubHost(current: hosts, host: "ghe.acme.dev", enabled: true),
-      githubHost(current: nil, host: "github.com", enabled: false),
       set(["branchNamingMode": "custom", "branchNamePrefix": "me", "branchNameInstructions": "Use ticket ids"]),
-      writingStyle(mode: "custom", customInstructions: " Be terse ", followTemplates: false),
       set("sourceControlWriterModelSelection", codex), set("sourceControlWriterModelSelection", .null),
       set("reviewGuidesEnabled", true), set("reviewGuideModelSelection", codex), set("reviewGuideInstructions", "Focus on risk"),
       projectOverride(current: ["defaultThreadEnvMode": "worktree"], projectId: "p1", key: "defaultModelSelection", value: codex),
@@ -216,7 +172,7 @@ public enum SettingsPatch {
       providerInstance("remove", instanceId: "codex_personal"),
       projectProviderEnabled(current: ["p1": ["defaultThreadEnvMode": "worktree"]], projectIds: ["p1", "p2"], instanceId: "codex", enabled: false),
       projectProviderEnabled(current: ["p1": ["providerInstances": ["codex": ["enabled": false]]]], projectIds: ["p1"], instanceId: "codex", enabled: nil),
-    ] + providerSetupCatalog + serviceCatalog + moreCatalog
+    ] + providerSetupCatalog + serviceCatalog + sourceControlCatalog + moreCatalog
   }
 }
 

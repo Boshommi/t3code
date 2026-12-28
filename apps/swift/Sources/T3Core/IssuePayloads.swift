@@ -217,6 +217,9 @@ public struct IssueListFilters: Codable, Equatable, Sendable {
 
 /// `issueTrackers.*` inputs: Linear and Jira are connected here, git hosts elsewhere.
 public enum IssueTrackerPayload {
+  /// contracts issue.ts `MAX_ISSUE_TRACKER_ADDITIONAL_SCOPES`.
+  public static let maxAdditionalScopes = 250
+
   /// `token` nil disconnects the account.
   public static func connect(tracker: String, accountId: String?, addAccount: Bool, token: String?, fields: [String: String]) -> JSON {
     var input: [String: JSON] = ["tracker": .string(tracker), "token": token.map(JSON.string) ?? .null]

@@ -180,3 +180,63 @@ struct SettingsItemRow<Mark: View, Detail: View>: View {
     .padding(.horizontal, Zoom.px(16)).padding(.vertical, Zoom.px(12))
   }
 }
+
+/// Blurred until clicked (RedactedSensitiveText.tsx).
+struct RedactedText: View {
+  let value: String
+  let noun: String
+  @State private var revealed = false
+  @State private var hovering = false
+
+  init(_ value: String, noun: String = "email") { (self.value, self.noun) = (value, noun) }
+
+  var body: some View {
+    Button { revealed.toggle() } label: {
+      RedactedLabel(value: value, revealed: revealed).foregroundStyle(hovering ? Theme.foreground : Theme.mutedForeground)
+    }
+    .buttonStyle(.webBare).webPointer()
+    .onHover { hovering = $0 }
+    .webTooltip("Click to \(revealed ? "hide" : "reveal") \(noun)")
+    .accessibilityLabel(revealed ? value : "Hidden \(noun)")
+  }
+}
+
+struct RedactedLabel: View {
+  let value: String
+  let revealed: Bool
+
+  var body: some View {
+    // Never the text itself: a blur can be undone.
+    Text(revealed ? value : String(value.map { $0.isLetter || $0.isNumber ? "x" : $0 }))
+      .textStyle(.xs2.leading(times: 1.5), mono: true).lineLimit(1).blur(radius: revealed ? 0 : Zoom.px(4))
+      .accessibilityLabel(revealed ? value : "Hidden account")
+  }
+}
+
+/// `InlineButton` around a link: it opens in the browser.
+struct SettingsLink: View {
+  let title: String
+  let url: String
+
+  init(_ title: String, _ url: String) { (self.title, self.url) = (title, url) }
+
+  var body: some View {
+    Button { openExternal(url) } label: {
+      HStack(spacing: Zoom.px(4)) {
+        Text(title).lineLimit(1)
+        Icon(.externalLink, size: 12)
+      }
+    }
+    .buttonStyle(.webInline())
+  }
+}
+
+extension Text {
+  /// Text that ends in a link to the browser (`InlineButton` in a sentence).
+  @MainActor func link(_ title: String, _ url: String) -> Text {
+    var link = AttributedString(title)
+    link.link = URL(string: url)
+    link.foregroundColor = Theme.foreground
+    return Text("\(self) \(Text(link).fontWeight(.medium))\u{2009}\(Text(Image(lucide: .externalLink, size: 11)).foregroundStyle(Theme.foreground))")
+  }
+}

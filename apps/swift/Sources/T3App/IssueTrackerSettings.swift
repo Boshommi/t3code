@@ -1,149 +1,53 @@
 import SwiftUI
 import T3Core
-import T3Net
 
-/// Standalone trackers of one server: which are connected, as whom, and which project reads which
-/// team (apps/web/src/components/settings/IssueTrackerSettings.tsx). Git hosts' own issues need no
-/// setup here; they use the source control credentials.
+/// The standalone issue trackers of one environment (IssueTrackerSettings.tsx): each connects with a credential, and
+/// its projects read the tracker's teams. Git hosts' own issues use the source control sign-in.
 struct IssueTrackerSettingsSection: View {
   let model: AppModel
   @State private var list: JSON = .null
-  @State private var error: String?
-  @State private var busy = false
-  @State private var expanded: Set<String> = []
-  @State private var adding: String?
-
-  private var accounts: [JSON] { (list["trackers"]?.array ?? []) + (list["accounts"]?.array ?? []) }
-  private var bindings: [String: JSON] {
-    (list["bindings"]?.object ?? [:]).merging(list["accountBindings"]?.object ?? [:]) { $1 }
-  }
-  private var canWrite: Bool { model.viewConnection.map { SessionScopes.shared.allows("settings:write", on: $0) } ?? false }
+  @State private var failure: String?
 
   var body: some View {
-    if model.servesIssues {
+    let trackers = list["trackers"]?.array ?? []
+    let added = list["accounts"]?.array ?? []
+    if model.servesIssues, list.isNull || !trackers.isEmpty {
       SettingsSection("Issue trackers") {
-        if accounts.isEmpty { SettingsRow(error == nil ? "Reading trackers…" : "Trackers unavailable") }
-        ForEach(accounts, id: \.accountKey) { tracker in
-          let key = tracker.accountKey
-          let name = tracker["displayName"]?.string ?? key
-          SettingsRow(name, description: summary(tracker)) {
-            Button(expanded.contains(key) ? "Hide" : tracker["connected"]?.bool == true ? "Manage…" : "Connect…") {
-              expanded.formSymmetricDifference([key])
-            }
-            .controlSize(.small)
+        if list.isNull, let failure {
+          SettingsRow("Could not load issue trackers", description: failure) {
+            WebButton("Retry", variant: .outline, size: .xs) { Task { await reload() } }
           }
-          if expanded.contains(key) {
-            details(tracker, name: name)
-            if tracker["connected"]?.bool == true, tracker["accountId"]?.string == nil,
-              model.capabilities["issueTrackerAccounts"]?.bool == true
-            {
-              if adding == key {
-                IssueTrackerCredentialForm(tracker: tracker, adding: true, enabled: canWrite && !busy) { token, fields in
-                  await connect(tracker, adding: true, token: token, fields: fields)
-                }
-              } else {
-                SettingsRow("Another account", description: "Connect a second \(name) workspace or user.") {
-                  Button("Add account") { adding = key }.controlSize(.small).disabled(!canWrite)
-                }
-              }
-            }
+        } else if list.isNull {
+          VStack(alignment: .leading, spacing: Zoom.px(12)) {
+            WebSkeleton().frame(width: Zoom.px(160), height: Zoom.px(16))
+            WebSkeleton().frame(height: Zoom.px(32))
+          }
+          .padding(.horizontal, Zoom.px(16)).padding(.vertical, Zoom.px(12))
+        }
+        ForEach(trackers, id: \.accountKey) { tracker in
+          let others = added.filter { $0["tracker"] == tracker["tracker"] }
+          // Another account is added from the first one's row, which stays while any is connected.
+          let more = model.capabilities["issueTrackerAccounts"]?.bool == true && (tracker["connected"]?.bool == true || !others.isEmpty)
+          ForEach([tracker] + others, id: \.accountKey) { account in
+            IssueTrackerRow(
+              model: model, tracker: account,
+              bindings: (list["bindings"]?.object ?? [:]).merging(list["accountBindings"]?.object ?? [:]) { $1 },
+              canAdd: more && account["accountId"]?.string == nil, reload: reload)
           }
         }
       }
-      .task(id: model.phase == .live) { await reload() }
-      if let error { Text(error).font(Theme.Text.xs).foregroundStyle(Theme.error).textSelection(.enabled).padding(.horizontal, 16) }
+      .settingsTarget("Issue trackers")
+      .task(id: "\(model.key) \(model.phase == .live)") { await reload() }
     }
-  }
-
-  /// state/issueTrackers.ts `issueTrackerSummary`.
-  private func summary(_ tracker: JSON) -> String {
-    let credential = (tracker["credential"]?["label"]?.string ?? "credential").split(separator: " ")
-      .map { $0 == $0.uppercased() ? String($0) : $0.lowercased() }.joined(separator: " ")
-    guard tracker["connected"]?.bool == true else { return "Not connected. Add your \(credential) to list its issues." }
-    guard let account = tracker["account"]?.string else { return tracker["detail"]?.string ?? "The saved credential was rejected." }
-    let linked = bindings.values.filter { tracker.isAccount(of: $0) }.count
-    guard linked > 0 else {
-      let noun = "\(tracker["displayName"]?.string ?? "") \(tracker["scopeNoun"]?.string ?? "")"
-      return "Connected as \(account) · no projects linked yet. Link one to a \(noun) to list its issues."
-    }
-    return "Connected as \(account) · \(linked) \(linked == 1 ? "project" : "projects") linked"
-  }
-
-  @ViewBuilder private func details(_ tracker: JSON, name: String) -> some View {
-    IssueTrackerCredentialForm(tracker: tracker, adding: false, enabled: canWrite && !busy) { token, fields in
-      await connect(tracker, adding: false, token: token, fields: fields)
-    }
-    if tracker["connected"]?.bool == true {
-      SettingsRow("Disconnect \(name)", description: "Removes the stored credential and unlinks its projects.") {
-        Button("Disconnect", role: .destructive) { Task { await connect(tracker, adding: false, token: nil, fields: [:]) } }
-          .controlSize(.small).disabled(!canWrite || busy)
-      }
-      let scopes = tracker["scopes"]?.array ?? []
-      if !scopes.isEmpty {
-        let noun = tracker["scopeNoun"]?.string ?? "team"
-        SettingsRow(
-          "Projects",
-          description:
-            "Pick one or more \(name) \(noun)s for each project. Their issues list beside the repository's own, and agents file new issues in the first one unless asked for another.")
-        ForEach((model.snapshot?["projects"]?.array ?? []).filter { $0["archivedAt"]?.string == nil }, id: \.id) { project in
-          SettingsRow(project["title"]?.string ?? "Untitled") { bindingMenu(tracker, scopes, project.id ?? "") }
-        }
-      }
-    }
-  }
-
-  private func bindingMenu(_ tracker: JSON, _ scopes: [JSON], _ projectId: String) -> some View {
-    let binding = bindings[projectId]
-    let bound = binding.map { tracker.isAccount(of: $0) ? $0.boundScopes : [] } ?? []
-    let offered = scopes.compactMap { $0["key"]?.string }
-    return Menu(bound.isEmpty ? "Not bound" : bound.joined(separator: ", ")) {
-      ForEach(offered + bound.filter { !offered.contains($0) }, id: \.self) { key in
-        let title = scopes.first { $0["key"]?.string == key }?["name"]?.string
-        Toggle(title.map { $0 == key ? key : "\($0) (\(key))" } ?? key, isOn: Binding(
-          get: { bound.contains(key) },
-          set: { on in
-            Task {
-              await call("issueTrackers.bindProject", IssueTrackerPayload.bind(
-                projectId: projectId, tracker: tracker["tracker"]?.string ?? "", accountId: tracker["accountId"]?.string, current: bound,
-                scopes: on ? bound + [key] : bound.filter { $0 != key }))
-            }
-          }))
-      }
-    }
-    .fixedSize().controlSize(.small).disabled(!canWrite || busy)
-  }
-
-  private func connect(_ tracker: JSON, adding: Bool, token: String?, fields: [String: String]) async -> Bool {
-    let done = await call("issueTrackers.connect", IssueTrackerPayload.connect(
-      tracker: tracker["tracker"]?.string ?? "", accountId: adding ? nil : tracker["accountId"]?.string, addAccount: adding, token: token,
-      fields: fields))
-    if done { self.adding = nil }
-    return done
-  }
-
-  @discardableResult
-  private func call(_ method: String, _ payload: JSON) async -> Bool {
-    guard let connection = model.viewConnection else { return false }
-    busy = true
-    defer { busy = false }
-    do {
-      _ = try await connection.call(method, payload: payload)
-    } catch {
-      self.error = IssueFailure.describe(error)
-      return false
-    }
-    await reload()
-    return true
   }
 
   private func reload() async {
-    guard let connection = model.viewConnection else { return }
-    await SessionScopes.shared.load(connection)
+    guard model.phase == .live else { return }
     do {
-      list = try await connection.call("issueTrackers.list", payload: [:])
-      error = nil
+      list = try await model.setupCall("issueTrackers.list", [:])
+      failure = nil
     } catch {
-      if !(error is CancellationError) { self.error = IssueFailure.describe(error) }
+      if !(error is CancellationError) { failure = IssueFailure.describe(error) }
     }
   }
 }
@@ -159,50 +63,243 @@ extension JSON {
   }
 }
 
-/// The credential stays in this view until it is sent; the server never returns it.
-private struct IssueTrackerCredentialForm: View {
+private struct IssueTrackerRow: View {
+  let model: AppModel
   let tracker: JSON
-  let adding: Bool
-  let enabled: Bool
-  let connect: (String, [String: String]) async -> Bool
-  @State private var token = ""
-  @State private var fields: [String: String] = [:]
+  let bindings: [String: JSON]
+  let canAdd: Bool
+  let reload: () async -> Void
+  @State private var expanded = false
+  @State private var hovering = false
+  @State private var busy = false
+  /// Which form failed, so the new account's error is not shown under the saved one too.
+  @State private var failure: (adding: Bool, text: String)?
+  @State private var fields: [String: String]
+  @State private var adding = false
+  @State private var newFields: [String: String] = [:]
 
+  init(model: AppModel, tracker: JSON, bindings: [String: JSON], canAdd: Bool, reload: @escaping () async -> Void) {
+    (self.model, self.tracker, self.bindings, self.canAdd, self.reload) = (model, tracker, bindings, canAdd, reload)
+    _fields = State(initialValue: (tracker["fields"]?.object ?? [:]).compactMapValues(\.string))
+  }
+
+  private var name: String { tracker["displayName"]?.string ?? tracker["tracker"]?.string ?? "" }
+  private var noun: String { tracker["scopeNoun"]?.string ?? "team" }
+  private var connected: Bool { tracker["connected"]?.bool == true }
+  private var account: String? { tracker["account"]?.string }
+  private var credential: String { tracker["credential"]?["label"]?.string ?? "Credential" }
   private var wanted: [JSON] { tracker["credential"]?["fields"]?.array ?? [] }
 
-  private func value(_ key: String) -> String { fields[key] ?? (adding ? "" : tracker["fields"]?[key]?.string ?? "") }
-
   var body: some View {
-    let label = tracker["credential"]?["label"]?.string ?? "Credential"
-    ForEach(wanted.indices, id: \.self) { index in
-      let key = wanted[index]["key"]?.string ?? ""
-      SettingsRow(wanted[index]["label"]?.string ?? key) {
-        TextField("", text: Binding(get: { value(key) }, set: { fields[key] = $0 }), prompt: Text(wanted[index]["placeholder"]?.string ?? ""))
-          .textFieldStyle(.roundedBorder).frame(width: 224)
+    let usable = connected && account != nil
+    VStack(alignment: .leading, spacing: 0) {
+      HStack(spacing: Zoom.px(12)) {
+        VStack(alignment: .leading, spacing: Zoom.px(4)) {
+          HStack(spacing: Zoom.px(8)) {
+            SettingsStatusMark(tone: usable ? Theme.success : Theme.mutedForeground.opacity(0.35)) {
+              switch tracker["tracker"]?.string {
+              case "linear": BrandIcon(.linear, size: 18)
+              case "jira": BrandIcon(.jira, size: 18)
+              default: EmptyView()
+              }
+            }
+            Text(name).textStyle(.sm, .medium).foregroundStyle(Theme.foreground).lineLimit(1)
+            if let workspace = tracker["workspace"]?.string {
+              Text(workspace).textStyle(.xs).foregroundStyle(Theme.mutedForeground).lineLimit(1)
+            }
+            if connected, account == nil { WebBadge("Credential rejected", variant: .destructive, size: .sm) }
+          }
+          Text(summary).textStyle(.xs.leading(times: 1.5)).foregroundStyle(Theme.mutedForeground.opacity(0.8))
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        SettingsDisclosureButton(label: "Toggle \(name) details", expanded: $expanded)
+      }
+      .padding(.horizontal, Zoom.px(16)).padding(.vertical, Zoom.px(12))
+      if expanded {
+        VStack(alignment: .leading, spacing: 0) { details(usable) }
+          .padding(.horizontal, Zoom.px(16)).padding(.top, Zoom.px(4)).padding(.bottom, Zoom.px(16))
+          .disabled(busy || !SessionAccess.shared.allows("settings:write", on: model))
       }
     }
-    SettingsRow(label, description: "Stored on the server.") {
-      if let help = tracker["credential"]?["helpUrl"]?.string.flatMap(URL.init(string:)), help.scheme == "https" {
-        Link("Create one", destination: help).font(Theme.Text.xs)
+    .background(Theme.muted.opacity(hovering ? 0.2 : 0))
+    .onHover { hovering = $0 }
+    .onAppear { if Debug.environment["T3_SETTINGS_EXPAND"] == tracker["tracker"]?.string { expanded = true } }
+  }
+
+  /// state/issueTrackers.ts `issueTrackerSummary`.
+  private var summary: String {
+    let label = credential.split(separator: " ").map { $0 == $0.uppercased() ? String($0) : $0.lowercased() }.joined(separator: " ")
+    guard connected else { return "Not connected. Add your \(label) to list its issues." }
+    guard let account else { return tracker["detail"]?.string ?? "The saved credential was rejected." }
+    let linked = bindings.values.filter { tracker.isAccount(of: $0) }.count
+    return linked == 0
+      ? "Connected as \(account) · no projects linked yet. Link one to a \(name) \(noun) to list its issues."
+      : "Connected as \(account) · \(linked) \(linked == 1 ? "project" : "projects") linked"
+  }
+
+  @ViewBuilder private func details(_ usable: Bool) -> some View {
+    fieldRows($fields)
+    SettingsRow(credential) {
+      VStack(alignment: .leading, spacing: 0) {
+        if let help = tracker["credential"]?["helpUrl"]?.string, help.hasPrefix("https://") {
+          Text("Stored on the server.").link("Create one", help)
+        } else {
+          Text("Stored on the server.")
+        }
+        problem(adding: false)
       }
-      SecureField("", text: $token, prompt: Text(!adding && tracker["connected"]?.bool == true ? "Replace the saved one" : label))
-        .textFieldStyle(.roundedBorder).frame(width: 200)
-        .onSubmit(send)
-      Button(adding ? "Add" : "Save", action: send).controlSize(.small).disabled(!ready)
+    } control: {
+      HStack(spacing: Zoom.px(8)) {
+        CredentialInput(label: credential, configured: connected) { await connect($0, fields, adding: false) }
+        if connected {
+          SettingsIconButton(icon: .x, label: "Disconnect \(name)", destructive: true) { Task { await connect(nil, [:], adding: false) } }
+        }
+      }
+      .frame(width: Zoom.px(224))
+    }
+    if usable { projects }
+    if canAdd {
+      if adding {
+        fieldRows($newFields)
+        SettingsRow(credential) {
+          VStack(alignment: .leading, spacing: 0) {
+            Text("For the new \(name) account.")
+            problem(adding: true)
+          }
+        } control: {
+          CredentialInput(label: credential, configured: false) { token in
+            guard await connect(token, newFields, adding: true) else { return false }
+            (adding, newFields) = (false, [:])
+            return true
+          }
+          .frame(width: Zoom.px(224))
+        }
+      } else {
+        SettingsRow("Another account", description: "Connect a second \(name) workspace or user.") {
+          WebButton("Add account", icon: .plus, variant: .outline, size: .xs) { adding = true }
+        }
+      }
     }
   }
 
-  private var ready: Bool {
-    enabled && !token.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-      && wanted.allSatisfy { !value($0["key"]?.string ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+  @ViewBuilder private func problem(adding: Bool) -> some View {
+    if let failure, failure.adding == adding { Text(failure.text).foregroundStyle(Theme.destructive) }
+  }
+
+  /// What a tracker needs beside its secret, such as a Jira site and email.
+  private func fieldRows(_ values: Binding<[String: String]>) -> some View {
+    ForEach(wanted, id: \.fieldKey) { field in
+      SettingsRow(field["label"]?.string ?? field.fieldKey) {
+        WebInput(
+          field["placeholder"]?.string ?? "",
+          text: Binding(get: { values.wrappedValue[field.fieldKey] ?? "" }, set: { values.wrappedValue[field.fieldKey] = $0 }), size: .sm
+        )
+        .frame(width: Zoom.px(224)).accessibilityLabel(field["label"]?.string ?? field.fieldKey)
+      }
+    }
+  }
+
+  /// One picker for each project: which of the tracker's teams it reads, if any.
+  @ViewBuilder private var projects: some View {
+    let scopes = tracker["scopes"]?.array ?? []
+    let projects = (model.snapshot?["projects"]?.array ?? []).filter { $0["archivedAt"]?.string == nil && !model.isScratch($0) }
+    if !projects.isEmpty, !scopes.isEmpty || bindings.values.contains(where: tracker.isAccount) {
+      SettingsRow(
+        "Projects",
+        description:
+          "Pick one or more \(name) \(noun)s for each project. Their issues list beside the repository's own, and agents file new issues in the first one unless asked for another."
+      )
+      ForEach(projects, id: \.id) { project in
+        let title = project["title"]?.string ?? "Untitled"
+        SettingsRow(title) { bindingMenu(scopes, project.id ?? "", title) }
+      }
+    }
+  }
+
+  private func bindingMenu(_ scopes: [JSON], _ projectId: String, _ title: String) -> some View {
+    // A project bound to another tracker or account keeps that binding; this picker shows it unbound.
+    let bound = bindings[projectId].map { tracker.isAccount(of: $0) ? $0.boundScopes : [] } ?? []
+    let names = Dictionary(scopes.compactMap { scope in scope["key"]?.string.map { ($0, scope["name"]?.string ?? $0) } }) { first, _ in first }
+    let keys = scopes.compactMap { $0["key"]?.string }
+    let full = bound.count > IssueTrackerPayload.maxAdditionalScopes
+    return WebMenu {
+      for key in keys + bound.filter({ names[$0] == nil }) {
+        WebMenuToggle(
+          "\(names[key] ?? key) (\(key))",
+          isOn: Binding(
+            get: { bound.contains(key) },
+            set: { on in Task { await bind(projectId, bound, on ? bound + [key] : bound.filter { $0 != key }) } }),
+          disabled: full && !bound.contains(key))
+      }
+    } label: {
+      Text(bound.isEmpty ? "Not bound" : bound.map { names[$0] ?? $0 }.joined(separator: ", ")).lineLimit(1)
+    }
+    .buttonStyle(WebSelectTriggerStyle(size: .sm, fill: true, minWidth: 0))
+    .frame(width: Zoom.px(224))
+    .accessibilityLabel("\(name) \(noun) for \(title)")
+  }
+
+  private func bind(_ projectId: String, _ current: [String], _ scopes: [String]) async {
+    guard !busy else { return }
+    busy = true
+    let done = await model.settingsCall(
+      "issueTrackers.bindProject",
+      IssueTrackerPayload.bind(
+        projectId: projectId, tracker: tracker["tracker"]?.string ?? "", accountId: tracker["accountId"]?.string, current: current, scopes: scopes),
+      failure: "Could not bind project to \(name)", fallback: "The request failed.")
+    if done != nil { await reload() }
+    busy = false
+  }
+
+  /// `token` nil disconnects the account.
+  @discardableResult private func connect(_ token: String?, _ values: [String: String], adding: Bool) async -> Bool {
+    let values = values.mapValues(SettingsPatch.trimmed)
+    if token != nil, let missing = wanted.first(where: { (values[$0.fieldKey] ?? "").isEmpty }) {
+      failure = (adding, "Enter the \((missing["label"]?.string ?? missing.fieldKey).lowercased()) first.")
+      return false
+    }
+    (busy, failure) = (true, nil)
+    defer { busy = false }
+    do {
+      _ = try await model.setupCall(
+        "issueTrackers.connect",
+        IssueTrackerPayload.connect(
+          tracker: tracker["tracker"]?.string ?? "", accountId: adding ? nil : tracker["accountId"]?.string, addAccount: adding, token: token,
+          fields: token == nil ? [:] : values.filter { key, _ in wanted.contains { $0.fieldKey == key } }))
+    } catch {
+      failure = (adding, IssueFailure.describe(error))
+      return false
+    }
+    await reload()
+    return true
+  }
+}
+
+extension JSON { fileprivate var fieldKey: String { self["key"]?.string ?? "" } }
+
+/// `SecretInput`: sent on Return or when the field is left, and never shown again.
+private struct CredentialInput: View {
+  let label: String
+  let configured: Bool
+  let commit: (String) async -> Bool
+  @State private var text = ""
+  @State private var sending = false
+  @FocusState private var focused: Bool
+
+  var body: some View {
+    WebInput(configured ? "Saved, type to replace" : "Not set", text: $text, size: .sm, secure: true)
+      .focused($focused).accessibilityLabel(label)
+      .onSubmit(send)
+      .onChange(of: focused) { if !focused { send() } }
   }
 
   private func send() {
-    guard ready else { return }
-    let sent = token.trimmingCharacters(in: .whitespacesAndNewlines)
-    let extra = Dictionary(uniqueKeysWithValues: wanted.compactMap { $0["key"]?.string }.map {
-      ($0, value($0).trimmingCharacters(in: .whitespacesAndNewlines))
-    })
-    Task { if await connect(sent, extra) { token = "" } }
+    let token = SettingsPatch.trimmed(text)
+    guard !token.isEmpty, !sending else { return }
+    sending = true
+    Task {
+      if await commit(token) { text = "" }
+      sending = false
+    }
   }
 }

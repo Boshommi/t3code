@@ -30,6 +30,9 @@ public enum ProviderSetupPayload {
     ["instanceId": .string(instanceId), "methodId": .string(methodId)]
   }
 
+  /// `sourceControl.signIn*`.
+  public static func sourceControlSignIn(kind: String, host: String) -> JSON { ["provider": .string(kind), "host": .string(host)] }
+
   public static func instance(_ instanceId: String) -> JSON { ["instanceId": .string(instanceId)] }
 
   public static func installCancel(instanceId: String, operationId: String) -> JSON {
@@ -54,6 +57,10 @@ public enum ProviderSetupPayload {
   public static var catalog: [(method: String, payload: JSON)] {
     [
       ("provider.auth.subscribe", instance("codex")),
+      ("server.discoverSourceControl", [:]),
+      ("sourceControl.signInStart", sourceControlSignIn(kind: "github", host: "github.com")),
+      ("sourceControl.signInWait", sourceControlSignIn(kind: "github", host: "github.com")),
+      ("sourceControl.signInCancel", sourceControlSignIn(kind: "github", host: "github.com")),
       ("provider.auth.start", authStart(instanceId: "claudeAgent")),
       ("provider.auth.start", authStart(instanceId: "codex", methodId: "chatgpt", callbackMode: "server")),
       ("provider.auth.start", authStart(instanceId: "codex", methodId: "chatgpt", callbackMode: "client")),

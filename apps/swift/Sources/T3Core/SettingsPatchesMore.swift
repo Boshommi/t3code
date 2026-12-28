@@ -16,32 +16,6 @@ extension SettingsPatch {
     return reference.wholeMatch(of: pattern) != nil
   }
 
-  /// `secretProviderFromDraft`: the id is a slug of the name, readable in settings.json.
-  public static func secretProvider(id: String?, name: String, account: String, taken: Set<String>) -> Result<JSON, SettingsProblem> {
-    let name = trimmed(name)
-    let account = trimmed(account)
-    if name.isEmpty { return .failure(SettingsProblem("Enter a name.")) }
-    if account.isEmpty { return .failure(SettingsProblem("Enter the 1Password account.")) }
-    if account.count > 253 || account.wholeMatch(of: /[A-Za-z0-9][A-Za-z0-9._-]*/) == nil {
-      return .failure(SettingsProblem("1Password account must be a shorthand, sign-in address, or ID with no spaces."))
-    }
-    var key = id ?? String(
-      name.lowercased().replacing(/[^a-z0-9]+/, with: "-").trimmingCharacters(in: CharacterSet(charactersIn: "-")).prefix(64)
-    ).trimmingCharacters(in: CharacterSet(charactersIn: "-"))
-    if key.isEmpty {
-      key = "one-password"
-      var n = 2
-      while taken.contains(key) {
-        key = "one-password-\(n)"
-        n += 1
-      }
-    }
-    if id == nil, taken.contains(key) { return .failure(SettingsProblem("A secret provider with this name exists.")) }
-    return .success(set("secretProviders", [key: [
-      "kind": "one_password", "label": .string(name), "config": ["account": .string(account)],
-    ]]))
-  }
-
   // MARK: Usage access (providerInstance.ts `withProviderUsageAccess`)
 
   /// The answer on the instance; a default instance with no entry gets one.

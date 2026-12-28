@@ -478,30 +478,9 @@ struct AccountEmailLine: View {
   var body: some View {
     HStack(alignment: .firstTextBaseline, spacing: Zoom.px(4)) {
       Text(lead).textStyle(.xs.leading(18))
-      RedactedEmail(value: email)
+      RedactedText(email)
     }
   }
-}
-
-/// Blurred until clicked (RedactedSensitiveText.tsx).
-struct RedactedEmail: View {
-  let value: String
-  @State private var revealed = false
-  @State private var hovering = false
-
-  var body: some View {
-    Button { revealed.toggle() } label: {
-      Text(revealed ? value : Self.placeholder(value)).textStyle(.xs2.leading(times: 1.5), mono: true).lineLimit(1)
-        .foregroundStyle(hovering ? Theme.foreground : Theme.mutedForeground).blur(radius: revealed ? 0 : Zoom.px(4))
-    }
-    .buttonStyle(.webBare).webPointer()
-    .onHover { hovering = $0 }
-    .webTooltip(revealed ? "Click to hide email" : "Click to reveal email")
-    .accessibilityLabel(revealed ? value : "Hidden email")
-  }
-
-  /// Never the address itself: a blur can be undone.
-  private static func placeholder(_ value: String) -> String { String(value.map { $0.isLetter || $0.isNumber ? "x" : $0 }) }
 }
 
 /// For a browser other than the one "Open sign-in page" would use.

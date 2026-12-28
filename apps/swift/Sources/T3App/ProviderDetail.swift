@@ -70,7 +70,7 @@ struct ProviderDetailView: View {
             let email = live?["auth"]?["email"]?.string, !email.isEmpty
           {
             Text(" · ")
-            RedactedEmail(value: email)
+            RedactedText(email)
           }
           if let label = ProviderStatus.installedVersion(live) { Text(" · \(label)").monospacedDigit() }
         }
