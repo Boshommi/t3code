@@ -24,8 +24,8 @@ struct ScriptIcon: View {
     ProjectScripts.resolve(settings: app.serverSettings, projectId: projectId, project: app.project(projectId))
   }
 
-  func keybinding(_ script: ProjectScript) -> Keybinding? {
-    Keybinding.from(app.config).last { $0.command == script.keyCommand && $0.when == nil }
+  func keybinding(_ script: ProjectScript) -> KeybindingRule? {
+    app.rules.last { $0.command == script.keyCommand && $0.when == nil }
   }
 
   /// The saved script, or the reason it was not saved. `keybinding` nil leaves the shortcut alone.
@@ -62,16 +62,18 @@ struct ScriptIcon: View {
     return ScriptFailure(message: app.actionError ?? "Failed to save action.")
   }
 
+  private static func target(_ rule: KeybindingRule) -> JSON { ["command": .string(rule.command), "key": .string(rule.shortcut.input)] }
+
   private func bind(_ script: ProjectScript, to value: String) async -> ScriptFailure? {
     let old = keybinding(script)
-    guard value != (old?.value ?? ""), let connection = app.viewConnection else { return nil }
+    guard value != (old?.shortcut.input ?? ""), let connection = app.viewConnection else { return nil }
     do {
       if value.isEmpty {
         guard let old else { return nil }
-        _ = try await connection.call("server.removeKeybinding", payload: KeybindingsSettingsView.target(old))
+        _ = try await connection.call("server.removeKeybinding", payload: Self.target(old))
       } else {
         var input: [String: JSON] = ["key": .string(value), "command": .string(script.keyCommand)]
-        if let old { input["replace"] = KeybindingsSettingsView.target(old) }
+        if let old { input["replace"] = Self.target(old) }
         _ = try await connection.call("server.upsertKeybinding", payload: .object(input))
       }
       await app.reloadConfig()
@@ -229,7 +231,7 @@ struct ProjectScriptDialog: View {
     (self.store, self.request) = (store, request)
     _script = State(initialValue: request.script)
     _error = State(initialValue: request.error)
-    _keybinding = State(initialValue: request.script.id.isEmpty ? "" : store.keybinding(request.script)?.value ?? "")
+    _keybinding = State(initialValue: request.script.id.isEmpty ? "" : store.keybinding(request.script)?.shortcut.input ?? "")
   }
 
   private var isEditing: Bool { !request.script.id.isEmpty }
@@ -252,7 +254,7 @@ struct ProjectScriptDialog: View {
         }
         field("Keybinding", help: "Press a shortcut. Use `Backspace` to clear. Shortcuts are environment-wide. Projects using the same action share its shortcut.") {
           WebInput("Press shortcut", text: .constant(keybinding)).focused($focus, equals: .keybinding)
-            .background(KeyRecorder(active: focus == .keybinding, captured: capture))
+            .background { if focus == .keybinding { KeyRecorder(keepsFocus: true, done: capture) } }
         }
         field("Command") { WebTextArea("bun test", text: $script.command) }
         field("Preview URL (optional)", help: "Open this URL in the in-app preview when this action runs.") {
@@ -312,8 +314,8 @@ struct ProjectScriptDialog: View {
 
   private func capture(_ value: String?) {
     switch value {
-    case nil, "\t": focus = nil
-    case "\u{7f}", "\u{f728}": keybinding = ""
+    case nil, "", "tab", "shift+tab": focus = nil
+    case "backspace", "delete": keybinding = ""
     case let value?: if KeyShortcut(parsing: value) != nil { keybinding = value }
     }
   }

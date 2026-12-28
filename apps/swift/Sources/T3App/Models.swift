@@ -319,13 +319,12 @@ final class AppModel {
   /// Raw `server.getConfig` and `server.getSettings`, for the Settings window.
   var config: JSON = .null {
     didSet {
-      keybindings = Keybinding.from(config)
+      // The web merges again too, so a server without a newer default still gets it.
+      if config["keybindings"] != oldValue["keybindings"] {
+        rules = Keybindings.merge((config["keybindings"]?.array ?? []).compactMap(KeybindingRule.init(resolved:)))
+      }
       if config["environment"] != oldValue["environment"] { onShellChanged?() }
     }
-  }
-  var keybindings: [Keybinding] = [] {
-    // The web merges again too, so a server without a newer default still gets it.
-    didSet { rules = Keybindings.merge(keybindings.compactMap(\.rule)) }
   }
   var rules = Keybindings.defaults
   var serverSettings: JSON = .null {

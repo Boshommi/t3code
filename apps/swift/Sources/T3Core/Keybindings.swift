@@ -313,7 +313,7 @@ public struct KeyStroke: Sendable {
   }
 
   /// `ctrlShiftPunctuationKey`.
-  private var punctuationKey: String? {
+  var punctuationKey: String? {
     guard ctrl, shift, !alt, !meta else { return nil }
     if code == "Comma", key == "." { return "," }
     guard code.hasPrefix("Key") else { return nil }

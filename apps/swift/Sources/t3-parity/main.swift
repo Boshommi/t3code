@@ -570,9 +570,21 @@ if arguments.first == "keybindings", arguments.count == 2 {
       key: event["key"]?.string ?? "", code: event["code"]?.string ?? "", meta: event["metaKey"]?.bool == true,
       ctrl: event["ctrlKey"]?.bool == true, shift: event["shiftKey"]?.bool == true, alt: event["altKey"]?.bool == true)
     let effective = Keybindings.shortcut(for: input["labelled"]?.string ?? "", in: rules, context: context)
+    let rows = input["query"].map { _ in KeybindingRows.build(rules) }
+    let found = rows.map { KeybindingRows.grouped(KeybindingRows.filter($0, input["query"]?.string ?? "")) }
     return [
       "command": Keybindings.resolve(press, in: rules, context: context).map(JSON.string) ?? .null,
       "effective": effective.map(shortcutJSON) ?? .null, "rules": .number(Double(rules.count)),
+      "recorded": press.recorded.map(JSON.string) ?? .null,
+      "rows": rows.map { rows in
+        .array(rows.map { row in
+          let conflicts = KeybindingRows.conflicts(rows, id: row.id, key: row.key, when: row.when).joined(separator: ",")
+          return .string([
+            row.id, row.key, row.when, row.source.rawValue, "\(row.isUnassigned)", row.defaultKey ?? "-", row.defaultWhen, conflicts,
+          ].joined(separator: "|"))
+        })
+      } ?? .null,
+      "found": found.map { .array($0.map { .string(([$0.title] + $0.rows.map(\.id)).joined(separator: "|")) }) } ?? .null,
     ]
   }
   print(JSON.object(["defaults": .array(defaults), "cases": .array(results)]).serialized())

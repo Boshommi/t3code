@@ -494,7 +494,7 @@ private struct SettingsPageView: View {
     case .snapShot: SnapShotSettingsView()
     case .labs: LabsSettingsView(scope: scope)
     case .licenses: LicensesView(server: model.server.httpBase)
-    case .keybindings: KeybindingsSettingsView(model: model)
+    case .keybindings: KeybindingsSettingsView(scope: scope)
     case .providers: ProvidersSettingsView(model: model, projectIds: scope.projectIds)
     case .tools: ToolsSettingsView(model: model, projectIds: scope.projectIds)
     case .threads: ThreadsSettingsView(scope: scope)

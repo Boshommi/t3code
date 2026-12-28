@@ -28,6 +28,8 @@ struct WebMenuEntry {
   var action: @MainActor () -> Void = {}
   var submenu: (@MainActor () -> [WebMenuEntry])?
   var custom: AnyView?
+  /// At the row's end, as the shortcuts of a command.
+  var trailing: AnyView?
   /// The title's own font at a size, as the font picker shows.
   var titleFont: ((CGFloat) -> Font)?
 
@@ -775,6 +777,7 @@ private struct WebMenuRow: View {
       if let shortcut = entry.shortcut {
         Text(shortcut).tracking(1.2 * Zoom.shared.factor).textStyle(.xs, .medium).foregroundStyle(Theme.secondaryLabel).lineLimit(1)
       }
+      entry.trailing.padding(.leading, Zoom.px(12))
       switch entry.mark {
       case .trailingCheck(let on): check(on).padding(.leading, Zoom.px(4))
       case .toggle(let on): WebSwitchMark(isOn: on, thumb: 12, inset: 1, thumbColor: Theme.background).padding(.leading, Zoom.px(8))

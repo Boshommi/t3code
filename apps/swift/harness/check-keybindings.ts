@@ -1,11 +1,14 @@
 // Checks T3Core `Keybindings` (Sources/T3Core/Keybindings.swift) against the
-// TS parser, defaults, merge and resolution the web client uses.
+// TS parser, defaults, merge and resolution the web client uses, and `KeybindingRows` against the
+// rows, groups and search of Settings → Keybindings.
 //   swift build --product t3-parity && node harness/check-keybindings.ts [cases=4000] [seed=1]
+import "./gt.ts";
 import { runParity } from "./parity.ts";
-import * as NodeModule from "node:module";
+import { WEB } from "./web-modules.ts";
 import * as NodeFS from "node:fs";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
+import * as NodeURL from "node:url";
 import type { KeybindingRule, KeybindingCommand } from "@t3tools/contracts/keybindings";
 import {
   DEFAULT_RESOLVED_KEYBINDINGS,
@@ -13,19 +16,12 @@ import {
   mergeWithDefaultKeybindings,
 } from "@t3tools/shared/keybindings";
 
-// The web sources import without extensions, which Node's resolver needs.
-NodeModule.registerHooks({
-  resolve: (specifier, context, next) => {
-    try {
-      return next(specifier, context);
-    } catch (error) {
-      if (!specifier.startsWith(".")) throw error;
-      return next(`${specifier}.ts`, context);
-    }
-  },
-});
 const { effectiveShortcutsForCommand, resolveShortcutCommand } =
   await import("../../web/src/keybindings.ts");
+const { buildKeybindingRows, filterKeybindingRows, groupKeybindingRows, keybindingFromKeyboardEvent } =
+  (await import(
+    NodeURL.pathToFileURL(NodePath.join(WEB, "components/settings/KeybindingsSettings.logic.ts")).href
+  )) as typeof import("../../web/src/components/settings/KeybindingsSettings.logic.ts");
 
 const count = Number(process.argv[2] ?? 4000);
 let seed = Number(process.argv[3] ?? 1);
@@ -144,7 +140,26 @@ function randomWhenSource(): string | undefined {
   return randomWhen();
 }
 
-const cases = Array.from({ length: count }, () => {
+const queries = [
+  ..."+a⌘",
+  "cmd k",
+  "⌘+",
+  "cmd++",
+  "mod+shift+",
+  "Unassigned",
+  "always",
+  "custom",
+  "project",
+  "script",
+  "terminalFocus",
+  "⇧⌘",
+  "escape",
+  "option up",
+  "sidebar",
+  "zzz",
+];
+
+const cases = Array.from({ length: count }, (_, index) => {
   const custom: KeybindingRule[] = Array.from({ length: int(4) === 0 ? 0 : int(8) }, () => {
     const when = randomWhenSource();
     const command = (random() < 0.8 ? pick(commands) : "script.build.run") as KeybindingCommand;
@@ -168,12 +183,31 @@ const cases = Array.from({ length: count }, () => {
   const options = { platform: "MacIntel", context };
   const labelled = pick(commands);
   const effective = effectiveShortcutsForCommand(rules, labelled, options)[0] ?? null;
+  // The rows are long; a part of the cases covers them.
+  const query = index % 20 === 0 ? pick(queries) : undefined;
+  const rows = query === undefined ? null : buildKeybindingRows(rules, "MacIntel");
+  const found = rows && filterKeybindingRows(rows, query!, (text) => text as string, "MacIntel");
   return {
-    input: { custom, context, event, labelled },
+    input: { custom, context, event, labelled, ...(query === undefined ? {} : { query }) },
     expected: {
       command: resolveShortcutCommand(event, rules, options),
       effective,
       rules: rules.length,
+      recorded: keybindingFromKeyboardEvent(event, "MacIntel", { layoutCharacter: true }),
+      rows:
+        rows?.map((row) =>
+          [
+            row.id,
+            row.key,
+            row.when,
+            row.source,
+            row.isUnassigned,
+            row.defaultKey ?? "-",
+            row.defaultWhen,
+            row.conflicts.join(),
+          ].join("|"),
+        ) ?? null,
+      found: found && groupKeybindingRows(found).map((group) => [group.title, ...group.rows.map((row) => row.id)].join("|")),
     },
   };
 });
@@ -204,6 +238,9 @@ cases.forEach((entry, index) => {
   if (
     got.command !== want.command ||
     got.rules !== want.rules ||
+    got.recorded !== want.recorded ||
+    canonical(got.rows) !== canonical(want.rows) ||
+    canonical(got.found) !== canonical(want.found) ||
     canonical(got.effective) !== canonical(want.effective)
   ) {
     failed += 1;
