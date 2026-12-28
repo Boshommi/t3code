@@ -263,6 +263,17 @@ struct PullRequestsView: View {
         TextField("Search, or paste a pull request URL", text: $search).textFieldStyle(.roundedBorder).focused($searching)
           .help("Also takes label:, -label:, author:, draft:, review: and checks:")
         Button("Search") { searching = true }.keyboardShortcut("f").hidden().frame(width: 0)
+        Picker("Sort", selection: Binding(get: { list.preferences.sort ?? "ready" }, set: { list.preferences.sort = $0 == "ready" ? nil : $0 })) {
+          Text("Ready to merge").tag("ready")
+          Text("Blocked").tag("blocked")
+          Text("Recently updated").tag("updated")
+          Text("Newest").tag("newest")
+          Text("Oldest").tag("oldest")
+          Text("Largest").tag("largest")
+          Text("Smallest").tag("smallest")
+        }
+        .fixedSize()
+        viewsMenu
         Button { Task { await list.refresh() } } label: { Image(systemName: "arrow.clockwise") }
           .help("Refresh").accessibilityLabel("Refresh")
         Button("Done", action: close).keyboardShortcut(.cancelAction)
@@ -285,17 +296,6 @@ struct PullRequestsView: View {
         PullRequestFilterPicker(list: list, kind: .authors)
         PullRequestFilterPicker(list: list, kind: .labels)
         Spacer()
-        Picker("Sort", selection: Binding(get: { list.preferences.sort ?? "ready" }, set: { list.preferences.sort = $0 == "ready" ? nil : $0 })) {
-          Text("Ready to merge").tag("ready")
-          Text("Blocked").tag("blocked")
-          Text("Recently updated").tag("updated")
-          Text("Newest").tag("newest")
-          Text("Oldest").tag("oldest")
-          Text("Largest").tag("largest")
-          Text("Smallest").tag("smallest")
-        }
-        .fixedSize()
-        viewsMenu
       }
     }
     .padding()
