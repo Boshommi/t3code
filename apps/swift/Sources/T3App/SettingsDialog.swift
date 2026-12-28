@@ -473,14 +473,10 @@ private struct SettingsPageView: View {
   private var page: SettingsPage { scope.page }
 
   var body: some View {
-    if page == .archived {
-      ArchivedThreadsView(model: scope.model) { SettingsModel.shared.close() }
-    } else {
-      WebPage(width: page == .providers ? .wide : .readable, spacing: 32) {
-        if page == .labs { LabsNotice() }
-        if !page.deviceOnly { SettingsScopeSentence(scope: scope) }
-        sections
-      }
+    WebPage(width: page == .providers ? .wide : .readable, spacing: 32) {
+      if page == .labs { LabsNotice() }
+      if !page.deviceOnly { SettingsScopeSentence(scope: scope) }
+      sections
     }
   }
 
@@ -516,7 +512,8 @@ private struct SettingsPageView: View {
     case .secrets: EmptyView()
     case .about: AboutSettingsView(state: state)
     case .diagnostics: DiagnosticsSettingsView(model: model)
-    case .archived, .usage: EmptyView()
+    case .archived: ArchivedSettingsView(scope: scope)
+    case .usage: EmptyView()
     }
   }
 }

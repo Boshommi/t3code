@@ -255,7 +255,6 @@ struct RootView: View {
       .modifier(SettingsDialog(state: state, handlers: handlers(model)))
       .modifier(ThreadOrganiserDialogs(state: state))
       .modifier(AddProjectFlow(state: state))
-      .modifier(ListSheets(state: state))
       .modifier(AddEnvironmentDialogs(state: state))
       .background {
         // ⌘+ (⇧⌘=) also zooms in, as in the Electron menu's hidden accelerator.
@@ -325,20 +324,6 @@ private struct AddEnvironmentDialogs: ViewModifier {
   }
 }
 
-/// The archived threads the footer, menus and palette open.
-private struct ListSheets: ViewModifier {
-  let state: AppState
-  @State private var archived = false
-
-  func body(content: Content) -> some View {
-    content
-      .sheet(isPresented: $archived) {
-        if let model = state.current { ArchivedThreadsView(model: model) { archived = false } }
-      }
-      .onReceive(NotificationCenter.default.publisher(for: .showArchived)) { _ in archived = true }
-  }
-}
-
 struct ServerSettingsView: View {
   let model: AppModel
   let state: AppState
@@ -375,7 +360,6 @@ struct ServerSettingsView: View {
 }
 
 extension Notification.Name {
-  static let showArchived = Notification.Name("T3ShowArchived")
   static let showPullRequests = Notification.Name("T3ShowPullRequests")
   static let addProject = Notification.Name("T3AddProject")
   static let addServer = Notification.Name("T3AddServer")

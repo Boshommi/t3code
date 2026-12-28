@@ -67,7 +67,7 @@ import T3Core
       actions: [
         .init("Open Sharing & access") {
           close()
-          NotificationCenter.default.post(name: .showSettings, object: SettingsPage.connections)
+          NotificationCenter.default.post(name: .showSettings, object: SettingsPage.access)
         },
         .init("Dismiss", variant: .ghost, run: close),
       ],

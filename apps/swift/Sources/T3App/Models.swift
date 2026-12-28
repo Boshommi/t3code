@@ -351,7 +351,8 @@ final class AppModel {
   var draftBranchBusy = false
   var actionError: String?
   /// Archived threads by project, loaded on demand like Settings → Archived.
-  var archived: [ProjectSection]?
+  /// `orchestration.getArchivedShellSnapshot`, once Settings → Archive asked for it.
+  var archived: JSON?
 
   @ObservationIgnored private var shell = ShellState()
   /// Counts shell publishes; views that read `threadShells` follow it.
@@ -890,29 +891,13 @@ final class AppModel {
       })
   }
 
-  func loadArchived() async {
-    guard let connection else { return }
+  /// What went wrong, if anything.
+  @discardableResult func loadArchived() async -> String? {
+    guard let connection else { return nil }
     do {
-      let snapshot = try await connection.call("orchestration.getArchivedShellSnapshot", payload: [:])
-      let titles = Dictionary(
-        (snapshot["projects"]?.array ?? []).map { ($0.id ?? "", $0["title"]?.string ?? "") },
-        uniquingKeysWith: { first, _ in first })
-      var byProject: [String: [JSON]] = [:]
-      for thread in snapshot["threads"]?.array ?? [] {
-        byProject[thread["projectId"]?.string ?? "", default: []].append(thread)
-      }
-      archived = byProject.map { projectId, threads in
-        let sorted = threads.sorted {
-          ($0["archivedAt"]?.string ?? "") > ($1["archivedAt"]?.string ?? "")
-        }
-        return ProjectSection(
-          id: projectId, title: titles[projectId] ?? "Unknown project", pinned: [],
-          active: sorted.map { ThreadRow($0, environment: key) }, snoozed: [], settled: [])
-      }
-      .sorted { $0.title.localizedCompare($1.title) == .orderedAscending }
-    } catch {
-      actionError = "\(error)"
-    }
+      archived = try await connection.call("orchestration.getArchivedShellSnapshot", payload: [:])
+      return nil
+    } catch { return "\(error)" }
   }
 
   /// Re-derives the sidebar after a client setting changes.
