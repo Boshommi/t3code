@@ -1,11 +1,11 @@
 // Checks T3Core's issue list logic, write access, session scopes and workflow run updates
 // against the TS originals.
 import * as NodeAssert from "node:assert/strict";
-import * as NodeChildProcess from "node:child_process";
 import * as NodeFS from "node:fs";
 import * as NodeModule from "node:module";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
+import { runParity } from "./parity.ts";
 
 NodeModule.register(
   "data:text/javascript," +
@@ -193,13 +193,7 @@ NodeFS.writeFileSync(
   file,
   JSON.stringify({ groups, access, events, queries, grants, workflows }),
 );
-const actual = JSON.parse(
-  NodeChildProcess.execFileSync(
-    new URL("../.build/release/t3-parity", import.meta.url).pathname,
-    ["issues", file],
-    { encoding: "utf8", maxBuffer: 1 << 28 },
-  ),
-);
+const actual = runParity("issues", file);
 NodeFS.rmSync(directory, { recursive: true });
 
 let failed = 0;

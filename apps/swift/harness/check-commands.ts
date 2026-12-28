@@ -129,13 +129,7 @@ for (const [name, subcommand] of [
   ["issue", "issue-payloads"],
   ["scheduled task and workflow", "task-payloads"],
 ]) {
-  const rpcPayloads = JSON.parse(
-    NodeChildProcess.execFileSync(
-      new URL("../.build/release/t3-parity", import.meta.url).pathname,
-      [subcommand!],
-      { encoding: "utf8" },
-    ),
-  );
+  const rpcPayloads = runParity(subcommand!);
   let rpcFailures = 0;
   for (const { method, payload } of rpcPayloads) {
     try {
