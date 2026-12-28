@@ -152,7 +152,7 @@ enum PaletteIntent {
   }
 
   /// A text field's field editor stands in for the field; focus goes back to the field.
-  private static func owner(of responder: NSResponder?) -> NSResponder? {
+  static func owner(of responder: NSResponder?) -> NSResponder? {
     if let editor = responder as? NSTextView, editor.isFieldEditor, let field = editor.delegate as? NSResponder {
       return field
     }

@@ -102,6 +102,7 @@ struct WebDismissAction: Equatable {
 
   /// Open menus and popovers, the innermost last.
   private(set) static var open: [WebPopup] = []
+  private static var card: WebPopup?
   private static var monitor: Any?
   private static var observers: [NSObjectProtocol] = []
   /// Room around the surface for its shadow.
@@ -129,6 +130,7 @@ struct WebDismissAction: Equatable {
   ) {
     (self.kind, self.placement, self.parent, self.content, self.environment) = (kind, placement, parent, content, environment)
     (self.anchor, self.onClose) = (anchor, onClose)
+    self.environment.webLineBreaks()
     panel = Panel(takesKeys: takesKeys)
     hosting = NSHostingView(rootView: Root(content: content, environment: environment, space: WebPopupSpace(), resized: { _ in }))
     hosting.sizingOptions = .intrinsicContentSize
@@ -146,11 +148,14 @@ struct WebDismissAction: Equatable {
       Self.open.append(self)
       Self.watch()
     }
+    if kind == .card { Self.card = self }
     if takesKeys { panel.makeKey() }
+    if kind != .menu { fade(to: 1, from: 0) }
   }
 
   func update(content: AnyView, environment: EnvironmentValues) {
     (self.content, self.environment) = (content, environment)
+    self.environment.webLineBreaks()
     hosting.rootView = root(space)
   }
 
@@ -163,15 +168,43 @@ struct WebDismissAction: Equatable {
       Self.open.removeAll { $0 === self }
     }
     Self.watch()
-    let wasKey = panel.isKeyWindow
-    parent?.removeChildWindow(panel)
-    panel.orderOut(nil)
-    if wasKey { parent?.makeKey() }
+    if Self.card === self { Self.card = nil }
+    if panel.isKeyWindow { parent?.makeKey() }
+    if kind == .menu {
+      remove()
+    } else {
+      panel.ignoresMouseEvents = true
+      fade(to: 0) { self.remove() }
+    }
     onClose()
+  }
+
+  private func remove() {
+    panel.parent?.removeChildWindow(panel)
+    panel.orderOut(nil)
+  }
+
+  private func fade(to alpha: CGFloat, from: CGFloat? = nil, then done: (@MainActor () -> Void)? = nil) {
+    guard !Debug.unseen, !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else {
+      done?()
+      return
+    }
+    if let from { panel.alphaValue = from }
+    NSAnimationContext.runAnimationGroup { context in
+      context.duration = 0.15
+      panel.animator().alphaValue = alpha
+    } completionHandler: {
+      MainActor.assumeIsolated { done?() }
+    }
   }
 
   static func closeMenus() {
     if let first = open.first(where: { $0.kind == .menu }) { first.close() }
+  }
+
+  static func isOverCard(_ event: NSEvent) -> Bool {
+    guard let card, let window = event.window else { return false }
+    return card.contains(window.convertPoint(toScreen: event.locationInWindow))
   }
 
   /// The surface's frame in the app's window, from its top left.
@@ -190,7 +223,7 @@ struct WebDismissAction: Equatable {
     var root = window
     while let parent = root.parent { root = parent }
     let screen = CGPoint(x: root.frame.minX + point.x, y: root.frame.maxY - point.y)
-    return open.last { $0.contains(screen) }.map { ($0.panel, $0.panel.convertPoint(fromScreen: screen)) }
+    return (open + [card].compactMap(\.self)).last { $0.contains(screen) }.map { ($0.panel, $0.panel.convertPoint(fromScreen: screen)) }
   }
 
   // MARK: Layout
@@ -427,18 +460,26 @@ struct WebPopupSurface: View {
   @Environment(\.colorScheme) private var scheme
 
   var body: some View {
-    let shape = WebShape(radius: Zoom.px(radius))
-    ZStack {
-      if shadow {
-        let dark = scheme == .dark
-        shape.inset(by: Zoom.px(18)).fill(.black)
-          .shadow(color: .black.opacity(dark ? 0.8 : 0.55), radius: Zoom.px(dark ? 22 : 20), y: Zoom.px(dark ? 18 : 16))
+    let round = Zoom.px(radius)
+    Color.clear.glass(.dropdown, radius: round)
+      .background {
+        if shadow { Color.clear.boxShadow(scheme == .dark ? .popupDark : .popup, radius: round) }
       }
-      // The web's surface is 84% opaque over a blur of what is behind it.
-      shape.fill(Theme.background)
-      shape.fill(Theme.popover.opacity(0.836))
-      shape.strokeBorder(Theme.foreground.opacity(0.1))
-    }
+  }
+}
+
+/// Hugs its content up to a width, then wraps it: CSS `max-width` on a box that shrinks to fit.
+struct WebHugWidth: Layout {
+  let limit: CGFloat
+
+  func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+    guard let view = subviews.first else { return .zero }
+    let ideal = view.sizeThatFits(.unspecified)
+    return ideal.width <= limit ? ideal : view.sizeThatFits(ProposedViewSize(width: limit, height: nil))
+  }
+
+  func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+    subviews.first?.place(at: bounds.origin, proposal: ProposedViewSize(bounds.size))
   }
 }
 

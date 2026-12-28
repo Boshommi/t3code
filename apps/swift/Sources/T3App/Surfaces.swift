@@ -28,6 +28,10 @@ struct BoxShadow: Hashable, Sendable {
   static let dialog = BoxShadow((24, 64, -24, 0.65))
   static let dialogDark = BoxShadow((24, 72, -20, 0.9))
 
+  /// Menus, selects and popovers.
+  static let popup = BoxShadow((16, 40, -18, 0.55))
+  static let popupDark = BoxShadow((18, 44, -18, 0.8))
+
   /// Tailwind's `shadow-lg/5`: every layer at this opacity.
   func opacity(_ alpha: CGFloat) -> BoxShadow {
     BoxShadow(layers: layers.map { Layer(y: $0.y, blur: $0.blur, spread: $0.spread, alpha: alpha) })

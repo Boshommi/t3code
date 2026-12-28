@@ -50,6 +50,7 @@ struct T3App: App {
   var body: some Scene {
     WindowGroup("T3 Code") {
       RootView(state: state)
+        .webLineBreaks()
         .frame(minWidth: 820, minHeight: 520)
         // The theme's primary color is the app's accent, so selection, links and
         // controls match the send button and the palette in Appearance, not the system's.

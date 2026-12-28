@@ -16,7 +16,9 @@ let package = Package(
     .target(name: "T3Core"),
     .target(name: "T3Net", dependencies: ["T3Core"]),
     .executableTarget(
-      name: "T3App", dependencies: ["T3Core", "T3Net", .product(name: "SwiftTerm", package: "SwiftTerm")]),
+      name: "T3App", dependencies: ["T3Core", "T3Net", .product(name: "SwiftTerm", package: "SwiftTerm")],
+      // `webLineBreaks` uses a symbol that a later macOS may drop.
+      linkerSettings: [.unsafeFlags(["-Xlinker", "-weak_framework", "-Xlinker", "SwiftUI"])]),
     .executableTarget(name: "t3-parity", dependencies: ["T3Core", "T3Net"]),
   ]
 )

@@ -114,7 +114,24 @@ struct WebFocusRing: View {
   }
 }
 
+extension EnvironmentValues {
+  /// Undocumented, and the only way there is; the package links SwiftUI weakly, so a system without it still launches.
+  @_silgen_name("$s7SwiftUI17EnvironmentValuesV13avoidsOrphansSbvs")
+  private mutating func setAvoidsOrphans(_ avoids: Bool)
+
+  /// Fills each line of text as the browser does. SwiftUI moves a second word down rather than end on a single one.
+  mutating func webLineBreaks() {
+    if webCanSetOrphans { setAvoidsOrphans(false) }
+  }
+}
+
+private let webCanSetOrphans =
+  dlsym(UnsafeMutableRawPointer(bitPattern: -2), "$s7SwiftUI17EnvironmentValuesV13avoidsOrphansSbvs") != nil
+
 extension View {
+  /// Breaks lines of text where the browser does. For the root of a window or hosting view; popups and dialogs have it.
+  func webLineBreaks() -> some View { transformEnvironment(\.self) { $0.webLineBreaks() } }
+
   /// A Lucide icon in a row of text: the web pulls in 2 px on both sides.
   func webIconInset() -> some View { padding(.horizontal, -Zoom.px(2)) }
 

@@ -369,7 +369,8 @@ enum Debug {
       if let event = NSEvent.mouseEvent(
         with: .mouseMoved, location: point, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
         windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 0, pressure: 0),
-        let target = view.hitTest(view.superview?.convert(point, from: nil) ?? point)
+        // From the frame view, which also holds the dialogs and toasts.
+        let target = (view.superview ?? view).hitTest(point)
       {
         target.mouseMoved(with: event)
       }

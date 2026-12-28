@@ -34,11 +34,15 @@ enum WebGallery {
         switch scene {
         case "fields": Fields()
         case "menus": Menus()
+        case "floats": Floats()
+        case "dialog", "alert", "sheet": Dialogs(scene: scene)
+        case "toast": Toasts()
         default: Controls()
         }
       }
       .frame(width: 1400, height: 900, alignment: .topLeading)
       .ignoresSafeArea()
+      .webLineBreaks()
     }
   }
 
@@ -235,6 +239,94 @@ enum WebGallery {
         }
         .at(1000, 20)
         .onAppear { DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { if Debug.environment["T3_GALLERY_CLOSED"] == nil { (first, third) = (true, true) } } }
+    }
+  }
+}
+
+extension WebGallery {
+  private struct Floats: View {
+    @State private var popover = false
+    @State private var hover = false
+
+    var body: some View {
+      WebButton("Popover", variant: .outline) { popover.toggle() }
+        .webPopover(isPresented: $popover, align: .start, width: 256) {
+          VStack(alignment: .leading, spacing: Zoom.px(8)) {
+            WebPopoverTitle("Title")
+            Text("Some words in the popover that wrap.").textStyle(.sm).foregroundStyle(Theme.mutedForeground)
+          }
+        }
+        .at(20, 20)
+        .onAppear { DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { popover = Debug.environment["T3_GALLERY_CLOSED"] == nil } }
+      WebButton("Preview", variant: .outline) {}
+        .webHoverCard { Text("Preview card text").textStyle(.xs).padding(Zoom.px(12)).frame(width: Zoom.px(254), alignment: .leading) }
+        .at(400, 150)
+      WebHoverCardBox { Text("Preview card text").textStyle(.xs).padding(Zoom.px(12)).frame(width: Zoom.px(254), alignment: .leading) }
+        .at(400, 102)
+      WebButton("Tooltip", variant: .outline) {}.webTooltip("Copy the path").at(700, 150)
+      WebTooltipBox { Text("Copy the path") }.at(685.5, 119.5)
+      WebButton("Tooltip", variant: .outline) {}.webTooltip("Search", shortcut: "⌘K", side: .bottom).at(900, 150)
+      WebTooltipBox { HStack(spacing: Zoom.px(4)) { Text("Search"); WebKbd("⌘K") } }.at(890.5, 186)
+      WebButton("Glass", variant: .outline) {}.webTooltip("A glass tooltip", side: .bottom, variant: .glass).at(1100, 150)
+      WebTooltipBox(variant: .glass) { Text("A glass tooltip") }.at(1081, 186)
+    }
+  }
+
+  private struct Dialogs: View {
+    let scene: String
+    @State private var dialog = false
+    @State private var alert = false
+    @State private var sheet = false
+    @State private var name = "demo"
+    @State private var nested = false
+
+    var body: some View {
+      WebButton("Behind") { Debug.trace("behind") }.at(20, 20)
+        .webDialog(isPresented: $dialog) {
+          WebDialog("Rename project", description: "Choose a new name for this project.") {
+            WebInput(text: $name)
+          } footer: {
+            WebDialogClose()
+            WebDialogAction("Save") {
+              Debug.trace("saved \(name)")
+              if Debug.environment["T3_GALLERY_NESTED"] == nil { dialog = false } else { nested = true }
+            }
+          }
+          .webAlert("Overwrite?", isPresented: $nested, message: "A project has this name.") {
+            WebButton("Overwrite", variant: .destructive) { (nested, dialog) = (false, false) }
+          }
+        }
+        .webAlert("Delete thread?", isPresented: $alert, message: "This removes the thread and its history. You cannot undo it.") {
+          WebButton("Delete", variant: .destructive) { alert = false }
+        }
+        .webSheet(isPresented: $sheet) {
+          WebDialog("Details", description: "More about this item.") { EmptyView() }
+        }
+        .onAppear {
+          DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
+            switch scene {
+            case "alert": alert = true
+            case "sheet": sheet = true
+            default: dialog = true
+            }
+          }
+        }
+    }
+  }
+
+  private struct Toasts: View {
+    var body: some View {
+      WebButton("Behind") { Debug.trace("behind") }.at(20, 20)
+        .onAppear {
+          DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
+            let time = Debug.environment["T3_GALLERY_CLOSED"] == nil ? nil : 2.0
+            WebToasts.show(.success, "Saved", timeout: time)
+            WebToasts.show(.info, "Update available", description: "Restart to use the new version.", timeout: time)
+            WebToasts.show(
+              .error, "Could not push", description: "The remote rejected the branch.",
+              actions: [.init("Retry") { Debug.trace("retry") }], timeout: nil)
+          }
+        }
     }
   }
 }
