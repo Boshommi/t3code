@@ -1088,28 +1088,6 @@ struct ComposerCircleStyle: ButtonStyle {
   }
 }
 
-struct ProviderMarkView: View {
-  let driver: String
-  @Environment(\.colorScheme) private var scheme
-
-  var body: some View {
-    switch driver {
-    case "claudeAgent":
-      if let image = ProviderMark.claude { Image(nsImage: image).resizable().scaledToFit() }
-    case "codex":
-      if let image = ProviderMark.openAI {
-        Image(nsImage: image).renderingMode(.template).resizable().scaledToFit().foregroundStyle(Theme.foreground)
-      }
-    default:
-      if let image = ProviderMark.image(driver, dark: scheme == .dark) {
-        Image(nsImage: image).resizable().scaledToFit()
-      } else {
-        Image(systemName: "cpu")
-      }
-    }
-  }
-}
-
 /// A picked image (64 pt thumbnail) or file (chip) before sending.
 private struct DraftAttachmentView: View {
   let draft: ImageDraft

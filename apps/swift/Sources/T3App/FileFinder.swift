@@ -206,7 +206,7 @@ private struct HitRow: View {
     VStack(alignment: .leading, spacing: Zoom.px(2)) {
       if hit.leads || hit.line == nil {
         HStack(spacing: Zoom.px(6)) {
-          Image(systemName: FileIcon.symbol(hit.path)).foregroundStyle(Theme.mutedForeground).accessibilityHidden(true)
+          FileTypeIcon(path: hit.path).accessibilityHidden(true)
           Text((hit.path as NSString).lastPathComponent).lineLimit(1).layoutPriority(1)
           Text((hit.path as NSString).deletingLastPathComponent)
             .foregroundStyle(Theme.mutedForeground).lineLimit(1).truncationMode(.head)

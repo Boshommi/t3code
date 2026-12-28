@@ -433,7 +433,7 @@ private struct ProjectSourceRow: View {
         .font(.scaled(10, weight: .bold))
         .foregroundStyle(.white)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(color.map { Color(hex: $0) } ?? ProjectMonogram.identity(title).1, in: RoundedRectangle(cornerRadius: Zoom.px(5)))
+        .background(color.map { Color(hex: $0) } ?? ProjectIconColor.color(ProjectIconColor.name(for: title)), in: RoundedRectangle(cornerRadius: Zoom.px(5)))
     }
   }
 }

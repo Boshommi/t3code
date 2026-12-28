@@ -68,10 +68,10 @@ struct PullRequestBadge: Equatable {
   /// `PULL_REQUEST_STATE_PRESENTATION` tones.
   static func color(_ state: String?) -> Color {
     switch state {
-    case "open": Theme.adaptive(light: 0x059669, dark: 0x6EE7B7)
-    case "merged": Theme.adaptive(light: 0x7C3AED, dark: 0xC4B5FD)
-    case "closed": Theme.adaptive(light: 0xDC2626, dark: 0xFCA5A5)
-    case "draft": Theme.adaptive(light: 0x71717A, dark: 0xA1A1AA)
+    case "open": .tw("emerald-600", dark: "emerald-300/90")
+    case "merged": .tw("violet-600", dark: "violet-300/90")
+    case "closed": .tw("red-600", dark: "red-300/90")
+    case "draft": .tw("zinc-500", dark: "zinc-400/80")
     default: Theme.mutedForeground
     }
   }
@@ -84,10 +84,10 @@ enum RowStatus {
     case "working": ("circle.dashed", Theme.info, "Working")
     case "preparing": ("circle.dashed", Theme.info, "Preparing")
     case "action": ("exclamationmark.bubble", Theme.warning, "Needs your action")
-    case "request": ("person.crop.circle.badge.questionmark", Theme.adaptive(light: 0x4F46E5, dark: 0xA5B4FC), "Guest message waiting")
+    case "request": ("person.crop.circle.badge.questionmark", Color.tw("indigo-600", dark: "indigo-300"), "Guest message waiting")
     case "waiting": ("circle.dotted", Theme.mutedForeground, "Waiting")
     case "approval": ("exclamationmark.shield", Theme.warning, "Needs approval")
-    case "input": ("questionmark.bubble", Theme.adaptive(light: 0x4F46E5, dark: 0xA5B4FC), "Needs your answer")
+    case "input": ("questionmark.bubble", Color.tw("indigo-600", dark: "indigo-300"), "Needs your answer")
     case "limited": ("exclamationmark.circle", Theme.warning, "Usage limit reached")
     case "failed": ("exclamationmark.circle", Theme.error, "Failed")
     default: thread.unread ? ("checkmark.circle", Theme.success, "Finished — not viewed yet") : nil
@@ -100,45 +100,6 @@ enum RowStatus {
     if thread.running || thread.status == "waiting" { return true }
     if thread.status == "ready" || thread.status == "approval" { return !thread.unread }
     return false
-  }
-}
-
-/// projectIdentity.ts: a two-letter tile in a color derived from the project name.
-struct ProjectMonogram: View {
-  let name: String
-
-  var body: some View {
-    let (text, color) = Self.identity(name)
-    Text(text)
-      .font(.scaled(8, weight: .bold, design: .monospaced))
-      .foregroundStyle(color)
-      .frame(width: Zoom.px(16), height: Zoom.px(16))
-      .background(color.opacity(0.14), in: RoundedRectangle(cornerRadius: Zoom.px(4)))
-  }
-
-  /// projectIconColors.ts, 600 in light and 400 in dark, in `PROJECT_ICON_COLORS` order.
-  static let colors: [(UInt32, UInt32)] = [
-    (0x4B5563, 0x9CA3AF), (0xDC2626, 0xF87171), (0xEA580C, 0xFB923C), (0xD97706, 0xFBBF24),
-    (0xCA8A04, 0xFACC15), (0x65A30D, 0xA3E635), (0x16A34A, 0x4ADE80), (0x059669, 0x34D399),
-    (0x0D9488, 0x2DD4BF), (0x0891B2, 0x22D3EE), (0x0284C7, 0x38BDF8), (0x2563EB, 0x60A5FA),
-    (0x4F46E5, 0x818CF8), (0x7C3AED, 0xA78BFA), (0x9333EA, 0xC084FC), (0xC026D3, 0xE879F9),
-    (0xDB2777, 0xF472B6), (0xE11D48, 0xFB7185),
-  ]
-
-  static func identity(_ name: String) -> (String, Color) {
-    let normalized = name.precomposedStringWithCompatibilityMapping.trimmingCharacters(in: .whitespacesAndNewlines)
-    let words = normalized.split { !($0.isLetter || $0.isNumber) }.map { Array($0) }
-    var monogram = "PR"
-    if let first = words.first, let lead = first.first {
-      let second = first.dropFirst().first(where: \.isNumber)
-        ?? (words.count > 1 ? words.last!.first : first.last) ?? lead
-      monogram = String(String([lead, second]).uppercased().prefix(2))
-    }
-    let seed = normalized.lowercased().isEmpty ? "project" : normalized.lowercased()
-    var index = 0
-    for scalar in seed.unicodeScalars { index = (index * 31 + Int(scalar.value)) % colors.count }
-    let (light, dark) = colors[index]
-    return (monogram, Theme.adaptive(light: light, dark: dark))
   }
 }
 

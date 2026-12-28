@@ -30,9 +30,6 @@ enum Theme: ThemeScope {
   /// `--chat-content-max-width` (46rem): the transcript and composer lane.
   static var chatContentMaxWidth: CGFloat { Zoom.px(ThemeStore.shared.chatContentMaxWidth) }
 
-  static func adaptive(light: UInt32, dark: UInt32) -> Color {
-    Color(nsColor: NSColor(light: CSSColor(hex: light), dark: CSSColor(hex: dark)))
-  }
 }
 
 /// View → Zoom In / Out / Actual Size, as in the Electron app: Chromium zoom

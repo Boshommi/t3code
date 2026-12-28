@@ -4,10 +4,7 @@ import T3Core
 /// contracts `ProjectIconColor` and the glyphs `ThreadGroupIconEditor` suggests. SF Symbols
 /// stand in for lucide's; a lucide name without one shows the default stack.
 @MainActor enum GroupIcon {
-  static let colors = [
-    "gray", "red", "orange", "amber", "yellow", "lime", "green", "emerald", "teal", "cyan", "sky", "blue", "indigo", "violet",
-    "purple", "fuchsia", "pink", "rose",
-  ]
+  static let colors = ProjectIconColor.names
   static let symbols: KeyValuePairs = [
     "folder-code": "folder", "bug": "ladybug", "git-pull-request": "arrow.triangle.pull", "git-branch": "arrow.triangle.branch",
     "terminal": "terminal", "code-xml": "chevron.left.forwardslash.chevron.right", "list-todo": "checklist", "calendar": "calendar",
@@ -19,9 +16,7 @@ import T3Core
   ]
 
   static func color(_ name: String?) -> Color {
-    guard let index = name.flatMap(colors.firstIndex) else { return .secondary }
-    let (light, dark) = ProjectMonogram.colors[index]
-    return Theme.adaptive(light: light, dark: dark)
+    name.map(ProjectIconColor.color) ?? .secondary
   }
 
   static func symbol(_ name: String?) -> String { symbols.first { $0.key == name }?.value ?? "rectangle.stack" }
@@ -37,9 +32,7 @@ struct GroupIconView: View {
       switch icon?["kind"]?.string {
       case "emoji": Text(icon?["emoji"]?.string ?? "").font(.scaled(size * 0.85))
       case "monogram":
-        Text(icon?["text"]?.string ?? "").font(.scaled(size * 0.6, weight: .bold, design: .monospaced)).foregroundStyle(color)
-          .frame(width: Zoom.px(size), height: Zoom.px(size))
-          .background(color.opacity(0.14), in: RoundedRectangle(cornerRadius: Zoom.px(3)))
+        ProjectMonogram(text: icon?["text"]?.string ?? "", color: color, size: size)
       default: Image(systemName: GroupIcon.symbol(icon?["name"]?.string)).font(.scaled(size * 0.8)).foregroundStyle(color)
       }
     }

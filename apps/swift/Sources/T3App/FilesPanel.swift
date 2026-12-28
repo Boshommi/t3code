@@ -187,9 +187,7 @@ private struct FileRow: View {
         .opacity(row.entry.isDirectory ? 1 : 0)
         .frame(width: Zoom.px(10))
         .accessibilityHidden(true)
-      Image(systemName: row.entry.isDirectory ? "folder" : FileIcon.symbol(row.entry.name))
-        .font(.scaled(12)).foregroundStyle(row.changed ? Theme.warning : Theme.mutedForeground).frame(width: Zoom.px(16))
-        .accessibilityHidden(true)
+      FileTypeIcon(path: row.entry.name, directory: row.entry.isDirectory).accessibilityHidden(true)
       Text(row.entry.name).font(Theme.Text.sm).lineLimit(1).truncationMode(.middle)
         .foregroundStyle(row.changed ? Theme.warning : Theme.foreground)
       Spacer(minLength: 0)
@@ -210,21 +208,5 @@ private struct FileRow: View {
       [row.entry.isDirectory ? (row.expanded ? "Folder, expanded" : "Folder, collapsed") : nil, row.changed ? "Changed" : nil]
         .compactMap { $0 }.joined(separator: ", "))
     .accessibilityAddTraits(.isButton)
-  }
-}
-
-enum FileIcon {
-  static func symbol(_ name: String) -> String {
-    switch FileKind(name: name) {
-    case .text: "doc.text"
-    case .markdown: "text.document"
-    case .html: "globe"
-    case .image: "photo"
-    case .pdf: "doc.richtext"
-    case .audio: "waveform"
-    case .video: "film"
-    case .table: "tablecells"
-    case .other: "doc"
-    }
   }
 }

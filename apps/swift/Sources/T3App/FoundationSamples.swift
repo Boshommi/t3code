@@ -1,8 +1,8 @@
 import AppKit
 import SwiftUI
 
-/// `T3_FOUNDATION_SAMPLES=icons` (or `text`, `boxes`) opens a second window with every named icon,
-/// text size or surface, for comparing them with the web's; the snapshot writes it as `-w1`.
+/// `T3_FOUNDATION_SAMPLES=icons` (or `text`, `boxes`, `brands`) opens a second window with every named icon,
+/// text size, surface or logo, for comparing them with the web's; the snapshot writes it as `-w1`.
 enum FoundationSamples {
   @MainActor static func open() {
     guard let wanted = Debug.environment["T3_FOUNDATION_SAMPLES"] else { return }
@@ -27,6 +27,7 @@ enum FoundationSamples {
         switch wanted {
         case "text": text
         case "boxes": boxes
+        case "brands": brands
         default: icons
         }
       }
@@ -66,6 +67,24 @@ enum FoundationSamples {
         }
         ForEach(Array(ProbeColors.all.enumerated()), id: \.offset) { index, color in
           color.frame(width: 40, height: 40).offset(x: 40 + CGFloat(index) * 50, y: 480)
+        }
+      }
+    }
+
+    /// Logos at 32 and file icons at 16 in 50 px cells, then project letters.
+    private var brands: some View {
+      ZStack(alignment: .topLeading) {
+        ForEach(Array(Brand.allCases.enumerated()), id: \.offset) { index, brand in
+          BrandIcon(brand, size: 32).foregroundStyle(Theme.foreground)
+            .offset(x: 10 + CGFloat(index % 25) * 50, y: 10 + CGFloat(index / 25) * 50)
+        }
+        ForEach(Array(FileIconData.svgs.keys.sorted().enumerated()), id: \.offset) { index, name in
+          FileTypeIcon.Named(icon: name, size: 16)
+            .offset(x: 10 + CGFloat(index % 25) * 50, y: 210 + CGFloat(index / 25) * 50)
+        }
+        ForEach(Array(["demo", "server", "t3code web", "x", "漢字", "Ünit 7"].enumerated()), id: \.offset) { index, name in
+          ProjectMonogram(name: name, size: 16).offset(x: 10 + CGFloat(index) * 50, y: 460)
+          ProjectMonogram(name: name, size: 32).offset(x: 310 + CGFloat(index) * 50, y: 460)
         }
       }
     }
