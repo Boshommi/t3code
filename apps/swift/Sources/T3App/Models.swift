@@ -1829,7 +1829,7 @@ final class ThreadModel {
 /// Per-Mac preferences, like the web client's client settings.
 enum ClientSettings {
   static var workingShelf: Bool {
-    get { UserDefaults.standard.bool(forKey: "workingShelf") }
+    get { UserDefaults.standard.object(forKey: "workingShelf") as? Bool ?? true }
     set { UserDefaults.standard.set(newValue, forKey: "workingShelf") }
   }
 

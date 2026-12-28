@@ -73,6 +73,6 @@ public enum ProviderSetupPayload {
       ("server.searchAcpRegistry", searchAcpRegistry("", maxAgents: 512)),
       ("server.searchAcpRegistry", searchAcpRegistry("gemini", maxAgents: 512)),
       ("server.prepareAcpRegistryAgent", prepareAcpRegistryAgent("gemini")),
-    ] + McpGatewayPayload.catalog
+    ] + McpGatewayPayload.catalog + AccessPayload.catalog
   }
 }

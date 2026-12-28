@@ -44,6 +44,7 @@ struct GeneralSettingsView: View {
   @State private var grouping = ClientSettings.projectGrouping
   @AppStorage("sidebarProjectSortOrder") private var projectSortOrder = "updated_at"
   @AppStorage("timestampFormat") private var timestampFormat = "locale"
+  @AppStorage("followUpBehavior") private var followUp = "steer"
   @AppStorage("confirmThreadUnpin") private var confirmUnpin = false
   @AppStorage("confirmThreadArchive") private var confirmArchive = false
   @AppStorage("confirmThreadDelete") private var confirmDelete = true
@@ -75,12 +76,23 @@ struct GeneralSettingsView: View {
         .onChange(of: projectSortOrder) { model.refreshSidebar() }
       }
       SettingsToggleRow(
-        "Working section (beta)", description: "Group threads an agent is working on into a Working section.",
+        "Working section",
+        description: "Fold working and monitoring threads into a Working section. They return to the top of the inbox when they need you.",
         isOn: $workingShelf
       )
       .onChange(of: workingShelf) { _, value in
         ClientSettings.workingShelf = value
         model.refreshSidebar()
+      }
+      SettingsRow(
+        "Follow-up behavior",
+        description: "Queue follow-ups while the agent runs or steer the current run. Press ⌘↩ to do the opposite for one message."
+      ) {
+        Picker("Follow-up behavior", selection: $followUp) {
+          Text("Queue").tag("queue")
+          Text("Steer").tag("steer")
+        }
+        .settingsPicker()
       }
       SettingsToggleRow(
         "Thread notifications", description: "Notify when a thread completes or needs you.", isOn: $notifications

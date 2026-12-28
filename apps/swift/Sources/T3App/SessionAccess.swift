@@ -16,5 +16,8 @@ final class SessionAccess {
     scopes[model.key] = Set(list.compactMap(\.string))
   }
 
+  /// Only what the server listed.
+  func holds(_ scope: String, on model: AppModel) -> Bool { scopes[model.key]?.contains(scope) ?? false }
+
   func allows(_ scope: String, on model: AppModel) -> Bool { scopes[model.key]?.contains(scope) ?? true }
 }

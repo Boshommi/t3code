@@ -158,7 +158,7 @@ public enum SettingsPatch {
     return set("projectSettingsOverrides", .object(entries))
   }
 
-  static func trimmed(_ text: String) -> String { text.trimmingCharacters(in: .whitespacesAndNewlines) }
+  public static func trimmed(_ text: String) -> String { text.trimmingCharacters(in: .whitespacesAndNewlines) }
   static func normalizedHost(_ host: String) -> String { trimmed(host).lowercased() }
 
   public static var catalog: [JSON] {

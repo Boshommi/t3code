@@ -50,6 +50,36 @@ extension SettingsPatch {
     return providerInstance("upsert", instanceId: instanceId, instance: instance.setting("usageAccess", allowed ? "allowed" : "denied"))
   }
 
+  // MARK: General
+
+  /// `globalIdleCompaction`: older servers have only the legacy switch, or strings in it.
+  public static func idleCompactionMode(_ settings: JSON) -> String {
+    settings["idleCompaction"]?.string ?? settings["compactIdleThreads"]?.string
+      ?? (settings["compactIdleThreads"]?.bool == true ? "beforeCacheExpires" : "onReturn")
+  }
+
+  public static func hasIdleCompactionModes(_ settings: JSON) -> Bool {
+    settings["idleCompaction"]?.string != nil || settings["compactIdleThreads"]?.string != nil
+  }
+
+  public static func idleCompaction(_ mode: String, settings: JSON) -> JSON {
+    if settings["idleCompaction"]?.string != nil { return set("idleCompaction", .string(mode)) }
+    return set("compactIdleThreads", hasIdleCompactionModes(settings) ? .string(mode) : .bool(mode == "beforeCacheExpires"))
+  }
+
+  /// `nil` keeps history for good.
+  public static func usageHistoryRetention(days: Int?) -> JSON {
+    set("usageHistoryRetentionDays", days.map { .number(Double($0)) } ?? "unlimited")
+  }
+
+  public static func storageCleanup(_ key: String, _ value: JSON) -> JSON { set("storageCleanup", [key: value]) }
+
+  public static let defaultSnoozePresets: [JSON] = [
+    ["kind": "after", "minutes": 60], ["kind": "after", "minutes": 180], ["kind": "at", "day": "today", "time": "18:00"],
+    ["kind": "at", "day": "tomorrow", "time": "09:00"], ["kind": "at", "day": "monday", "time": "09:00"],
+  ]
+  public static let maxSnoozePresets = 8
+
   static var moreCatalog: [JSON] {
     [
       usageAccess(settings: [:], instanceId: "codex", driver: "codex", allowed: true),
@@ -61,6 +91,14 @@ extension SettingsPatch {
           ProviderEnvironment.variable("ANTHROPIC_BASE_URL", value: "http://proxy", sensitive: false),
           ProviderEnvironment.variable("ANTHROPIC_API_KEY", secret: ["provider": "work-vault", "reference": "op://Private/Claude/key"]),
         ])),
+      idleCompaction("off", settings: ["idleCompaction": "onReturn"]), idleCompaction("off", settings: ["compactIdleThreads": "onReturn"]),
+      idleCompaction("beforeCacheExpires", settings: ["compactIdleThreads": false]),
+      usageHistoryRetention(days: 365), usageHistoryRetention(days: nil), set("snoozePresets", .array(defaultSnoozePresets)),
+      set("agentFeedback", ["mode": "auto"]), set("threadTitleInstructions", "Keep titles short."), set("worktreesDirectory", "~/worktrees"),
+      set("keepAwakeWhileAgentsWork", false), set("promptSuggestionsEnabled", true), set("fallbackModelSelection", .null),
+      set("environmentName", "Studio"), set("requireConnectDeviceApproval", true), set("enablePreviewTunnel", false),
+      storageCleanup("worktreeKeepWhen", "tracked-changes"), storageCleanup("worktreeAfterDays", 14), storageCleanup("worktreeSettledAfterDays", 0),
+      storageCleanup("logsAfterDays", .null), storageCleanup("worktreeOnMerge", true),
     ] + toolsCatalog
   }
 }

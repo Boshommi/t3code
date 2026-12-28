@@ -160,14 +160,17 @@ for (const update of updates) {
 console.log(`${updates.length - updateFailures}/${updates.length} settings updates decode`);
 
 // Provider sign-in, install and ACP Registry inputs, decoded with each RPC's payload schema.
+import { AuthCreatePairingCredentialInput } from "@t3tools/contracts/auth";
 import { WsRpcGroup } from "@t3tools/contracts/rpc";
 const providerPayloads = runParity("provider-payloads");
 let providerFailures = 0;
 for (const { method, payload } of providerPayloads) {
   try {
-    const rpc = WsRpcGroup.requests.get(method);
-    if (rpc === undefined) throw new Error("unknown RPC method");
-    Schema.decodeUnknownSync(Schema.toCodecJson(rpc.payloadSchema as Schema.Top), {
+    const schema = method.startsWith("/api/auth/pairing-token")
+      ? AuthCreatePairingCredentialInput
+      : WsRpcGroup.requests.get(method)?.payloadSchema;
+    if (schema === undefined) throw new Error("unknown RPC method");
+    Schema.decodeUnknownSync(Schema.toCodecJson(schema as Schema.Top), {
       onExcessProperty: "error",
     })(payload);
   } catch (error: any) {

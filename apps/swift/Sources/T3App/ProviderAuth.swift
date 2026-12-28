@@ -23,6 +23,9 @@ func setupErrorMessage(_ error: Error, fallback: String) -> String {
     return nil
   }
   if case .failure(let cause) = error as? RpcError, let message = find(cause) { return message }
+  if case .http(_, let body) = error as? RpcError, let json = try? JSON.parse(Data(body.utf8)), let message = find(json) {
+    return message
+  }
   return fallback
 }
 

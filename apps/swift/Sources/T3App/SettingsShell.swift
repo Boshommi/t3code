@@ -63,8 +63,8 @@ enum SettingsPage: String, CaseIterable, Identifiable {
     case .integrations: "browser"
     case .scheduledTasks: "schedule webhook cron once workflow runs questions"
     case .sourceControl: "git github token branch commit pull request review issue tracker linear jira"
-    case .storage: "database cleanup vacuum"
-    case .connections: "pair devices qr link"
+    case .storage: "database cleanup vacuum reclaim worktrees artifacts logs usage history"
+    case .connections: "pair devices qr link sharing access clients revoke approve rename linked environments guest"
     case .archive: "archived threads"
     case .usage: "cost tokens"
     case .diagnostics: "processes traces telemetry otlp"
@@ -73,7 +73,7 @@ enum SettingsPage: String, CaseIterable, Identifiable {
   }
 
   /// SettingsScopeSentence.tsx hides the scope on device-only pages; Usage filters environments itself.
-  var serverScoped: Bool { ![.appearance, .connections, .archive, .usage].contains(self) }
+  var serverScoped: Bool { ![.appearance, .archive, .usage].contains(self) }
 }
 
 extension Notification.Name {
@@ -95,6 +95,8 @@ struct SettingsSidebar: View {
     return SettingsPage.allCases.filter { "\($0.title) \($0.keywords)".localizedStandardContains(needle) }
   }
 
+  private var hits: [SettingsRowIndex.Hit] { SettingsRowIndex.hits(query) }
+
   var body: some View {
     VStack(alignment: .leading, spacing: 8) {
       HStack(spacing: 8) {
@@ -111,7 +113,7 @@ struct SettingsSidebar: View {
                 .allowsHitTesting(false)
             }
           }
-          .onSubmit { if let first = pages.first { open(first) } }
+          .onSubmit { if let first = pages.first ?? hits.first?.page { open(first) } }
           .onExitCommand { query = "" }
         if query.isEmpty {
           Text("/").font(Theme.Text.xxs.monospaced()).foregroundStyle(Theme.mutedForeground)
@@ -133,12 +135,27 @@ struct SettingsSidebar: View {
           // A sidebar list tints its icons with the system accent; these follow the theme.
           Label { Text(item.title) } icon: { Image(systemName: item.icon).foregroundStyle(.tint) }.tag(item)
         }
+        if !hits.isEmpty {
+          Section("Settings") {
+            ForEach(hits) { hit in
+              Button { open(hit.page) } label: {
+                VStack(alignment: .leading, spacing: 1) {
+                  Text(hit.title)
+                  Text(hit.page.title).font(Theme.Text.xxs).foregroundStyle(Theme.mutedForeground)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .contentShape(Rectangle())
+              }
+              .buttonStyle(.plain)
+            }
+          }
+        }
       }
       .listStyle(.sidebar)
       .scrollContentBackground(.hidden)
       .font(Theme.Text.sm)
       .overlay {
-        if pages.isEmpty {
+        if pages.isEmpty, hits.isEmpty {
           Text("No settings found").font(Theme.Text.xs).foregroundStyle(Theme.mutedForeground)
         }
       }
@@ -250,7 +267,7 @@ struct SettingsDetail: View {
       SourceControlSettingsView(model: model)
       IssueTrackerSettingsSection(model: model)
     case .storage: StorageSettingsView(model: model)
-    case .connections: ConnectionsSettingsView(model: model)
+    case .connections: ConnectionsSettingsView(state: state, model: model)
     case .archive: EmptyView()
     case .usage: UsageView(state: state)
     case .diagnostics: DiagnosticsSettingsView(model: model)

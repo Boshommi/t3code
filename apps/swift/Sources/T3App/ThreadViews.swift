@@ -814,24 +814,40 @@ struct ArchivedThreadsView: View {
   let model: AppModel
   let close: () -> Void
   @State private var deleting: ThreadRow?
+  @State private var query = ""
+
+  private func shown(_ section: ProjectSection) -> [ThreadRow] {
+    let needle = query.trimmingCharacters(in: .whitespaces)
+    guard !needle.isEmpty, !section.title.localizedStandardContains(needle) else { return section.active }
+    return section.active.filter { $0.title.localizedStandardContains(needle) }
+  }
 
   var body: some View {
     VStack(spacing: 0) {
       HStack {
         Text("Archived threads").font(.ui(.headline))
         Spacer()
+        if model.archived?.isEmpty == false {
+          TextField("", text: $query, prompt: Text("Search archived threads")).textFieldStyle(.roundedBorder)
+            .frame(width: Zoom.px(200)).accessibilityLabel("Search archived threads")
+        }
         Button("Done", action: close).keyboardShortcut(.cancelAction)
       }
       .padding()
       Divider()
       if let sections = model.archived {
         if sections.isEmpty {
-          ContentUnavailableView("No archived threads", systemImage: "archivebox")
+          ContentUnavailableView(
+            "No archived threads", systemImage: "archivebox",
+            description: Text("Threads you archive stay here and can be restored at any time."))
+        } else if sections.allSatisfy({ shown($0).isEmpty }) {
+          ContentUnavailableView(
+            "No matching archived threads", systemImage: "magnifyingglass", description: Text("Try another title or project."))
         } else {
           List {
-            ForEach(sections) { section in
+            ForEach(sections.filter { !shown($0).isEmpty }) { section in
               Section(section.title) {
-                ForEach(section.active) { thread in
+                ForEach(shown(section)) { thread in
                   HStack {
                     Text(thread.title).lineLimit(1)
                     Spacer()
@@ -868,6 +884,8 @@ struct ArchivedThreadsView: View {
         if let thread = deleting { Task { await model.perform(.delete, threadId: thread.threadId) } }
         deleting = nil
       }
+    } message: {
+      Text("The thread and its history are removed. This cannot be undone.")
     }
   }
 }
