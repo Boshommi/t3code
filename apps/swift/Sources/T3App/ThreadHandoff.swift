@@ -77,7 +77,7 @@ struct HandoffDialog: View {
   /// `defaultHandoffTarget`: several machines with none picked leave the choice blank.
   private var chosen: JSON? {
     let movable = options?.filter(movable) ?? []
-    return movable.first { $0["environmentId"]?.string == picked } ?? movable.first
+    return movable.first { $0["environmentId"]?.string == picked } ?? (movable.count == 1 ? movable[0] : nil)
   }
 
   private func needsProject(_ option: JSON) -> Bool { option["projectSelectionRequired"]?.bool == true }
