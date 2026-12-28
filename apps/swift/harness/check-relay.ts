@@ -23,8 +23,8 @@ const decodeEnvironmentStatusResponse = Schema.decodeUnknownSync(RelayEnvironmen
 const decodeListEnvironmentsResponse = Schema.decodeUnknownSync(RelayListEnvironmentsResponse);
 
 const CLERK_TOKEN = "fake-clerk-session-jwt";
-const [port] = NodeFS.readFileSync("/tmp/t3seed/ports", "utf8").trim().split(/\s+/);
-const server = process.env.T3_SERVER ?? `http://127.0.0.1:${port}`;
+const seededPort = () => NodeFS.readFileSync("/tmp/t3seed/ports", "utf8").trim().split(/\s+/)[0];
+const server = process.env.T3_SERVER ?? `http://127.0.0.1:${seededPort()}`;
 const adminBearer =
   process.env.T3_BEARER ?? NodeFS.readFileSync("/tmp/t3seed/bearer", "utf8").trim();
 const descriptor = (await (await fetch(`${server}/.well-known/t3/environment`)).json()) as {

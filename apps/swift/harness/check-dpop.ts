@@ -40,8 +40,8 @@ for (const testCase of cases) {
 }
 console.log(`${cases.length - failed}/${cases.length} Swift DPoP proofs pass verifyDpopProof`);
 
-const [port] = NodeFS.readFileSync("/tmp/t3seed/ports", "utf8").trim().split(/\s+/);
-const server = process.env.T3_SERVER ?? `http://127.0.0.1:${port}`;
+const seededPort = () => NodeFS.readFileSync("/tmp/t3seed/ports", "utf8").trim().split(/\s+/)[0];
+const server = process.env.T3_SERVER ?? `http://127.0.0.1:${seededPort()}`;
 const bearer = process.env.T3_BEARER ?? NodeFS.readFileSync("/tmp/t3seed/bearer", "utf8").trim();
 const pairing = await fetch(`${server}/api/auth/pairing-token`, {
   method: "POST",
