@@ -257,10 +257,12 @@ import T3Core
 
   /// Every setting by name; its page is the text beside it.
   var settingsItems: [PaletteItem] {
-    SettingsRowIndex.all.map { hit in
-      PaletteItem(
-        id: "setting:\(hit.id)", title: hit.title, subtitle: .text(hit.page.title), icon: .symbol(.settings), searchTerms: [hit.title, hit.page.title],
-        action: .run { perform { settings(hit.page) } })
+    let hidden = SettingsSearchLimits.hidden(state)
+    return SettingsCatalog.searchItems.filter { !hidden.contains($0.id) }.compactMap { item in
+      guard let page = SettingsPage(named: item.page) else { return nil }
+      return PaletteItem(
+        id: "setting:\(item.id)", title: item.title, subtitle: .text(page.title), icon: .symbol(.settings), searchTerms: [item.title, page.title] + item.fields,
+        action: .run { perform { SettingsModel.shared.open(page, target: item.target) } })
     }
   }
 

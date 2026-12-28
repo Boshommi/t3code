@@ -132,19 +132,11 @@ struct T3App: App {
 
 struct RootView: View {
   let state: AppState
-  /// `T3_OPEN_SETTINGS=<page>` opens Settings at launch, for scripted checks.
-  @State private var settingsPage = Debug.environment["T3_OPEN_SETTINGS"].flatMap(SettingsPage.init(rawValue:))
-  /// The environment Settings edits; the window's selection stays put.
-  @State private var settingsEnvironment: String?
-  @State private var settingsProject: String?
-  /// The server and thread open when Settings opened; pairing a server there selects the new one.
-  @State private var beforeSettings: (key: String?, tag: String?)?
 
   /// Window-wide commands (AppSidebarLayout.tsx, _chat.tsx, Sidebar.tsx, CommandPalette.tsx).
   private func handlers(_ model: AppModel) -> [String: () -> Bool] {
     let recent = { (backwards: Bool) in
-      RecentThreadSwitcher.shared.step(backwards: backwards, state: state, covered: settingsPage != nil) { tag in
-        settingsPage = nil
+      RecentThreadSwitcher.shared.step(backwards: backwards, state: state, covered: SettingsModel.shared.page != nil) { tag in
         state.select(tag: tag)
       }
     }
@@ -229,9 +221,8 @@ struct RootView: View {
     return handlers
   }
 
-  /// Leaves Settings, Issues or Pull requests for what was open before.
+  /// Leaves Issues or Pull requests for what was open before.
   private var back: (() -> Void)? {
-    if settingsPage != nil { return { settingsPage = nil } }
     if PullRequestsPresenter.shared.isOpen { return { PullRequestsPresenter.shared.close(state) } }
     return IssuesPresenter.shared.isOpen ? { IssuesPresenter.shared.close(state) } : nil
   }
@@ -240,13 +231,12 @@ struct RootView: View {
     if state.environments.isEmpty {
       FirstScreen(state: state).modifier(AddEnvironmentDialogs(state: state))
     } else if let model = state.current {
-      let settingsModel = settingsEnvironment.flatMap(state.environment) ?? model
       AppShell(state: state) {
         SidebarFrame(state: state, back: back) {
-          if settingsPage != nil { SettingsSidebar(page: $settingsPage) } else { SidebarColumn(state: state) }
+          SidebarColumn(state: state)
         }
       } detail: {
-        detail(model: model, settingsModel: settingsModel)
+        detail(model: model)
       }
       .background(TrafficLights(height: TitleBar.height))
       .environment(model)
@@ -255,31 +245,13 @@ struct RootView: View {
       .environment(\.environmentConnected, model.phase == .live)
       .shortcutHandlers(handlers(model))
       .onChange(of: state.selectionTag) { state.recordVisit() }
-      .onChange(of: settingsPage == nil) { _, closed in
-        guard closed else {
-          beforeSettings = (state.selectedKey, state.selectionTag)
-          return
-        }
-        guard let before = beforeSettings else { return }
-        beforeSettings = nil
-        // A thread opened while Settings was up (palette, notification) stays.
-        guard state.current?.selectedThreadId == nil, state.current?.draftProjectId == nil else { return }
-        if let key = before.key, state.environment(key) != nil { state.selectedKey = key }
-        if let tag = before.tag, state.selectionTag != tag { state.select(tag: tag) }
-      }
       .modifier(PullRequestsEntry(state: state, model: model))
       .modifier(IssuesEntry(state: state, model: model))
       .modifier(IssueLinkSheet(state: state))
-      // Settings covers the window's content; what was just asked for replaces the thread behind it.
-      .onReceive(NotificationCenter.default.publisher(for: .showIssues)) { _ in (beforeSettings, settingsPage) = (nil, nil) }
-      .onReceive(NotificationCenter.default.publisher(for: .showPullRequests)) { _ in (beforeSettings, settingsPage) = (nil, nil) }
-      .onReceive(NotificationCenter.default.publisher(for: .closeSettings)) { _ in settingsPage = nil }
+      .modifier(SettingsDialog(state: state, handlers: handlers(model)))
       .modifier(ThreadOrganiserDialogs(state: state))
       .modifier(AddProjectFlow(state: state))
       .modifier(ListSheets(state: state))
-      .onReceive(NotificationCenter.default.publisher(for: .showSettings)) { note in
-        settingsPage = note.object as? SettingsPage ?? settingsPage ?? .general
-      }
       .modifier(AddEnvironmentDialogs(state: state))
       .background {
         // ⌘+ (⇧⌘=) also zooms in, as in the Electron menu's hidden accelerator.
@@ -294,12 +266,8 @@ struct RootView: View {
     }
   }
 
-  @ViewBuilder private func detail(model: AppModel, settingsModel: AppModel) -> some View {
-    if let page = settingsPage {
-      SettingsDetail(
-        state: state, page: page, model: settingsModel, environmentKey: $settingsEnvironment,
-        projectKey: $settingsProject, close: { settingsPage = nil })
-    } else if IssuesPresenter.shared.isOpen {
+  @ViewBuilder private func detail(model: AppModel) -> some View {
+    if IssuesPresenter.shared.isOpen {
       IssuesPage(state: state)
     } else if PullRequestsPresenter.shared.isOpen {
       PullRequestsPage(state: state, model: model).id(model.key)

@@ -6,6 +6,8 @@ import SwiftUI
 enum WebOverlayRole: Equatable {
   /// Closes on Escape, its close button and a click outside. An alert has only Escape and its buttons.
   case dialog, alert
+  /// `AppRouteModal`: a page of its own, such as Settings, over nearly the whole window.
+  case app
   /// A picture or video on black, without a surface of its own.
   case media
   /// Slides in from an edge.
@@ -92,7 +94,7 @@ extension EnvironmentValues {
     DispatchQueue.main.async { [weak self] in
       guard let self else { return }
       model.shown = true
-      if view.window?.firstResponder === view, model.focusesField || !model.hasDefaultAction { focusField() }
+      if view.window?.firstResponder === view, role != .app, model.focusesField || !model.hasDefaultAction { focusField() }
     }
     view.show()
   }
@@ -103,7 +105,7 @@ extension EnvironmentValues {
     let dismiss = WebDismissAction(owner: ObjectIdentifier(self)) { [weak self] in self?.onClose() }
     hosting.rootView = AnyView(
       WebOverlayRoot(role: role, width: width, model: model, content: content)
-        .shortcutHandlers([:], modal: true)
+        .modifier(WebOverlayShortcuts(role: role))
         .transformEnvironment(\.self) { environment in
           if let given { environment = given }
           environment.webLineBreaks()
@@ -176,7 +178,7 @@ extension EnvironmentValues {
     if let input = window.firstResponder as? NSTextInputClient, input.hasMarkedText() { return false }
     switch event.keyCode {
     case 53:
-      if top.model.onEscape?() == true { return true }
+      if event.isARepeat || top.model.onEscape?() == true { return true }
       if top.closable { top.onClose() }
       return true
     case 48:
@@ -273,7 +275,7 @@ private final class WebOverlayView: NSView {
         switch role {
         case .media: NSColor.black.withAlphaComponent(0.75)
         case .sheet: Theme.ns(.background).withAlphaComponent(0.6)
-        case .dialog, .alert, .command: Theme.ns(.dialogBackdrop)
+        case .dialog, .alert, .command, .app: Theme.ns(.dialogBackdrop)
         }
       backdrop.layer?.backgroundColor = color.cgColor
     }
@@ -323,7 +325,7 @@ private struct WebOverlayRoot: View {
         popup(in: box.size)
           .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { model.frame = $0 }
           .accessibilityElement(children: .contain).accessibilityAddTraits(.isModal)
-          .opacity(model.shown ? 1 - 0.1 * Double(model.nested) : 0)
+          .opacity(model.shown ? role == .app ? 1 : 1 - 0.1 * Double(model.nested) : 0)
           .padding(.top, role == .command ? WebCommandViewport.top(box.size.height) : 0)
       }
       .animation(still || Debug.unseen ? nil : .easeInOut(duration: 0.2), value: model.shown)
@@ -335,7 +337,7 @@ private struct WebOverlayRoot: View {
     switch role {
     case .sheet(let edge): edge == .leading ? .leading : .trailing
     case .command: .top
-    case .dialog, .alert, .media: .center
+    case .dialog, .alert, .media, .app: .center
     }
   }
 
@@ -351,6 +353,18 @@ private struct WebOverlayRoot: View {
       WebHugHeight(limit: WebCommandViewport.limit(size.height)) { content }
         .frame(width: WebCommandViewport.width(size.width))
         .scaleEffect(scale)
+    case .app:
+      let insets = Self.appInsets(size)
+      content
+        .padding(Theme.borderWidth)
+        .frame(
+          width: min(Zoom.px(1280), size.width - 2 * insets.side), height: min(Zoom.px(960), size.height - insets.top - insets.side))
+        .background(Theme.background)
+        .clipShape(rounded(Theme.Radius.xl2))
+        .outline(Theme.border, radius: Theme.Radius.xl2)
+        .background { Color.clear.boxShadow(.xl2.opacity(0.4), radius: Theme.Radius.xl2) }
+        .scaleEffect(model.shown ? 1 : 0.985)
+        .padding(.top, insets.top).padding(.bottom, insets.side)
     case .dialog, .alert:
       content
         .frame(width: min(Zoom.px(width ?? 512), size.width - Zoom.px(32)))
@@ -358,6 +372,12 @@ private struct WebOverlayRoot: View {
         .scaleEffect(scale, anchor: model.nested > 0 ? .top : .center)
         .offset(y: -Zoom.px(20) * CGFloat(model.nested))
     }
+  }
+
+  /// The top one also clears the traffic lights.
+  private static func appInsets(_ size: CGSize) -> (side: CGFloat, top: CGFloat) {
+    let side = Zoom.px(size.width >= Zoom.px(1024) ? 40 : 24)
+    return (side, max(side, TitleBar.height))
   }
 
   private var scale: CGFloat { (1 - 0.1 * CGFloat(model.nested)) * (model.shown ? 1 : 0.98) }
@@ -371,6 +391,15 @@ enum WebCommandViewport {
 
   static func limit(_ height: CGFloat) -> CGFloat { min(Zoom.px(420), height * 0.9 - top(height)) }
   static func width(_ width: CGFloat) -> CGFloat { min(Zoom.px(576), width - Zoom.px(32)) }
+}
+
+/// A dialog holds back the window's commands. A page of its own decides which ones it lets through.
+private struct WebOverlayShortcuts: ViewModifier {
+  let role: WebOverlayRole
+
+  func body(content: Content) -> some View {
+    if role == .app { content } else { content.shortcutHandlers([:], modal: true) }
+  }
 }
 
 // MARK: - Presenting
@@ -462,6 +491,11 @@ extension View {
     webOverlay(.sheet(edge), isPresented, width: width, closable: closable, content: content)
   }
 
+  /// `AppRouteModal`. The content fills it and has its own header with a `WebAppModalClose`.
+  func webAppModal(isPresented: Binding<Bool>, @ViewBuilder content: () -> some View) -> some View {
+    webOverlay(.app, isPresented, content: content)
+  }
+
   /// A picture or video over the darkened window.
   func webMediaDialog(isPresented: Binding<Bool>, @ViewBuilder content: () -> some View) -> some View {
     webOverlay(.media, isPresented, content: content)
@@ -482,6 +516,14 @@ extension View {
 }
 
 // MARK: - Parts
+
+struct WebAppModalClose: View {
+  @Environment(\.webDismiss) private var dismiss
+
+  var body: some View {
+    WebButton(icon: .x, label: "Close", size: .iconSm) { dismiss() }.webTooltip("Close (Esc)", side: .bottom)
+  }
+}
 
 /// `DialogHeader`, `DialogPanel` and `DialogFooter` in one box, spaced as on the web. For dialogs, alerts and sheets.
 struct WebDialog<Panel: View, Footer: View>: View {

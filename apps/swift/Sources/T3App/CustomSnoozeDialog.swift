@@ -55,7 +55,7 @@ struct CustomSnoozeDialog: View {
     } footer: {
       WebButton("Edit snooze options", icon: .settings2, variant: .ghostMuted) {
         dismiss()
-        NotificationCenter.default.post(name: .showSettings, object: SettingsPage.general)
+        NotificationCenter.default.post(name: .showSettings, object: SettingsPage.threads)
       }
       Spacer(minLength: 0)
       WebDialogClose()

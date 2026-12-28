@@ -71,6 +71,10 @@ struct SettingsRow<Status: View, Control: View>: View {
   let reset: (() -> Void)?
   let status: Status
   let control: Control
+  private var key: String?
+  private var field: String?
+  @Environment(\.settingsScope) private var scope
+  @State private var hovering = false
 
   /// `stacked` keeps the control under the text at full width. `reset` shows the reset button beside the title;
   /// pass nil while the setting has its default.
@@ -82,15 +86,34 @@ struct SettingsRow<Status: View, Control: View>: View {
     (self.status, self.control) = (status(), control())
   }
 
+  /// `settingKeys`: the server setting the row edits, or a field of it. The row then shows where the value comes
+  /// from, offers its reset, and locks while the page's scope cannot change it.
+  func setting(_ key: String, _ field: String? = nil) -> Self {
+    var row = self
+    (row.key, row.field) = (key, field)
+    return row
+  }
+
   var body: some View {
+    let lock = key.flatMap { key in scope?.lock(key) }
     SettingsRowLayout(stacked: stacked) {
       VStack(alignment: .leading, spacing: Zoom.px(4)) {
         HStack(spacing: Zoom.px(6)) {
           Text(title).textStyle(.sm, .medium).foregroundStyle(Theme.foreground)
-          if let reset { SettingsResetButton(title, action: reset) }
+          if let key, let scope {
+            if lock == nil, scope.project != nil ? scope.isOverridden(key, field) : !scope.isDefault(key, field) {
+              SettingsResetButton(title, tooltip: scope.project != nil ? "Reset to inherited value" : "Reset to default") {
+                if let reset, scope.project == nil { reset() } else { scope.reset(key, field) }
+              }
+            }
+            SettingInheritance(scope: scope, key: key, field: field, hovering: hovering)
+          } else if let reset {
+            SettingsResetButton(title, action: reset)
+          }
         }
+        .frame(minHeight: Zoom.px(20))
         if let description {
-          Text(description).textStyle(.xs.leading(18)).foregroundStyle(Theme.mutedForeground).webLineBreaks(pretty: true)
+          Text(.init(description)).textStyle(.xs.leading(18)).foregroundStyle(Theme.mutedForeground).webLineBreaks(pretty: true)
             .frame(maxWidth: Zoom.px(672), alignment: .leading)
         }
         if Status.self != EmptyView.self {
@@ -98,9 +121,12 @@ struct SettingsRow<Status: View, Control: View>: View {
         }
       }
       .frame(maxWidth: .infinity, alignment: .leading)
-      if Control.self != EmptyView.self { HStack(spacing: Zoom.px(8)) { control } }
+      if Control.self != EmptyView.self { HStack(spacing: Zoom.px(8)) { control }.settingsLock(lock) }
     }
     .padding(.horizontal, Zoom.px(16)).padding(.vertical, Zoom.px(12))
+    .contentShape(Rectangle())
+    .onHover { if key != nil { hovering = $0 } }
+    .settingsTarget(title)
   }
 }
 
@@ -171,20 +197,118 @@ struct SettingsResetButton: View {
   }
 }
 
-/// A switch row bound to a value.
+extension View {
+  /// `SettingsInertControl`: a control that shows why it cannot be used.
+  @ViewBuilder func settingsLock(_ reason: String?) -> some View {
+    if let reason {
+      allowsHitTesting(false).opacity(0.5).contentShape(Rectangle()).webTooltip(reason)
+        .accessibilityElement(children: .combine).accessibilityHint(reason)
+    } else {
+      self
+    }
+  }
+
+  /// Search results with these titles scroll here and mark the view for a moment (`settings-search-target-pulse`).
+  func settingsTarget(_ titles: String...) -> some View { modifier(SettingsTargetMark(titles: titles)) }
+}
+
+struct SettingsTargetID: Hashable { let title: String }
+
+private struct SettingsTargetMark: ViewModifier {
+  let titles: [String]
+
+  func body(content: Content) -> some View {
+    let marked = SettingsModel.shared.target.map(titles.contains) == true
+    content
+      .background { ForEach(titles, id: \.self) { Color.clear.id(SettingsTargetID(title: $0)) } }
+      .overlay { if marked { SettingsTargetPulse() } }
+  }
+}
+
+private struct SettingsTargetPulse: View {
+  @Environment(\.accessibilityReduceMotion) private var still
+
+  var body: some View {
+    let ring = rounded(Theme.Radius.xl).strokeBorder(Theme.primary.opacity(0.7), lineWidth: Zoom.px(2)).allowsHitTesting(false)
+    if still || Debug.unseen {
+      ring
+    } else {
+      ring.keyframeAnimator(initialValue: 0.0) { $0.opacity($1) } keyframes: { _ in
+        KeyframeTrack {
+          CubicKeyframe(1, duration: 0.325)
+          CubicKeyframe(0, duration: 0.325)
+          CubicKeyframe(1, duration: 0.325)
+          CubicKeyframe(0, duration: 0.325)
+        }
+      }
+    }
+  }
+}
+
+/// A switch row bound to a value, or to a server setting.
 struct SettingsToggleRow: View {
-  let title: String
-  let description: String?
-  let reset: (() -> Void)?
-  @Binding var isOn: Bool
+  private let title: String
+  private let description: String?
+  private let reset: (() -> Void)?
+  private let isOn: Binding<Bool>?
+  private let key: String?
+  private let field: String?
+  @Environment(\.settingsScope) private var scope
 
   init(_ title: String, description: String? = nil, isOn: Binding<Bool>, reset: (() -> Void)? = nil) {
-    (self.title, self.description, self.reset) = (title, description, reset)
-    _isOn = isOn
+    (self.title, self.description, self.reset, self.isOn) = (title, description, reset, isOn)
+    (key, field) = (nil, nil)
+  }
+
+  init(_ title: String, description: String? = nil, setting key: String, _ field: String? = nil) {
+    (self.title, self.description, self.key, self.field) = (title, description, key, field)
+    (reset, isOn) = (nil, nil)
   }
 
   var body: some View {
-    SettingsRow(title, description: description, reset: reset) { WebSwitch(isOn: $isOn, label: title) }
+    if let key {
+      SettingsRow(title, description: description) {
+        WebSwitch(isOn: scope?.toggle(key, field) ?? .constant(false), label: title, mixed: scope?.isMixed(key, field) ?? false)
+      }
+      .setting(key, field)
+    } else {
+      SettingsRow(title, description: description, reset: reset) { WebSwitch(isOn: isOn ?? .constant(false), label: title) }
+    }
+  }
+}
+
+/// `AdvancedSettings`: rows folded away at the end of a card. `titles` are the rows a search result can lead to.
+struct SettingsAdvanced<Content: View>: View {
+  let titles: [String]
+  @ViewBuilder let content: Content
+  @State private var open = false
+
+  init(_ titles: String..., @ViewBuilder content: () -> Content) { (self.titles, self.content) = (titles, content()) }
+
+  var body: some View {
+    let shown = open
+    VStack(alignment: .leading, spacing: 0) {
+      Button { open.toggle() } label: {
+        HStack(spacing: Zoom.px(6)) {
+          Icon(.chevronRight, size: 14).rotationEffect(.degrees(shown ? 90 : 0))
+          Text("Advanced").textStyle(.xs, .medium)
+        }
+        .foregroundStyle(Theme.mutedForeground)
+        .padding(.horizontal, Zoom.px(16)).frame(maxWidth: .infinity, minHeight: Zoom.px(40), alignment: .leading)
+        .contentShape(Rectangle())
+      }
+      .buttonStyle(.webBare)
+      .accessibilityValue(shown ? "Expanded" : "Collapsed")
+      if shown {
+        Group(subviews: content) { subviews in
+          ForEach(subviews) { subview in
+            SettingsHairline()
+            subview
+          }
+        }
+      }
+    }
+    .onChange(of: SettingsModel.shared.target, initial: true) { _, target in if let target, titles.contains(target) { open = true } }
   }
 }
 
