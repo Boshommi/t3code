@@ -234,7 +234,7 @@ struct RightPanelHost: ViewModifier {
         .id(id).shortcutAnchor("sideThread")
       }
     case .pullRequest(let ref):
-      PullRequestDetailView(ref: ref, connection: thread.connection, environment: thread.capabilities) { close([tab]) }.id(ref)
+      PullRequestDetailView(ref: ref, connection: thread.connection, environment: thread.capabilities, app: thread.app).id(ref)
     }
   }
 

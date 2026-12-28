@@ -7,11 +7,7 @@ public enum ChangedFileKind {
     let name = segments.removeLast()
     let folders = segments.map { $0.lowercased() }
     let inside = { (set: Set<String>) in folders.contains(where: set.contains) }
-    if generatedFiles.contains(name.lowercased()) || generatedName.finds(name) || name == "wire_gen.go"
-      || yarnDownloadPath.finds(path) || inside(generatedDirs) || tapiocaRbiPath.finds(path)
-    {
-      return false
-    }
+    if isGenerated(path) { return false }
     return mockName.finds(name) || dotnetSnapshotName.finds(name) || mockPrefix.finds(name) || jsTestSupport.finds(name)
       || jsCamelTestFixture.finds(name) || folders.contains(where: playwrightSnapshotDir.finds) || inside(mockDirs)
       || testName.finds(name) || classTestName.finds(name) || standaloneJsTest.finds(name) || inside(testDirs)
@@ -21,6 +17,14 @@ public enum ChangedFileKind {
       || (cppFile.finds(name)
         && (cppUnittestName.finds(name) || folders.contains("unittests")
           || (cppClassTestName.finds(name) && folders.contains(where: cppClassTestDir.finds))))
+  }
+
+  /// The classifier's `generated`: lock files and what tools write.
+  public static func isGenerated(_ path: String) -> Bool {
+    var segments = path.components(separatedBy: "/")
+    let name = segments.removeLast()
+    return generatedFiles.contains(name.lowercased()) || generatedName.finds(name) || name == "wire_gen.go"
+      || yarnDownloadPath.finds(path) || segments.contains { generatedDirs.contains($0.lowercased()) } || tapiocaRbiPath.finds(path)
   }
 
   private static func pattern(_ source: String) -> NSRegularExpression { try! NSRegularExpression(pattern: source) }

@@ -229,9 +229,10 @@ struct RootView: View {
     return handlers
   }
 
-  /// Leaves Settings or Issues for what was open before.
+  /// Leaves Settings, Issues or Pull requests for what was open before.
   private var back: (() -> Void)? {
     if settingsPage != nil { return { settingsPage = nil } }
+    if PullRequestsPresenter.shared.isOpen { return { PullRequestsPresenter.shared.close(state) } }
     return IssuesPresenter.shared.isOpen ? { IssuesPresenter.shared.close(state) } : nil
   }
 
@@ -266,11 +267,12 @@ struct RootView: View {
         if let key = before.key, state.environment(key) != nil { state.selectedKey = key }
         if let tag = before.tag, state.selectionTag != tag { state.select(tag: tag) }
       }
-      .modifier(ScriptedPullRequest(model: model))
+      .modifier(PullRequestsEntry(state: state, model: model))
       .modifier(IssuesEntry(state: state, model: model))
       .modifier(IssueLinkSheet(state: state))
       // Settings covers the window's content; what was just asked for replaces the thread behind it.
       .onReceive(NotificationCenter.default.publisher(for: .showIssues)) { _ in (beforeSettings, settingsPage) = (nil, nil) }
+      .onReceive(NotificationCenter.default.publisher(for: .showPullRequests)) { _ in (beforeSettings, settingsPage) = (nil, nil) }
       .onReceive(NotificationCenter.default.publisher(for: .closeSettings)) { _ in settingsPage = nil }
       .modifier(ThreadOrganiserDialogs(state: state))
       .modifier(AddProjectFlow(state: state))
@@ -299,6 +301,8 @@ struct RootView: View {
         projectKey: $settingsProject, close: { settingsPage = nil })
     } else if IssuesPresenter.shared.isOpen {
       IssuesPage(state: state)
+    } else if PullRequestsPresenter.shared.isOpen {
+      PullRequestsPage(state: state, model: model).id(model.key)
     } else if let thread = model.thread {
       ThreadView(
         model: thread, providers: model.providers,
@@ -349,23 +353,17 @@ private struct AddEnvironmentDialogs: ViewModifier {
   }
 }
 
-/// The archived threads and pull requests the footer, menus and palette open.
+/// The archived threads the footer, menus and palette open.
 private struct ListSheets: ViewModifier {
   let state: AppState
   @State private var archived = false
-  /// `T3_OPEN_PULL_REQUESTS=1` opens the list at launch, for scripted checks.
-  @State private var pullRequests = Debug.environment["T3_OPEN_PULL_REQUESTS"] != nil
 
   func body(content: Content) -> some View {
     content
-      .sheet(isPresented: $pullRequests) {
-        if let model = state.current { PullRequestsView(model: model) { pullRequests = false } }
-      }
       .sheet(isPresented: $archived) {
         if let model = state.current { ArchivedThreadsView(model: model) { archived = false } }
       }
       .onReceive(NotificationCenter.default.publisher(for: .showArchived)) { _ in archived = true }
-      .onReceive(NotificationCenter.default.publisher(for: .showPullRequests)) { _ in pullRequests = true }
   }
 }
 

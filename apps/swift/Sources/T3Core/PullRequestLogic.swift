@@ -1,8 +1,8 @@
 import Foundation
 
-private func strings(_ value: JSON?) -> [String] { (value?.array ?? []).compactMap(\.string) }
+func strings(_ value: JSON?) -> [String] { (value?.array ?? []).compactMap(\.string) }
 
-private func sameLogin(_ one: String?, _ other: String?) -> Bool {
+func sameLogin(_ one: String?, _ other: String?) -> Bool {
   guard let one, let other else { return false }
   return one.trimmingCharacters(in: .whitespaces).lowercased() == other.trimmingCharacters(in: .whitespaces).lowercased()
 }
@@ -235,10 +235,12 @@ public enum PullRequestRules {
   // MARK: Failures
 
   /// The host's own words without the operation prefix, short enough for a line or two.
-  public static func failure(_ message: String) -> String {
+  public static func failure(_ message: String, hint: String) -> String {
     let text = message.replacingOccurrences(
       of: #"^(?:Pull request|Issue) operation \w+ failed:\s*"#, with: "", options: .regularExpression
     ).trimmingCharacters(in: .whitespacesAndNewlines)
+    let noise = #"(?i)^(?:(?:GitHub|GitLab|Bitbucket Data Center|Bitbucket|Azure DevOps|Forgejo|Gitea)?\s*(?:cli|api)?\s*(?:command\s*)?failed\.?|exited? with (?:code|status) \d+\.?|unknown error\.?)?$"#
+    if text.range(of: noise, options: .regularExpression) != nil { return hint }
     return text.count > 320 ? String(text.prefix(319)) + "…" : text
   }
 }
@@ -312,6 +314,19 @@ public struct PullRequestStack: Equatable, Sendable {
 
 /// How a pull request list is grouped, narrowed and ordered (apps/web pullRequestList.logic.ts).
 public enum PullRequestRows {
+  /// `scorePullRequestMatch` at its lowest: nothing in the title, number, branch, author or repository matches.
+  public static func matchedElsewhere(_ entry: JSON, _ query: String) -> Bool {
+    func fold(_ text: String?) -> String {
+      (text ?? "").folding(options: [.diacriticInsensitive, .caseInsensitive, .widthInsensitive], locale: nil).lowercased()
+    }
+    let needle = fold(query).trimmingCharacters(in: .whitespacesAndNewlines)
+    guard !needle.isEmpty, "\(entry["number"]?.int ?? 0)" != (needle.hasPrefix("#") ? String(needle.dropFirst()) : needle) else { return false }
+    let title = fold(entry["title"]?.string)
+    if needle.split(whereSeparator: \.isWhitespace).contains(where: title.contains) { return false }
+    return ![entry["headBranch"]?.string, entry["author"]?["login"]?.string, entry["repository"]?.string]
+      .contains { fold($0).contains(needle) }
+  }
+
   public struct Group: Identifiable, Sendable {
     public let id: String
     public let title: String

@@ -916,32 +916,6 @@ final class AppModel {
     }
   }
 
-  struct PullRequestEntry: Identifiable {
-    let link: PullRequestLink
-    let threadId: String
-    let threadTitle: String
-    let projectId: String
-    var id: String { link.id + threadId }
-  }
-
-  /// Every thread's linked pull requests (the web's Pull requests page), open first.
-  var allPullRequests: [PullRequestEntry] {
-    let entries = (shell.snapshot?["threads"]?.array ?? []).flatMap { thread -> [PullRequestEntry] in
-      (thread["pullRequests"]?.array ?? []).filter { $0["source"]?.string != "stack-dismissed" }.compactMap { link in
-        guard let url = link["url"]?.string, let host = link["host"]?.string, let repository = link["repository"]?.string
-        else { return nil }
-        let number = Int(link["number"]?.number ?? 0)
-        return PullRequestEntry(
-          link: PullRequestLink(
-            title: link["snapshot"]?["title"]?.string ?? "\(repository)#\(number)", url: url, host: host,
-            repository: repository, number: number, state: link["snapshot"]?["state"]?.string),
-          threadId: thread.id ?? "", threadTitle: thread["title"]?.string ?? "",
-          projectId: thread["projectId"]?.string ?? "")
-      }
-    }
-    return entries.sorted { ($0.link.state == "open" ? 0 : 1, $0.link.repository, -$0.link.number) < ($1.link.state == "open" ? 0 : 1, $1.link.repository, -$1.link.number) }
-  }
-
   /// Re-derives the sidebar after a client setting changes.
   func refreshSidebar() { publishShell() }
 

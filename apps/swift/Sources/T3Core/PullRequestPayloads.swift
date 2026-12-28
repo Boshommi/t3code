@@ -79,6 +79,22 @@ public struct PullRequestRef: Hashable, Identifiable, Sendable {
     return text.isEmpty ? nil : text.utf16Prefix(limit)
   }
 
+  /// Both sides of one file, to show the lines around its hunks.
+  public func diffFileContents(_ file: ReviewDiffFile, commit: String?) -> JSON {
+    let change = switch file.change {
+    case .added: "new"
+    case .deleted: "deleted"
+    case .renamed: file.rows.isEmpty ? "rename-pure" : "rename-changed"
+    case .modified: "change"
+    }
+    var fields = payload
+    fields["changeType"] = .string(change)
+    fields["oldPath"] = .string(file.oldPath ?? file.path)
+    fields["newPath"] = .string(file.path)
+    if let commit { fields["commit"] = .string(commit) }
+    return .object(fields)
+  }
+
   /// `POST /api/pull-requests/diff`, one slice per cursor; `path` reads one withheld file.
   public func diff(cursor: String? = nil, commit: String? = nil, path: String? = nil) -> JSON {
     with(optional(["cursor": cursor, "commit": commit, "path": path]))
@@ -111,6 +127,8 @@ public struct PullRequestRef: Hashable, Identifiable, Sendable {
   }
 
   public func update(maintainerCanModify: Bool) -> JSON { with(["maintainerCanModify": .bool(maintainerCanModify)]) }
+  public func update(title: String) -> JSON { with(["title": .string(title)]) }
+  public func update(body: String) -> JSON { with(["body": .string(body)]) }
 
   /// `kind` is issue-comment or review-comment.
   public func updateComment(_ id: String, kind: String, body: String) -> JSON {
@@ -197,6 +215,7 @@ public struct PullRequestRef: Hashable, Identifiable, Sendable {
       ("pullRequests.generateReviewGuide", .object(ref.payload)),
       ("pullRequests.diff", ref.diff()), ("pullRequests.diff", ref.diff(cursor: "c2")),
       ("pullRequests.diff", ref.diff(commit: "abcdef1234567")), ("pullRequests.diff", ref.diff(path: "big.json")),
+      ("pullRequests.diffFileContents", ref.diffFileContents(ReviewDiffFile(path: "a.ts"), commit: nil)),
       ("pullRequests.comment", ref.comment("Looks good")),
       ("pullRequests.update", ref.update(maintainerCanModify: false)),
       ("pullRequests.updateComment", ref.updateComment("c1", kind: "issue-comment", body: "Edited")),

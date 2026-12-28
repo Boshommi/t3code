@@ -138,6 +138,22 @@ public enum ComposerReferences {
     )
   }
 
+  /// `reviewCommentContextRecord`, and the link that names it in the text.
+  public static func reviewComment(
+    id: String, label: String, sectionId: String, sectionTitle: String, path: String, line: Int, range: String, text: String
+  ) -> (link: String, record: JSON) {
+    let contextId = contextId(kind: "review-comment", producerId: id)
+    return (
+      "[\(label)](\(contextPrefix)review-comment/\(contextId))",
+      [
+        "version": 1, "kind": "review-comment", "contextId": .string(contextId), "label": .string(label),
+        "sectionId": .string(sectionId), "sectionTitle": .string(sectionTitle), "filePath": .string(path),
+        "startIndex": .number(Double(line)), "endIndex": .number(Double(line)), "rangeLabel": .string(range),
+        "text": .string(text), "diff": "",
+      ]
+    )
+  }
+
   /// Context ids `text` links to, once each in order.
   public static func contextIds(in text: String) -> [String] {
     guard text.contains(contextPrefix) else { return [] }

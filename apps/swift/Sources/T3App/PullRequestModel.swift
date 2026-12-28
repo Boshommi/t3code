@@ -13,7 +13,12 @@ final class PullRequestModel {
   private(set) var detail: JSON?
   private(set) var activity: JSON?
   private(set) var guide: JSON?
+  /// The changed files in review order, with the unchanged lines asked for.
   private(set) var files: [ReviewDiffFile]?
+  /// `files` as the host sent them.
+  private var patch: [ReviewDiffFile] = []
+  /// Leaves out changes in spacing alone (`diffIgnoreWhitespace`).
+  var ignoresWhitespace = true { didSet { if ignoresWhitespace != oldValue, files != nil { files = shaped(patch) } } }
   private(set) var diffTruncated = false
   /// Files the host left out of the diff, readable one at a time when `withheldReadable`.
   private(set) var withheld: [String] = []
@@ -24,41 +29,64 @@ final class PullRequestModel {
   private(set) var shownHead: String?
   private(set) var viewedStates: [String: String] = [:]
   private(set) var viewedTruncated = false
+  private(set) var viewedError: String?
   /// Marks not yet confirmed by a fresh read.
   private var viewedChoices: [String: Bool] = [:]
   private(set) var stack: PullRequestStack?
   private(set) var stackPending = false
   private(set) var stackError: String?
+  /// Why the detail, the conversation or the diff could not be read.
   private(set) var error: String?
+  private(set) var activityError: String?
+  private(set) var diffError: String?
+  private(set) var refreshing = false
+  private(set) var linkedThreads: [JSON] = []
   /// The write in flight, by its RPC or action name.
   private(set) var pending: String?
   private var session: JSON?
   private(set) var defaultMergeMethod: String?
+  /// The server's own switch for review guides.
+  private(set) var offersGuides = false
+  /// Every remark, in the order the host tells them.
+  private(set) var items: [PullRequestConversationItem] = []
+  /// The comment being edited, wherever it shows.
+  var editing: (id: String, text: String)?
   var mergeMethodChoice: String?
   /// Line comments held back until the review is submitted.
   private(set) var drafts: [ReviewCommentDraft]
   /// Reads no more than the thread details card's row shows.
   @ObservationIgnored var detailOnly = false
+  /// The review's own words, and a comment not sent yet.
+  var summary: String { didSet { PullRequestDrafts.update(ref) { $0.summary = summary } } }
+  var commentText: String { didSet { PullRequestDrafts.update(ref) { $0.comment = commentText } } }
+  /// Added and removed lines by kind of file, read when the counts are pointed at.
+  private(set) var breakdown: JSON?
 
   init(ref: PullRequestRef, connection: RpcConnection, environment: JSON) {
     self.ref = ref
     self.connection = connection
     self.environment = environment
-    drafts = PullRequestDrafts.read(ref).comments
+    let kept = PullRequestDrafts.read(ref)
+    (drafts, summary, commentText) = (kept.comments, kept.summary, kept.comment)
   }
 
   var busy: Bool { pending != nil }
+  var writingGuide: Bool { pending == "guide" || guide?["run"]?["_tag"]?.string == "Running" }
+  /// Something of a review is written but not sent.
+  var reviewStarted: Bool { !drafts.isEmpty || !summary.isEmpty }
 
   // MARK: Reading
 
   func load() async {
     let payload = JSON.object(ref.payload)
-    async let detail = connection.call("pullRequests.detail", payload: payload)
-    async let activity = detailOnly ? nil : try? connection.call("pullRequests.activity", payload: payload)
-    async let guide = detailOnly ? nil : try? connection.call("pullRequests.reviewGuide", payload: payload)
+    async let detail = connection.pullRequests("detail", payload)
+    async let activity: Void = detailOnly ? () : loadActivity()
+    async let linked = detailOnly ? nil : try? connection.pullRequests("linkedThreads", payload)
+    async let guide = detailOnly ? nil : try? connection.pullRequests("reviewGuide", payload)
     if session == nil {
       session = try? await connection.get("/api/auth/session")
       if let settings = try? await connection.call("server.getSettings", payload: [:]) {
+        offersGuides = PullRequestSamples.shared != nil || settings["reviewGuidesEnabled"]?.bool == true
         defaultMergeMethod =
           settings["projectSettingsOverrides"]?[ref.projectId]?["pullRequestMergeMethod"]?.string
           ?? settings["pullRequestMergeMethod"]?.string
@@ -74,22 +102,41 @@ final class PullRequestModel {
     } catch {
       self.error = Self.message(error)
     }
-    if let activity = await activity { self.activity = activity }
-    if let guide = await guide { self.guide = guide }
+    await activity
+    if let threads = await linked?["threads"]?.array { linkedThreads = threads.filter { ($0["archivedAt"] ?? .null).isNull } }
+    if let guide = await guide {
+      self.guide = guide
+      watchGuide()
+    }
     if detailOnly { return }
     async let stack: Void = loadStack()
     async let viewed: Void = loadViewed()
     _ = await (stack, viewed)
   }
 
+  func loadActivity() async {
+    do {
+      let activity = try await connection.pullRequests("activity", .object(ref.payload))
+      items = PullRequestConversationItem.all(activity)
+      self.activity = activity
+      activityError = nil
+    } catch {
+      if !Task.isCancelled { activityError = Self.message(error) }
+    }
+  }
+
   /// Reads the host again instead of the server's cache.
   func refresh() async {
-    _ = try? await connection.call("pullRequests.invalidate", payload: ref.invalidate)
+    guard !refreshing else { return }
+    refreshing = true
+    defer { refreshing = false }
+    _ = try? await connection.pullRequests("invalidate", ref.invalidate)
     await load()
   }
 
   /// Reloads when the server says this pull request changed, while the calling task runs.
   func follow() async {
+    guard PullRequestSamples.shared == nil else { return }
     var last: Double?
     do {
       for try await events in connection.stream("pullRequests.subscribeRefreshes", payload: ["scoped": true]) {
@@ -114,6 +161,10 @@ final class PullRequestModel {
     return projects.contains(.string(ref.projectId))
   }
 
+  func loadBreakdown() async {
+    if breakdown == nil { breakdown = try? await connection.pullRequests("changeBreakdown", .object(ref.payload)) }
+  }
+
   private func loadStack() async {
     guard detail?["capabilities"]?["stacks"]?.bool == true else {
       stack = nil
@@ -122,7 +173,7 @@ final class PullRequestModel {
     stackPending = true
     defer { stackPending = false }
     do {
-      stack = PullRequestStack(try await connection.call("pullRequests.stack", payload: .object(ref.payload)))
+      stack = PullRequestStack(try await connection.pullRequests("stack", .object(ref.payload)))
       stackError = nil
     } catch {
       stackError = Self.message(error)
@@ -131,7 +182,14 @@ final class PullRequestModel {
 
   private func loadViewed() async {
     guard tracksViewed else { return }
-    guard let result = try? await connection.call("pullRequests.filesViewed", payload: .object(ref.payload)) else { return }
+    let result: JSON
+    do {
+      result = try await connection.pullRequests("filesViewed", .object(ref.payload))
+      viewedError = nil
+    } catch {
+      if !Task.isCancelled { viewedError = Self.message(error) }
+      return
+    }
     viewedStates = (result["files"]?.array ?? []).reduce(into: [:]) { states, file in
       if let path = file["path"]?.string { states[path] = file["state"]?.string }
     }
@@ -149,7 +207,7 @@ final class PullRequestModel {
     var readable = false
     do {
       for _ in 0..<20 {
-        let slice = try await connection.post("/api/pull-requests/diff", body: ref.diff(cursor: cursor, commit: commit))
+        let slice = try await connection.pullRequestDiff(ref.diff(cursor: cursor, commit: commit))
         let text = slice["patch"]?.string ?? ""
         patch += text.utf8.last == 0x0A || text.isEmpty ? text : text + "\n"
         truncated = truncated || slice["truncated"]?.bool == true
@@ -158,16 +216,16 @@ final class PullRequestModel {
         cursor = slice["nextCursor"]?.string
         if cursor == nil { break }
       }
-      let files = await ReviewDiffFile.parsed(patch)
+      let files = await ReviewDiffFile.ordered(ReviewDiffFile.parsed(patch))
       guard commit == self.commit, !Task.isCancelled else { return }
-      self.files = files
+      self.patch = files
+      self.files = shaped(files)
       diffTruncated = truncated || cursor != nil
       withheld = missing.filter { path in !files.contains { $0.path == path && !$0.rows.isEmpty } }
       withheldReadable = readable && environment["withheldFileDiff"]?.bool == true
+      diffError = nil
     } catch {
-      guard !Task.isCancelled else { return }
-      self.error = Self.message(error)
-      files = files ?? []
+      if !Task.isCancelled { diffError = Self.message(error) }
     }
   }
 
@@ -177,14 +235,34 @@ final class PullRequestModel {
   }
 
   /// One file the host left out of the whole diff for its size.
-  func loadWithheld(_ path: String) async {
+  func loadWithheld(_ path: String) async -> Bool {
     do {
-      let slice = try await connection.post("/api/pull-requests/diff", body: ref.diff(commit: commit, path: path))
+      let slice = try await connection.pullRequestDiff(ref.diff(commit: commit, path: path))
       let loaded = await ReviewDiffFile.parsed(slice["patch"]?.string ?? "")
       withheld.removeAll { $0 == path }
-      files = (files ?? []).filter { file in !loaded.contains { $0.path == file.path } } + loaded
+      patch = await ReviewDiffFile.ordered(patch.filter { file in !loaded.contains { $0.path == file.path } } + loaded)
+      files = shaped(patch)
+      return true
     } catch {
-      self.error = Self.message(error)
+      return false
+    }
+  }
+
+  private func shaped(_ files: [ReviewDiffFile]) -> [ReviewDiffFile] {
+    ignoresWhitespace ? files.map { $0.ignoringWhitespace() } : files
+  }
+
+  /// Shows more unchanged lines above a hunk, or below the last one when `hunk` is nil.
+  func expand(_ path: String, at hunk: Int?) async {
+    guard let file = files?.first(where: { $0.path == path }) else { return }
+    do {
+      let result = try await connection.pullRequests("diffFileContents", ref.diffFileContents(file, commit: commit))
+      var lines = (result["newContents"]?.string ?? "").components(separatedBy: "\n")
+      if lines.last == "" { lines.removeLast() }
+      guard let index = files?.firstIndex(where: { $0.path == path }), files?[index].rows == file.rows else { return }
+      files?[index] = file.expanded(at: hunk, contents: lines)
+    } catch {
+      WebToasts.show(.error, "Could not load unchanged lines", description: Self.message(error))
     }
   }
 
@@ -209,11 +287,16 @@ final class PullRequestModel {
   var canComment: Bool { allowed(PullRequestRules.canComment) }
   /// Hosts anchor comments on the whole change, not on one commit of it.
   var canCommentInline: Bool { commit == nil && allowed(PullRequestRules.canCommentInline) }
+  var canEditChangeRequest: Bool { allowed(PullRequestRules.canEditChangeRequest) }
   var canReply: Bool { allowed(PullRequestRules.canReply) }
   var canEditMaintainerEdits: Bool { allowed(PullRequestRules.canEditMaintainerEdits) }
   func canResolve(_ thread: JSON) -> Bool { allowed { PullRequestRules.canResolve(thread, $0) } }
   func canEdit(_ comment: JSON) -> Bool { allowed { PullRequestRules.canEdit(comment, $0) } }
   func canReact(_ kind: String?) -> Bool { allowed { PullRequestRules.canReact($0, commentKind: kind) } }
+  /// The base branch has commits this one lacks, and merging them in would be clean.
+  var isBehind: Bool {
+    detail?["state"]?.string == "open" && detail?["baseComparison"]?.string == "behind" && detail?["mergeability"]?.string == "mergeable"
+  }
   var takesRanges: Bool { detail?["capabilities"]?["review"]?["rangeComment"]?.bool == true }
   var verdicts: [String] { canWrite ? detail.map(PullRequestRules.verdicts) ?? [] : [] }
   var canReview: Bool { !verdicts.isEmpty && detail?["state"]?.string == "open" }
@@ -253,13 +336,17 @@ final class PullRequestModel {
     detail?["unresolvedThreadsBlockMerge"]?.bool == true && threads.contains { $0["isResolved"]?.bool == false }
   }
 
+  var commentCount: Int {
+    max(activity?["commentCount"]?.int ?? 0, items.reduce(0) { $0 + $1.comments.count + $1.moreReplies })
+  }
+
   var threads: [JSON] {
     (activity?["reviewThreads"]?.array ?? []) + (activity?["overviewThreads"]?.array ?? [])
   }
 
   // MARK: Viewed files
 
-  var tracksViewed: Bool { detail?["capabilities"]?["viewedFiles"]?.bool == true }
+  var tracksViewed: Bool { detail?["capabilities"]?["viewedFiles"]?.string != nil }
 
   func isViewed(_ path: String) -> Bool { viewedChoices[path] ?? (viewedStates[path] == "viewed") }
   /// Viewed once, then changed by a later commit.
@@ -272,75 +359,158 @@ final class PullRequestModel {
     let marks = files.map { (path: $0.path, revision: commit == nil ? $0.newObjectId : nil) }
     Task {
       do {
-        _ = try await connection.call("pullRequests.setFilesViewed", payload: ref.setFilesViewed(marks, viewed: viewed))
+        _ = try await connection.pullRequests("setFilesViewed", ref.setFilesViewed(marks, viewed: viewed))
       } catch {
         for (path, choice) in previous where viewedChoices[path] == viewed { viewedChoices[path] = choice }
-        self.error = "The viewed state could not be saved. " + Self.message(error)
+        WebToasts.show(.error, "Could not update viewed files")
       }
     }
   }
 
   // MARK: Writing
 
-  /// Sends one write, then reads the pull request again. False when the host refused.
-  @discardableResult func mutate(_ method: String, _ payload: JSON, as name: String? = nil, reload: Bool = true) async -> Bool {
+  /// Sends one write, then reads the pull request again. False when the host refused, after a toast titled `failure`;
+  /// it says why when `hint` stands in for a missing reason.
+  @discardableResult func mutate(
+    _ method: String, _ payload: JSON, as name: String? = nil, reload: Bool = true, failure: String, hint: String? = nil
+  ) async -> Bool {
     guard canWrite, pending == nil else { return false }
     pending = name ?? method
     do {
-      _ = try await connection.call(method, payload: payload)
-      error = nil
+      _ = try await connection.pullRequests(method, payload)
       pending = nil
       if reload { await load() }
       return true
     } catch {
-      self.error = Self.message(error)
+      WebToasts.show(.error, failure, description: hint.map { Self.message(error, hint: $0) })
       pending = nil
       return false
     }
   }
 
-  func comment(_ body: String) async -> Bool { await mutate("pullRequests.comment", ref.comment(body)) }
+  func comment(_ body: String) async -> Bool { await mutate("comment", ref.comment(body), failure: "Could not post the comment") }
 
   /// A review with every held line comment. A comment added while it was sent stays a draft.
   func review(verdict: String, body: String) async -> Bool {
     let sent = drafts
     let done = await mutate(
-      "pullRequests.submitReview", ref.review(verdict: verdict, body: body, comments: sent, head: shownHead))
-    if done { setDrafts(drafts.filter { draft in !sent.contains { $0.id == draft.id } }) }
+      "submitReview", ref.review(verdict: verdict, body: body, comments: sent, head: shownHead),
+      failure: "The review could not be submitted", hint: "The host refused the review. Your draft is still here to try again.")
+    if done {
+      setDrafts(drafts.filter { draft in !sent.contains { $0.id == draft.id } })
+      WebToasts.show(.success, verdict == "request-changes" ? "Changes requested" : "Review submitted")
+    }
     return done
   }
 
-  /// `stack` acts on this layer and the open ones below it.
-  @discardableResult func run(_ action: String, updateMethod: String? = nil, stack: Bool = false) async -> Bool {
+  /// What the toasts say of each action, done and refused, and when the host gives no reason.
+  private static let words: [String: (done: String, failed: String, hint: String)] = {
+    let access = "The host refused it. Check that you have write access"
+    return [
+      "merge": ("Merge requested", "Could not merge this pull request", refusedMerge),
+      "ready": ("Marked ready for review", "Could not mark this ready for review", "\(access) to this repository."),
+      "draft": ("Converted to draft", "Could not convert this to a draft", "\(access) to this repository."),
+      "close": ("Pull request closed", "Could not close this pull request", "\(access), or that you opened it."),
+      "reopen": ("Pull request reopened", "Could not reopen this pull request", "\(access), and that the branch still exists."),
+      "update-branch": (
+        "Branch updated with the base branch", "Could not update this branch",
+        "\(access) to the branch (a fork branch also needs its author to allow edits from maintainers), and that it does not conflict with the base."
+      ),
+      "enable-auto-merge": (
+        "Auto-merge enabled", "Could not turn on auto-merge",
+        "The host refused it. Check that this repository allows auto-merge, that you have write access, and that there is something left for it to wait on."
+      ),
+      "disable-auto-merge": (
+        "Auto-merge disabled", "Could not turn off auto-merge", "\(access), and that the merge has not already happened."
+      ),
+      "revert": (
+        "Revert pull request opened", "Could not open a revert pull request",
+        "\(access) and that this pull request was merged on the host."
+      ),
+      "delete-branch": (
+        "Branch deleted", "Could not delete this branch",
+        "\(access) to the source repository and that the branch has not moved since this page loaded."
+      ),
+      "approve-workflows": (
+        "Workflows approved", "Could not approve workflows",
+        "The host refused it. Check that you have Actions write access and that these workflow runs are still awaiting approval."
+      ),
+    ]
+  }()
+  private static let refusedMerge =
+    "The host refused the merge. Check that you have write access, that the checks it requires have passed, and that the branch is not conflicting."
+
+  @discardableResult func run(_ action: String, updateMethod: String? = nil) async -> Bool {
     let merging = action == "merge" || action == "enable-auto-merge"
     let method = merging ? mergeMethod : nil
-    var scope: (number: Int, heads: [PullRequestStack.Head])?
-    if stack, let stack = self.stack {
-      scope = (stack.number, merging ? stack.mergeScope(ref.number).heads : [])
-    }
+    guard let words = Self.words[action] else { return false }
     let done = await mutate(
-      "pullRequests.runAction",
-      ref.action(action, mergeMethod: method, updateMethod: updateMethod, head: merging ? shownHead : nil, stack: scope), as: action)
-    if done, let method { UserDefaults.standard.set(method, forKey: "pullRequestMergeMethod") }
+      "runAction", ref.action(action, mergeMethod: method, updateMethod: updateMethod, head: merging ? shownHead : nil), as: action,
+      failure: words.failed,
+      hint: updateMethod == "rebase"
+        ? "The host refused it. A rebase stops at the first commit that does not apply cleanly; updating with a merge commit may still work."
+        : words.hint)
+    if done {
+      WebToasts.show(.success, words.done)
+      if let method { UserDefaults.standard.set(method, forKey: "pullRequestMergeMethod") }
+    }
     return done
   }
 
-  func rebaseStack() async {
-    guard let stack, let rebase = stack.rebase else { return }
+  enum StackAction: String { case merge, autoMerge = "enable-auto-merge", rebase = "update-branch" }
+
+  /// Acts on this layer and the open ones below it, or rebases every layer.
+  func run(stack action: StackAction) async {
+    guard let stack, pending == nil, canWrite else { return }
+    let payload: JSON
+    switch action {
+    case .merge, .autoMerge:
+      payload = ref.action(
+        action.rawValue, mergeMethod: mergeMethod, head: shownHead, stack: (stack.number, stack.mergeScope(ref.number).heads))
+    case .rebase:
+      guard let rebase = stack.rebase else { return }
+      payload = ref.layer(rebase.target).action("update-branch", updateMethod: "rebase", stack: (stack.number, rebase.heads))
+    }
+    pending = action.rawValue
+    let host = PullRequestLook.hostName(detail?["provider"]?.string) ?? "The host"
+    let (busy, done, failed, note): (String, String, String, String?) =
+      switch action {
+      case .merge:
+        ("Merging stack...", "Stack merge request completed", "Could not merge the stack", "\(host) merged the stack or added it to its merge queue.")
+      case .autoMerge:
+        ("Enabling stack auto-merge...", "Stack auto-merge enabled", "Could not enable stack auto-merge",
+          "\(host) merges the stack through #\(ref.number) once its requirements are met.")
+      case .rebase: ("Rebasing stack...", "Stack rebased", "Could not rebase the stack", nil)
+      }
+    let toast = WebToasts.show(.loading, busy, timeout: nil)
+    do {
+      _ = try await connection.pullRequests("runAction", payload)
+      WebToasts.update(toast, .success, done, description: note)
+    } catch {
+      WebToasts.update(toast, .error, failed,
+        description: Self.message(
+          error,
+          hint: action == .rebase
+            ? "The host refused the rebase. A rebase stops at the first commit that does not apply cleanly." : Self.refusedMerge))
+    }
+    pending = nil
+    await load()
+  }
+
+  func cancelStackAutoMerge() async {
+    guard let stack else { return }
     await mutate(
-      "pullRequests.runAction",
-      ref.layer(rebase.target).action("update-branch", updateMethod: "rebase", stack: (stack.number, rebase.heads)),
-      as: "rebase-stack")
+      "runAction", ref.action("disable-auto-merge", stack: (stack.number, [])), as: "disable-auto-merge",
+      failure: "Could not cancel stack auto-merge", hint: "The host refused to cancel auto-merge. Refresh and try again.")
   }
 
   func react(_ content: String, subject: String?, reacted: Bool) async -> Bool {
     do {
-      _ = try await connection.call(
-        "pullRequests.setReaction", payload: ref.reaction(content, subject: subject, reacted: reacted))
-      if let activity = try? await connection.call("pullRequests.activity", payload: .object(ref.payload)) { self.activity = activity }
+      _ = try await connection.pullRequests("setReaction", ref.reaction(content, subject: subject, reacted: reacted))
+      await loadActivity()
       return true
     } catch {
-      self.error = Self.message(error)
+      WebToasts.show(.error, "The reaction could not be saved")
       return false
     }
   }
@@ -351,25 +521,62 @@ final class PullRequestModel {
     pending = "guide"
     defer { pending = nil }
     do {
-      guide = try await connection.call("pullRequests.generateReviewGuide", payload: .object(ref.payload))
+      guide = try await connection.pullRequests("generateReviewGuide", .object(ref.payload))
+      watchGuide()
     } catch {
-      self.error = Self.message(error)
+      WebToasts.show(.error, "Could not start a review guide",
+        description: Self.message(error, hint: "Check the review guide model in Settings → Source control & issues."))
     }
   }
 
-  func dismissError() { error = nil }
-  func report(_ error: Error) { self.error = Self.message(error) }
+  /// Set while the Guide tab is on screen, where a finished run shows by itself.
+  @ObservationIgnored var showsGuide = false
+  private static var guideWatches: [PullRequestRef: Task<Void, Never>] = [:]
+
+  /// Reads a running guide until it is done and says so, also after its tab was left (PullRequestGuideRunCoordinator.tsx).
+  private func watchGuide() {
+    guard guide?["run"]?["_tag"]?.string == "Running" else { return }
+    Self.guideWatches[ref]?.cancel()
+    Self.guideWatches[ref] = Task {
+      for _ in 0..<720 {
+        try? await Task.sleep(for: .seconds(5))
+        guard !Task.isCancelled else { return }
+        guard let next = try? await connection.pullRequests("reviewGuide", .object(ref.payload)), !Task.isCancelled else { continue }
+        if guide != next { guide = next }
+        if next["run"]?["_tag"]?.string == "Running" { continue }
+        announceGuide()
+        break
+      }
+      Self.guideWatches[ref] = nil
+    }
+  }
+
+  private func announceGuide() {
+    guard !(showsGuide && NSApp.isActive) else { return }
+    let failure = guide?["run"]?["_tag"]?.string == "Failed" ? guide?["run"]?["detail"]?.string ?? "" : nil
+    let title = detail?["title"]?.string ?? "\(ref.repository) #\(ref.number)"
+    let ref = ref
+    WebToasts.show(
+      failure == nil ? .success : .error, failure == nil ? "Review guide ready" : "Review guide failed",
+      description: failure.map { "\(title): \($0)" } ?? title,
+      actions: [
+        .init("Open guide") {
+          PullRequestsPresenter.shared.start = .guide
+          NotificationCenter.default.post(name: .showPullRequests, object: ref)
+        }
+      ])
+  }
 
   func setDrafts(_ drafts: [ReviewCommentDraft]) {
     self.drafts = drafts
     PullRequestDrafts.update(ref) { $0.comments = drafts }
   }
 
-  static func message(_ error: Error) -> String {
+  static func message(_ error: Error, hint: String = "Try again.") -> String {
     if case RpcError.failure(let cause) = error,
       let message = cause.array?.first?["error"]?["message"]?.string ?? cause["message"]?.string
     {
-      return PullRequestRules.failure(message)
+      return PullRequestRules.failure(message, hint: hint)
     }
     return "\(error)"
   }

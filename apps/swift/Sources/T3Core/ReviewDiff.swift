@@ -36,9 +36,12 @@ public struct ReviewDiffFile: Identifiable, Equatable, Sendable {
     public let old: Int?
     public let new: Int?
     public let hunk: Int
+    /// Read from the file, not from the patch, so hosts take no comment on it.
+    public var isExpanded = false
 
     public var position: ReviewPosition? {
-      switch (kind, old, new) {
+      if isExpanded { return nil }
+      return switch (kind, old, new) {
       case (.added, _, let new?): .added(new: new)
       case (.removed, let old?, _): .deleted(old: old)
       case (.context, let old?, let new?): .context(old: old, new: new)
@@ -54,6 +57,8 @@ public struct ReviewDiffFile: Identifiable, Equatable, Sendable {
   public var oldPath: String?
   public var change: Change = .modified
   public var isBinary = false
+  /// The last line shown is the file's last one.
+  public var isComplete = false
   /// The new side's blob, as `setFilesViewed` pins it.
   public var newObjectId: String?
   public var rows: [Row] = []

@@ -17,7 +17,19 @@ final class PullRequestListModel {
   private(set) var problems: [String] = []
   private(set) var error: String?
   private(set) var cursors: JSON?
+  /// The host holds more than it lists, with no way to read on.
+  private(set) var truncated = false
   private(set) var loadingMore = false
+  private(set) var loading = false
+  private(set) var refreshing = false
+  /// The text the held rows answer.
+  private(set) var searchedText = ""
+  /// The hosts of the last listing: `host`, `kind`, `actions`, `configured`.
+  private(set) var hosts: [JSON] = []
+  /// Rows a quick action runs on.
+  private(set) var acting: Set<String> = []
+  private(set) var stacks: [PullRequestRef: PullRequestStack] = [:]
+  private(set) var stackErrors: [PullRequestRef: String] = [:]
   private var viewers: JSON?
   private var searchingHosts: Set<String> = []
   /// Line counts listings leave out, by row.
@@ -52,6 +64,10 @@ final class PullRequestListModel {
       return view
     })
   }
+  func update(_ id: String) {
+    let current = preferences.normalized
+    setViews(views.map { $0.id == id ? PullRequestSavedView(id: id, name: $0.name, preferences: current) : $0 })
+  }
   func remove(_ id: String) { setViews(views.filter { $0.id != id }) }
   private func setViews(_ views: [PullRequestSavedView]) {
     self.views = views
@@ -60,10 +76,8 @@ final class PullRequestListModel {
 
   // MARK: Rows
 
-  var projects: [(id: String, title: String)] {
-    environment.sections.compactMap { section in
-      environment.project(section.id).map { (section.id, $0["title"]?.string ?? section.title) }
-    }
+  var projects: [(id: String, project: JSON)] {
+    environment.sections.compactMap { section in environment.project(section.id).map { (section.id, $0) } }
   }
 
   var projectIds: [String] {
@@ -83,7 +97,10 @@ final class PullRequestListModel {
   var groups: [PullRequestRows.Group] {
     let (text, typed) = parsed
     let filters = preferences.filters.combined(typed: typed)
-    let rows = (entries ?? []).filter { PullRequestRows.matches($0, filters, viewers: viewers) }.map { entry in
+    let host = preferences.host
+    let rows = (entries ?? []).filter {
+      (host == nil || $0["host"]?.string?.lowercased() == host?.lowercased()) && PullRequestRows.matches($0, filters, viewers: viewers)
+    }.map { entry in
       guard entry["additions"]?.int == 0, entry["deletions"]?.int == 0, let stat = stats[PullRequestRows.key(entry)] else { return entry }
       return entry.setting("additions", stat["additions"]).setting("deletions", stat["deletions"])
     }.filter { entry in
@@ -92,6 +109,9 @@ final class PullRequestListModel {
     let groups = PullRequestRows.groups(rows, viewers: viewers, involvement: preferences.involvement)
     return PullRequestRows.sorted(groups, by: preferences.sort ?? "ready", searching: !text.isEmpty, involvement: preferences.involvement)
   }
+
+  /// Whether the host matched the search on something the row does not show.
+  func matchedElsewhere(_ entry: JSON) -> Bool { PullRequestRows.matchedElsewhere(entry, parsed.text) }
 
   static func matches(_ entry: JSON, _ text: String) -> Bool {
     let fields = [
@@ -106,12 +126,12 @@ final class PullRequestListModel {
     guard let connection = environment.viewConnection, !projectIds.isEmpty else { return }
     let (text, typed) = parsed
     let request = request
-    loadingMore = more
-    defer { loadingMore = false }
+    (loading, loadingMore) = (true, more)
+    defer { if !Task.isCancelled { (loading, loadingMore) = (false, false) } }
     do {
-      let result = try await connection.call(
-        "pullRequests.list",
-        payload: PullRequestRef.list(
+      let result = try await connection.pullRequests(
+        "list",
+        PullRequestRef.list(
           projectIds: projectIds, state: request.state, involvement: request.involvement,
           filters: request.filters.combined(typed: typed), query: text, cursors: more ? cursors : nil))
       guard !Task.isCancelled, request == self.request, projectIds == self.projectIds else { return }
@@ -123,9 +143,12 @@ final class PullRequestListModel {
         entries = page
       }
       viewers = result["viewers"]
-      searchingHosts = Set((result["providers"]?.array ?? []).filter { $0["searchesOnHost"]?.bool == true }.compactMap { $0["host"]?.string })
-      problems = (result["errors"]?.array ?? []).map { "\($0["projectTitle"]?.string ?? ""): \($0["message"]?.string ?? "")" }
+      hosts = result["providers"]?.array ?? []
+      searchingHosts = Set(hosts.filter { $0["searchesOnHost"]?.bool == true }.compactMap { $0["host"]?.string })
+      searchedText = request.q ?? ""
+      problems = (result["errors"]?.array ?? []).compactMap { $0["message"]?.string }
       cursors = result["nextCursors"]?.object?.isEmpty == false ? result["nextCursors"] : nil
+      truncated = cursors == nil && result["truncated"]?.bool == true
       error = nil
       if ["largest", "smallest"].contains(preferences.sort) { (entries ?? []).forEach(wantStats) }
     } catch {
@@ -135,7 +158,9 @@ final class PullRequestListModel {
   }
 
   func refresh() async {
-    _ = try? await environment.viewConnection?.call("pullRequests.invalidate", payload: [:])
+    refreshing = true
+    defer { refreshing = false }
+    _ = try? await environment.viewConnection?.pullRequests("invalidate", [:])
     asked = []
     await load()
   }
@@ -153,26 +178,73 @@ final class PullRequestListModel {
       let refs = Array(wanted.values.prefix(500))
       wanted = [:]
       statsTask = nil
-      guard let result = try? await environment.viewConnection?.call("pullRequests.listStats", payload: PullRequestRef.listStats(refs)) else { return }
+      guard let result = try? await environment.viewConnection?.pullRequests("listStats", PullRequestRef.listStats(refs)) else { return }
       for stat in result["stats"]?.array ?? [] { stats[PullRequestRows.key(stat)] = stat }
     }
   }
 
-  /// Values the loaded rows carry, for the filter pickers before the host answers.
-  func facets(_ kind: PullRequestFilterPicker.Kind) -> [String] {
-    let values = (entries ?? []).flatMap { entry in
-      kind == .authors ? [entry["author"]?["login"]?.string].compactMap(\.self) : (entry["labels"]?.array ?? []).compactMap { $0["name"]?.string }
+  // MARK: Filter choices
+
+  enum Facet: String { case authors, labels }
+
+  /// Values the loaded rows carry, with how many rows have each, for the pickers before the host answers.
+  func facets(_ kind: Facet) -> [(value: JSON, count: Int)] {
+    var found: [String: (value: JSON, count: Int)] = [:]
+    for entry in entries ?? [] {
+      let values = kind == .labels ? entry["labels"]?.array ?? [] : [entry["author"] ?? .null]
+      for value in values {
+        guard let key = Self.name(value, kind)?.lowercased() else { continue }
+        let counts = kind == .labels || entry["state"]?.string == "merged"
+        found[key] = (value, (found[key]?.count ?? 0) + (counts ? 1 : 0))
+      }
     }
-    var seen = Set<String>()
-    return values.filter { seen.insert($0.lowercased()).inserted }.sorted { $0.localizedStandardCompare($1) == .orderedAscending }
+    return found.values.sorted {
+      $0.count != $1.count
+        ? $0.count > $1.count : (Self.name($0.value, kind) ?? "").localizedStandardCompare(Self.name($1.value, kind) ?? "") == .orderedAscending
+    }
   }
 
-  func options(_ kind: PullRequestFilterPicker.Kind, _ query: String) async -> [String] {
+  static func name(_ value: JSON, _ kind: Facet) -> String? { value[kind == .authors ? "login" : "name"]?.string }
+
+  func options(_ kind: Facet, _ query: String) async throws -> [JSON] {
     guard let connection = environment.viewConnection else { return [] }
-    let result = try? await connection.call(
-      "pullRequests.filterOptions",
-      payload: PullRequestRef.filterOptions(kind: kind.rawValue, projectIds: projectIds, query: query))
-    return (result?[kind.rawValue]?.array ?? []).compactMap { $0[kind == .authors ? "login" : "name"]?.string }
+    let result = try await connection.pullRequests(
+      "filterOptions", PullRequestRef.filterOptions(kind: kind.rawValue, projectIds: projectIds, query: query))
+    return result[kind.rawValue]?.array ?? []
+  }
+
+  // MARK: One row
+
+  var showsProvider: Bool { Set((entries ?? []).compactMap { $0["provider"]?.string }).count > 1 }
+
+  func offers(_ action: String, on entry: JSON) -> Bool {
+    let host = hosts.first { $0["host"]?.string?.lowercased() == entry["host"]?.string?.lowercased() }
+    return host?["actions"]?.array?.contains(.string(action)) == true
+  }
+
+  func checks(_ ref: PullRequestRef) async throws -> [JSON] {
+    guard let connection = environment.viewConnection else { return [] }
+    return try await connection.pullRequests("detail", .object(ref.payload))["checks"]?.array ?? []
+  }
+
+  func loadStack(_ ref: PullRequestRef) async {
+    guard let connection = environment.viewConnection else { return }
+    do {
+      stacks[ref] = PullRequestStack(try await connection.pullRequests("stack", .object(ref.payload)))
+      stackErrors[ref] = stacks[ref] == nil ? "This pull request is no longer in a stack." : nil
+    } catch {
+      stackErrors[ref] = PullRequestModel.message(error)
+    }
+  }
+
+  /// A quick action from the row, on what the host reports now.
+  func act(_ action: String, on entry: JSON) async {
+    let key = PullRequestRows.key(entry)
+    guard let connection = environment.viewConnection, let ref = PullRequestRef(entry: entry), acting.insert(key).inserted else { return }
+    defer { acting.remove(key) }
+    let model = PullRequestModel(ref: ref, connection: connection, environment: environment.capabilities)
+    await model.load()
+    if await model.run(action) { await load() }
   }
 
   /// A pasted pull request URL, on a project of its repository or else one on the same host that can lend its account.
@@ -188,378 +260,280 @@ final class PullRequestListModel {
   }
 }
 
-/// The Pull requests page: the server's listing across this environment's
-/// projects, plus pull requests linked to threads.
-struct PullRequestsView: View {
-  let model: AppModel
-  let close: () -> Void
-  @State private var list: PullRequestListModel
+/// PullRequestsColumn.tsx: search, filters and the grouped rows.
+struct PullRequestsColumn: View {
+  @Bindable var list: PullRequestListModel
+  let selected: PullRequestRef?
+  let open: (PullRequestRef) -> Void
+  /// At the header's right end while no pull request is open.
+  let panelControl: AnyView?
   @State private var search: String
-  @State private var opened: PullRequestRef?
-  @State private var naming: Naming?
-  @State private var name = ""
+  @State private var width: CGFloat = 1143
+  @State private var condensed = false
+  @State private var searchOpen = false
   @FocusState private var searching: Bool
-
-  private struct Naming: Identifiable {
-    /// Nil saves the current filters as a new view.
-    let view: PullRequestSavedView?
-    var id: String { view?.id ?? "new" }
-  }
 
   private struct Listing: Equatable {
     let request: PullRequestListPreferences
     let projectIds: [String]
   }
 
-  init(model: AppModel, close: @escaping () -> Void) {
-    self.model = model
-    self.close = close
-    let list = PullRequestListModel(environment: model)
-    _list = State(initialValue: list)
+  init(list: PullRequestListModel, selected: PullRequestRef?, panelControl: AnyView?, open: @escaping (PullRequestRef) -> Void) {
+    (self.list, self.selected, self.panelControl, self.open) = (list, selected, panelControl, open)
     _search = State(initialValue: list.preferences.q ?? "")
   }
 
   var body: some View {
-    VStack(spacing: 0) {
-      toolbar
-      Divider()
-      rows
+    let wide = width >= Zoom.px(512)
+    WebScrollArea {
+      VStack(alignment: .leading, spacing: Zoom.px(16)) {
+        Group {
+          if wide {
+            HStack(spacing: Zoom.px(8)) {
+              searchField.frame(minWidth: Zoom.px(192))
+              controls
+            }
+          } else {
+            VStack(alignment: .leading, spacing: Zoom.px(8)) {
+              searchField
+              PullRequestFlow(spacing: Zoom.px(8)) { controls }
+            }
+          }
+        }
+        // `h-px` marker under the controls.
+        .padding(.bottom, 1)
+        results
+      }
+      .frame(maxWidth: .infinity, alignment: .leading)
+      .padding(.horizontal, Zoom.px(24)).padding(.top, Zoom.px(24)).padding(.bottom, Zoom.px(48))
+      .frame(maxWidth: Zoom.px(1152))
+      .padding(.horizontal, Zoom.px(6))
+      .frame(maxWidth: .infinity)
     }
-    .frame(minWidth: Zoom.px(820), minHeight: Zoom.px(560))
+    .onScrollGeometryChange(for: Bool.self) { $0.contentOffset.y > Zoom.px(wide ? 59 : 99) } action: { condensed = $1 }
+    .webTopbarFade()
+    .workspaceHeader { heading } trailing: {
+      HStack(spacing: Zoom.px(6)) {
+        if condensed { compactControls }
+        if let panelControl { panelControl.padding(.trailing, Zoom.px(1)) }
+      }
+    }
+    .background(Theme.background)
+    .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
     .task(id: Listing(request: list.request, projectIds: list.projectIds)) { await list.load() }
     .task(id: search) {
-      if let ref = list.pasted(search) {
-        opened = ref
-        search = ""
-        list.preferences.q = nil
-        return
-      }
+      if openPasted() { return }
       guard search != list.preferences.q ?? "" else { return }
       // Typing settles before the host is searched.
       try? await Task.sleep(for: .milliseconds(300))
       if !Task.isCancelled { list.preferences.q = search.isEmpty ? nil : search }
     }
-    .sheet(item: $opened) { ref in
-      if let connection = model.viewConnection {
-        PullRequestDetailView(ref: ref, connection: connection, environment: model.capabilities) { opened = nil }
+    .onChange(of: list.preferences.q) { _, q in if !searching, (q ?? "") != search { search = q ?? "" } }
+    .onAppear { PullRequestSpeedMode.shared.start() }
+    .onDisappear { PullRequestSpeedMode.shared.stop() }
+    .background {
+      Button("Search pull requests") {
+        if condensed { searchOpen = true }
+        DispatchQueue.main.async { searching = true }
       }
-    }
-    .alert(naming?.view == nil ? "Save view" : "Rename view", isPresented: Binding(get: { naming != nil }, set: { if !$0 { naming = nil } }), presenting: naming) { naming in
-      TextField("Name", text: $name)
-      Button("Save") {
-        if let view = naming.view { list.rename(view.id, trimmedName) } else { list.save(trimmedName) }
-      }
-      .disabled(nameError(naming) != nil)
-      Button("Cancel", role: .cancel) {}
-    } message: { naming in
-      Text(nameError(naming) ?? "Keeps the scope, filters, search and order.")
+      .keyboardShortcut("f").hidden()
     }
   }
 
-  private var trimmedName: String { name.trimmingCharacters(in: .whitespacesAndNewlines) }
-  private func nameError(_ naming: Naming) -> String? { PullRequestSavedView.nameError(name, in: list.views, id: naming.view?.id) }
-
-  // MARK: Toolbar
-
-  private var toolbar: some View {
-    @Bindable var list = list
-    return VStack(spacing: Zoom.px(8)) {
-      HStack {
-        Text("Pull requests").font(.ui(.headline))
-        TextField("Search, or paste a pull request URL", text: $search).textFieldStyle(.roundedBorder).focused($searching)
-          .help("Also takes label:, -label:, author:, draft:, review: and checks:")
-        Button("Search") { searching = true }.keyboardShortcut("f").hidden().frame(width: 0)
-        Picker("Sort", selection: Binding(get: { list.preferences.sort ?? "ready" }, set: { list.preferences.sort = $0 == "ready" ? nil : $0 })) {
-          Text("Ready to merge").tag("ready")
-          Text("Blocked").tag("blocked")
-          Text("Recently updated").tag("updated")
-          Text("Newest").tag("newest")
-          Text("Oldest").tag("oldest")
-          Text("Largest").tag("largest")
-          Text("Smallest").tag("smallest")
-        }
-        .fixedSize()
-        viewsMenu
-        Button { Task { await list.refresh() } } label: { Icon(.refreshCw, size: 14) }
-          .help("Refresh").accessibilityLabel("Refresh")
-        Button("Done", action: close).keyboardShortcut(.cancelAction)
-      }
-      HStack {
-        Picker("", selection: $list.preferences.state) {
-          Text("Open").tag("open")
-          Text("Merged").tag("merged")
-          Text("Closed").tag("closed")
-          Text("All").tag("all")
-        }
-        .pickerStyle(.segmented).labelsHidden().fixedSize()
-        Picker("Involvement", selection: $list.preferences.involvement) {
-          Text("Everyone’s").tag("all")
-          Text("Review requested").tag("reviewing")
-          Text("Authored by me").tag("authored")
-        }
-        .labelsHidden().fixedSize()
-        filtersMenu
-        PullRequestFilterPicker(list: list, kind: .authors)
-        PullRequestFilterPicker(list: list, kind: .labels)
-        Spacer()
-      }
-    }
-    .padding()
-  }
-
-  private var filtersMenu: some View {
-    @Bindable var list = list
-    let count = [list.preferences.draft, list.preferences.review, list.preferences.checks, list.preferences.projectId].compactMap(\.self).count
-    return Menu(count == 0 ? "Filters" : "Filters (\(count))") {
-      Picker("Project", selection: $list.preferences.projectId) {
-        Text("All projects").tag(String?.none)
-        ForEach(list.projects, id: \.id) { Text($0.title).tag(String?.some($0.id)) }
-      }
-      .pickerStyle(.menu)
-      Picker("Drafts", selection: $list.preferences.draft) {
-        Text("Any").tag(String?.none)
-        Text("Only drafts").tag(String?.some("only"))
-        Text("Hide drafts").tag(String?.some("hide"))
-      }
-      .pickerStyle(.menu)
-      Picker("Review", selection: $list.preferences.review) {
-        Text("Any").tag(String?.none)
-        Text("Approved").tag(String?.some("approved"))
-        Text("Changes requested").tag(String?.some("changes-requested"))
-        Text("Review required").tag(String?.some("review-required"))
-        Text("No decision").tag(String?.some("none"))
-      }
-      .pickerStyle(.menu)
-      Picker("Checks", selection: $list.preferences.checks) {
-        Text("Any").tag(String?.none)
-        Text("Passing").tag(String?.some("passing"))
-        Text("Failing").tag(String?.some("failing"))
-      }
-      .pickerStyle(.menu)
-      Divider()
-      Button("Reset filters") { reset() }.disabled(list.preferences.filterCount == 0 && search.isEmpty)
-    }
-    .fixedSize()
-  }
-
-  private func reset() {
-    var fresh = PullRequestListPreferences()
-    fresh.state = list.preferences.state
-    fresh.involvement = list.preferences.involvement
-    fresh.sort = list.preferences.sort
-    list.preferences = fresh
+  private func openPasted() -> Bool {
+    guard let ref = list.pasted(search) else { return false }
+    open(ref)
     search = ""
+    list.preferences.q = nil
+    return true
   }
 
-  private var viewsMenu: some View {
-    let current = list.currentView
-    return Menu(current?.name ?? "Views") {
-      ForEach(list.views) { view in
-        Button {
-          list.preferences = view.preferences
-          search = view.preferences.q ?? ""
-        } label: {
-          if view.id == current?.id { Label(view.name, icon: .check) } else { Text(view.name) }
-        }
+  // MARK: Header
+
+  @ViewBuilder private var heading: some View {
+    HStack(spacing: Zoom.px(6)) {
+      if !condensed || !(searchOpen || !search.isEmpty) {
+        Text("Pull requests").textStyle(.sm, .medium).foregroundStyle(Theme.foreground).lineLimit(1).accessibilityAddTraits(.isHeader)
       }
-      if !list.views.isEmpty { Divider() }
-      Button("Save current filters as a view…") {
-        name = list.preferences.involvement == "reviewing" ? "PRs Requesting My Review" : ""
-        naming = Naming(view: nil)
-      }
-      .disabled(current != nil)
-      if let current {
-        Button("Rename “\(current.name)”…") {
-          name = current.name
-          naming = Naming(view: current)
-        }
-        Button("Delete “\(current.name)”") { list.remove(current.id) }
+      if condensed {
+        if !(searchOpen || !search.isEmpty) { Text("/").textStyle(.sm).foregroundStyle(Theme.mutedForeground.opacity(0.5)) }
+        PullRequestChoiceMenu(label: "Filter by state", selection: $list.preferences.state, options: PullRequestFilterMenu.states)
+        PullRequestChoiceMenu(label: "Filter by involvement", selection: $list.preferences.involvement, options: PullRequestFilterMenu.involvements)
       }
     }
-    .fixedSize()
+  }
+
+  @ViewBuilder private var compactControls: some View {
+    if searchOpen || !search.isEmpty {
+      searchField.frame(minWidth: Zoom.px(120), maxWidth: Zoom.px(256))
+        .onChange(of: searching) { _, on in if !on, search.isEmpty { searchOpen = false } }
+    } else {
+      WebButton(icon: .search, label: "Search pull requests", size: .iconSm) {
+        searchOpen = true
+        DispatchQueue.main.async { searching = true }
+      }
+    }
+    refresh(.ghost, size: .iconSm)
+  }
+
+  private var searchField: some View {
+    WebInput(
+      "Search pull requests, or label:bug", text: $search, height: 34, icon: .search,
+      busy: !search.isEmpty && (search != list.preferences.q ?? "" || list.searchedText != search)
+    )
+    .focused($searching)
+    .onSubmit { if !openPasted() { list.preferences.q = search.isEmpty ? nil : search } }
+    .onKeyPress(.escape) {
+      guard !search.isEmpty else { return .ignored }
+      search = ""
+      list.preferences.q = nil
+      return .handled
+    }
+    .accessibilityLabel("Search pull requests")
+  }
+
+  private func refresh(_ variant: WebButtonVariant, size: WebButtonSize) -> some View {
+    Button { Task { await list.refresh() } } label: {
+      WebRefreshIcon(refreshing: list.refreshing, size: 16, color: Theme.mutedForeground)
+    }
+    .buttonStyle(.web(variant, size: size))
+    .disabled(list.refreshing)
+    .accessibilityLabel("Refresh pull requests")
+  }
+
+  // MARK: Controls
+
+  @ViewBuilder private var controls: some View {
+    WebMenu(align: .end) {
+      WebMenuPicker(selection: sort, options: PullRequestFilterMenu.sorts)
+    } label: { WebButtonLabel(title: "Sort", icon: .arrowDownUp) }
+      .buttonStyle(.web(.outline))
+      .accessibilityLabel("Sort pull requests")
+    PullRequestFilterMenu(list: list)
+    PullRequestViewsMenu(list: list)
+    WebMenu(align: .end) {
+      WebMenuPicker(selection: $list.preferences.host, options: PullRequestFilterMenu.hosts(list))
+    } label: { WebButtonLabel(title: list.preferences.host == nil ? "All" : nil, icon: .plug2) }
+      .buttonStyle(.web(.outline, size: list.preferences.host == nil ? .default : .icon))
+      .accessibilityLabel("Filter by provider")
+    refresh(.outline, size: .icon).opacity(condensed ? 0 : 1)
+  }
+
+  private var sort: Binding<String> {
+    Binding { list.preferences.sort ?? "ready" } set: { list.preferences.sort = $0 == "ready" ? nil : $0 }
   }
 
   // MARK: Rows
 
-  private var rows: some View {
+  @ViewBuilder private var results: some View {
     let groups = list.groups
-    let text = PullRequestQuery.parse(list.preferences.q ?? "").text
-    let linked = list.preferences.filterCount > 0 || list.preferences.involvement != "all" ? [] : model.allPullRequests.filter { entry in
-      (list.preferences.state == "all" || (entry.link.state ?? "open") == list.preferences.state)
-        && (text.isEmpty || "\(entry.link.title) \(entry.link.repository)#\(entry.link.number)".localizedStandardContains(text))
-    }
-    return List {
-      if let error = list.error { Text(error).foregroundStyle(Theme.error).textSelection(.enabled) }
-      ForEach(list.problems, id: \.self) { Text($0).font(.ui(.caption)).foregroundStyle(Theme.warning).textSelection(.enabled) }
-      if !linked.isEmpty {
-        Section("Linked to threads") {
-          ForEach(linked) { entry in
-            HStack {
-              PullRequestRow(
-                title: entry.link.title, subtitle: "\(entry.link.repository)#\(entry.link.number) · \(entry.threadTitle)",
-                state: entry.link.state, checks: entry.link.checks)
-              Button("Thread") {
-                close()
-                model.open(threadId: entry.threadId)
-              }
-              Button("Details") {
-                opened = PullRequestRef(
-                  projectId: entry.projectId, host: entry.link.host, repository: entry.link.repository, number: entry.link.number)
-              }
-            }
-            .buttonStyle(.borderless)
-          }
-        }
+    let empty = groups.allSatisfy(\.entries.isEmpty)
+    if list.entries == nil, list.error == nil, !list.projectIds.isEmpty {
+      PullRequestListGhost(caption: "Loading pull requests…")
+    } else if empty, let error = list.error {
+      WebEmpty("Could not load pull requests", icon: .gitPullRequestArrow, description: error) {
+        WebButton("Retry", variant: .outline, size: .sm, loading: list.loading) { Task { await list.load() } }.disabled(list.loading)
       }
-      if list.entries == nil, list.error == nil, !list.projectIds.isEmpty {
-        ProgressView().frame(maxWidth: .infinity)
-      } else if groups.allSatisfy(\.entries.isEmpty), list.error == nil, list.problems.isEmpty {
-        Text("No pull requests match.").foregroundStyle(.secondary)
+    } else if empty {
+      PullRequestListEmpty(list: list, clear: {
+        search = ""
+        list.preferences.q = nil
+      })
+    } else {
+      TimelineView(.everyMinute) { context in
+        rows(groups).environment(\.pullRequestNow, context.date)
       }
-      ForEach(groups) { group in
-        Section(group.title.isEmpty ? "On the host" : group.title) {
-          ForEach(group.entries, id: \.self["url"]) { entry in
-            Button { opened = PullRequestRef(entry: entry) } label: {
-              PullRequestRow(
-                title: entry["title"]?.string ?? "",
-                subtitle: "\(entry["repository"]?.string ?? "")#\(entry["number"]?.int ?? 0) · \(entry["author"]?["login"]?.string ?? "ghost") · \(entry["headBranch"]?.string ?? "")",
-                state: entry["state"]?.string, draft: entry["isDraft"]?.bool == true, checks: entry["checksState"]?.string, entry: entry)
-            }
-            .buttonStyle(.plain)
-            .onAppear { list.wantStats(entry) }
-            .contextMenu {
-              if let url = entry["url"]?.string {
-                Button("Copy link") { copyToPasteboard(url) }
-                if let url = URL(string: url) { Link("Open on host", destination: url) }
-              }
-              Button("Copy number") { copyToPasteboard("#\(entry["number"]?.int ?? 0)") }
-            }
-          }
+      if let error = list.error {
+        HStack(spacing: Zoom.px(12)) {
+          Text("\(error) Showing the last pull requests loaded.").textStyle(.xs).frame(maxWidth: .infinity, alignment: .leading)
+          WebButton("Retry", variant: .outline, size: .xs) { Task { await list.load() } }
         }
+        .padding(.horizontal, Zoom.px(12)).padding(.vertical, Zoom.px(8))
+        .box(Theme.warningSurface, border: Theme.warning.opacity(0.3), radius: Theme.Radius.lg)
       }
       if list.cursors != nil {
-        Button(list.loadingMore ? "Loading…" : "Load more") { Task { await list.load(more: true) } }.disabled(list.loadingMore)
-      }
-    }
-  }
-}
-
-private struct PullRequestRow: View {
-  let title: String
-  let subtitle: String
-  let state: String?
-  var draft = false
-  var checks: String?
-  var entry: JSON?
-
-  private var decision: (Lucide, String, Color)? {
-    switch entry?["reviewDecision"]?.string {
-    case "approved": (.userCheck, "Approved", Theme.success)
-    case "changes-requested": (.userRoundX, "Changes requested", Theme.error)
-    default: nil
-    }
-  }
-
-  var body: some View {
-    HStack {
-      VStack(alignment: .leading, spacing: 2) {
-        HStack(spacing: Zoom.px(6)) {
-          Text(title).lineLimit(1)
-          ForEach(Array((entry?["labels"]?.array ?? []).prefix(3).enumerated()), id: \.offset) { _, label in PullRequestLabelChip(label: label) }
-        }
-        Text(subtitle).font(.ui(.caption)).foregroundStyle(.secondary).lineLimit(1)
-      }
-      Spacer()
-      if entry?["mergeability"]?.string == "conflicting" {
-        Icon(.triangleAlert, size: 14).foregroundStyle(Theme.warning).help("Conflicts with its base branch")
-          .accessibilityLabel("Conflicts")
-      }
-      if let entry, let additions = entry["additions"]?.int, let deletions = entry["deletions"]?.int, additions + deletions > 0 {
-        DiffCounts(additions: additions, deletions: deletions)
-      }
-      if let (icon, label, color) = decision { Icon(icon, size: 14).foregroundStyle(color).help(label).accessibilityLabel(label) }
-      if let checks {
-        Icon(PullRequestDetailView.checkIcon(checks), size: 14).foregroundStyle(PullRequestDetailView.checkColor(checks))
-          .help("Checks \(checks)").accessibilityLabel("Checks \(checks)")
-      }
-      PullRequestStateBadge(state: state, draft: draft)
-    }
-    .contentShape(Rectangle())
-  }
-}
-
-/// Author or labels, suggested from the loaded rows and searched on the host.
-struct PullRequestFilterPicker: View {
-  enum Kind: String { case authors, labels }
-
-  let list: PullRequestListModel
-  let kind: Kind
-  @State private var open = false
-  @State private var query = ""
-  @State private var hosted: [String] = []
-
-  private var selected: [String] {
-    kind == .authors ? list.preferences.author.map { [$0] } ?? [] : list.preferences.labels ?? []
-  }
-
-  private var title: String {
-    if kind == .authors { return list.preferences.author.map { "Author: \($0 == "me" ? "me" : $0)" } ?? "Author" }
-    return selected.isEmpty ? "Labels" : selected.count == 1 ? selected[0] : "Labels (\(selected.count))"
-  }
-
-  private var choices: [String] {
-    let loaded = list.facets(kind).filter { query.isEmpty || $0.localizedStandardContains(query) }
-    let mine = kind == .authors && (query.isEmpty || "me".hasPrefix(query.lowercased())) ? ["me"] : []
-    var seen = Set<String>()
-    return (selected + mine + loaded.prefix(50) + hosted).filter { seen.insert($0.lowercased()).inserted }.prefix(100).map(\.self)
-  }
-
-  var body: some View {
-    Button(title) { open = true }
-      .popover(isPresented: $open, arrowEdge: .bottom) {
-        VStack(alignment: .leading, spacing: Zoom.px(6)) {
-          TextField(kind == .authors ? "Search authors" : "Search labels", text: $query).textFieldStyle(.roundedBorder)
-          ScrollView {
-            LazyVStack(alignment: .leading, spacing: 0) {
-              ForEach(choices, id: \.self) { value in
-                let on = selected.contains { $0.lowercased() == value.lowercased() }
-                Button { toggle(value, on) } label: {
-                  HStack {
-                    Text(value == "me" && kind == .authors ? "Me" : value).lineLimit(1)
-                    Spacer()
-                    if on { Icon(.check, size: 14) }
-                  }
-                  .padding(.vertical, Zoom.px(4)).contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .accessibilityAddTraits(on ? .isSelected : [])
-              }
+        Group {
+          if list.loadingMore {
+            HStack(spacing: Zoom.px(8)) {
+              WebSpinner(size: 14)
+              Text("Loading more").textStyle(.xs)
             }
-          }
-          .frame(height: Zoom.px(220))
-          if !selected.isEmpty {
-            Button("Clear") { if kind == .authors { list.preferences.author = nil } else { list.preferences.labels = nil } }
+          } else {
+            WebButton("Load more pull requests", variant: .outline, size: .sm) { Task { await list.load(more: true) } }.disabled(list.loading)
           }
         }
-        .font(.ui(.callout))
-        .padding(Zoom.px(10))
-        .frame(width: Zoom.px(240))
-        .task(id: query) {
-          if !query.isEmpty { try? await Task.sleep(for: .milliseconds(250)) }
-          guard !Task.isCancelled else { return }
-          let found = await list.options(kind, query)
-          if !Task.isCancelled { hosted = found }
-        }
+        .foregroundStyle(Theme.mutedForeground)
+        .frame(maxWidth: .infinity).padding(.vertical, Zoom.px(12))
+      } else if list.truncated {
+        Text("Narrow your search to find more pull requests.").textStyle(.xs).foregroundStyle(Theme.mutedForeground)
+          .frame(maxWidth: .infinity).padding(.vertical, Zoom.px(12))
       }
+    }
   }
 
-  private func toggle(_ value: String, _ on: Bool) {
-    if kind == .authors {
-      list.preferences.author = on ? nil : value
-      open = false
-    } else {
-      let rest = selected.filter { $0.lowercased() != value.lowercased() }
-      list.preferences.labels = on ? (rest.isEmpty ? nil : rest) : Array((rest + [value]).prefix(10))
+  private func rows(_ groups: [PullRequestRows.Group]) -> some View {
+    let rowWidth = PullRequestRowWidth(column: width)
+    return LazyVStack(alignment: .leading, spacing: 0) {
+      ForEach(Array(groups.enumerated()), id: \.element.id) { index, group in
+        if !group.title.isEmpty { heading(of: group).padding(.top, index > 0 ? Zoom.px(12) : 0) }
+        ForEach(Array(group.entries.enumerated()), id: \.element["url"]) { index, entry in
+          VStack(spacing: 0) {
+            if index > 0 { WebSeparator() }
+            PullRequestListRow(
+              list: list, entry: entry, selected: selected != nil && PullRequestRef(entry: entry) == selected, width: rowWidth, open: open)
+          }
+        }
+      }
+    }
+  }
+
+  private func heading(of group: PullRequestRows.Group) -> some View {
+    let icons: [String: Lucide] = ["authored": .penLine, "reviewRequested": .eye, "others": .users]
+    return HStack(spacing: Zoom.px(8)) {
+      Icon(icons[group.id] ?? .layers, size: 14)
+      Text(group.title).accessibilityAddTraits(.isHeader)
+      Text("\(group.entries.count)").monospacedDigit().foregroundStyle(Theme.mutedForeground.opacity(0.5))
+      WebSeparator()
+    }
+    .textStyle(.xs, .medium)
+    .foregroundStyle(Theme.mutedForeground.opacity(0.7))
+    .padding(.horizontal, Zoom.px(12)).padding(.bottom, Zoom.px(4))
+  }
+}
+
+/// `flex-wrap`: left to right, onto a new line when the width runs out.
+struct PullRequestFlow: Layout {
+  var spacing: CGFloat = 8
+  var lineSpacing: CGFloat?
+
+  private func place(_ width: CGFloat, _ subviews: Subviews) -> (points: [CGPoint], sizes: [CGSize], size: CGSize) {
+    var (x, y, line, widest): (CGFloat, CGFloat, CGFloat, CGFloat) = (0, 0, 0, 0)
+    var (points, sizes): ([CGPoint], [CGSize]) = ([], [])
+    for view in subviews {
+      let ideal = view.sizeThatFits(.unspecified)
+      let size = ideal.width > width ? view.sizeThatFits(.init(width: width, height: nil)) : ideal
+      if x > 0, x + size.width > width {
+        y += line + (lineSpacing ?? spacing)
+        (x, line) = (0, 0)
+      }
+      points.append(CGPoint(x: x, y: y))
+      sizes.append(size)
+      x += size.width + spacing
+      line = max(line, size.height)
+      widest = max(widest, x - spacing)
+    }
+    return (points, sizes, CGSize(width: widest, height: y + line))
+  }
+
+  func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+    place(proposal.width ?? .infinity, subviews).size
+  }
+
+  func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+    let placed = place(bounds.width, subviews)
+    for (index, view) in subviews.enumerated() {
+      view.place(
+        at: CGPoint(x: bounds.minX + placed.points[index].x, y: bounds.minY + placed.points[index].y), proposal: .init(placed.sizes[index]))
     }
   }
 }

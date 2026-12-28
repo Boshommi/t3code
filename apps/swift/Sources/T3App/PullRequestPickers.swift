@@ -11,166 +11,172 @@ extension Color {
   }
 }
 
+/// `PullRequestLabelChip`: a `Badge` tinted with the label's color.
 struct PullRequestLabelChip: View {
   let label: JSON
+  var size = WebBadge.Size.default
+  /// Labels left out after this one, as "+2" inside it.
+  var more = 0
+  var maxWidth: CGFloat = 160
 
   var body: some View {
-    HStack(spacing: Zoom.px(4)) {
-      Circle().fill(Color(label: label["color"]?.string) ?? Theme.mutedForeground).frame(width: Zoom.px(7), height: Zoom.px(7))
-      Text(label["name"]?.string ?? "").lineLimit(1)
-    }
-    .font(.ui(.caption))
-    .padding(.horizontal, Zoom.px(6)).padding(.vertical, 2)
-    .overlay { Capsule().stroke(Theme.border) }
-    .help(label["description"]?.string ?? "")
+    let name = label["name"]?.string ?? ""
+    WebBadge(
+      name, variant: Color(label: label["color"]?.string).map { .label($0) } ?? .secondary, size: size, more: more, maxWidth: maxWidth
+    )
+    .webTooltip(label["description"]?.string)
   }
 }
 
-/// Search over what the host offers, with each pick held until the popover
-/// closes and then sent as one change (PullRequestCandidatePicker.tsx).
+/// PullRequestLabelPicker.tsx and PullRequestReviewerPicker.tsx: a searched list whose picks are held until
+/// it closes and then sent as one change.
 struct PullRequestCandidatePicker: View {
   enum Kind { case labels, reviewers }
 
   let model: PullRequestModel
   let kind: Kind
   @State private var open = false
-
-  var body: some View {
-    Button { open = true } label: { Icon(.plus, size: 14) }
-      .buttonStyle(.borderless)
-      .help(kind == .labels ? "Change labels" : "Request reviewers")
-      .accessibilityLabel(kind == .labels ? "Change labels" : "Request reviewers")
-      .popover(isPresented: $open, arrowEdge: .bottom) { PullRequestCandidateList(model: model, kind: kind) }
-  }
-}
-
-private struct PullRequestCandidateList: View {
-  let model: PullRequestModel
-  let kind: PullRequestCandidatePicker.Kind
   @State private var query = ""
   @State private var loaded: JSON?
-  @State private var searched: [JSON] = []
+  @State private var searched: JSON?
+  @State private var searching = false
   @State private var error: String?
   /// Picks that differ from what the host holds.
   @State private var changes: [String: (candidate: JSON, on: Bool)] = [:]
+
+  private var title: String { kind == .labels ? "Change labels" : "Request a review" }
+  private var icon: Lucide { kind == .labels ? .tag : .userPlus }
+  private var allowed: Bool { kind == .labels ? model.canChangeLabels : model.canRequestReviewers }
+  private var held: String { kind == .labels ? "isApplied" : "isRequested" }
+  private var needle: String { query.trimmingCharacters(in: .whitespaces) }
+
+  var body: some View {
+    if allowed {
+      WebCombobox(
+        search: kind == .labels ? "Search labels" : "Search people with access", empty: empty, query: $query,
+        busy: loaded == nil && error == nil || searching, width: 288, isOpen: $open
+      ) {
+        for candidate in candidates { row(candidate) }
+        if let note { WebMenuLabel(note) }
+      } label: {
+        Icon(icon, size: 14)
+      }
+      .buttonStyle(.web(.ghost, size: .iconXs))
+      .accessibilityLabel(title)
+      .onChange(of: open) { if open { reopen() } else { send() } }
+      .task(id: open) { if open { await load() } }
+      .task(id: query) { if open { await search() } }
+    } else {
+      WebButton(icon: icon, label: title, variant: .ghost, size: .iconXs, iconSize: 14) {}
+        .webTooltip(
+          kind == .labels
+            ? "Changing labels needs triage access on this repository" : "Asking someone to review needs write access on this repository",
+          side: .bottom)
+    }
+  }
+
+  private var empty: String {
+    if let error { return (kind == .labels ? "The labels could not be read. " : "The people with access could not be read. ") + error }
+    return switch (kind, needle.isEmpty) {
+    case (.labels, true): "This repository has no labels."
+    case (.labels, false): "No label matches that."
+    case (.reviewers, true): "Nobody else has access to this repository."
+    case (.reviewers, false): "Nobody with access matches that."
+    }
+  }
+
+  private var note: String? {
+    if kind == .labels {
+      return loaded?["truncated"]?.bool == true ? "This repository has more labels than are listed here. Apply the rest on the host." : nil
+    }
+    if searched?["truncated"]?.bool == true { return "More people match than the host returned. Keep typing to narrow it down." }
+    guard loaded?["truncated"]?.bool == true, searched == nil else { return nil }
+    return "This repository has more people with access than are listed here. "
+      + (searches ? "Search to find them." : "Ask for the rest on the host.")
+  }
+
+  private var searches: Bool { model.detail?["capabilities"]?["reviewers"]?["searchCandidates"]?.bool == true }
+
+  private var candidates: [JSON] {
+    let all = loaded?["candidates"]?.array ?? []
+    let known = Set(all.map(key))
+    let matches = all.filter { candidate in
+      needle.isEmpty
+        || ["name", "login", "description"].contains { candidate[$0]?.string?.localizedCaseInsensitiveContains(needle) == true }
+    }
+    return matches + (searched?["candidates"]?.array ?? []).filter { !known.contains(key($0)) }
+  }
 
   private func key(_ candidate: JSON) -> String {
     kind == .labels ? candidate["name"]?.string ?? "" : "\(candidate["kind"]?.string ?? "user"):\(candidate["id"]?.string ?? "")"
   }
 
-  private func isOn(_ candidate: JSON) -> Bool {
-    changes[key(candidate)]?.on ?? candidate[kind == .labels ? "isApplied" : "isRequested"]?.bool ?? false
+  private func row(_ candidate: JSON) -> [WebMenuEntry] {
+    let host = candidate[held]?.bool ?? false
+    let on = changes[key(candidate)]?.on ?? host
+    let image =
+      kind == .labels
+      ? AnyView(
+        Circle().fill(Color(label: candidate["color"]?.string) ?? Theme.mutedForeground).frame(width: Zoom.px(8), height: Zoom.px(8)))
+      : AnyView(PullRequestAvatar(actor: candidate))
+    return [
+      WebMenuEntry(
+        title: (kind == .labels ? candidate["name"]?.string : candidate["login"]?.string) ?? "", image: image,
+        detail: kind == .labels ? candidate["description"]?.string : candidate["kind"]?.string == "team" ? "team" : nil,
+        mark: .trailingCheck(on), staysOpen: true
+      ) { changes[key(candidate)] = !on == host ? nil : (candidate, !on) }
+    ]
   }
 
-  private var candidates: [JSON] {
-    let needle = query.trimmingCharacters(in: .whitespaces)
-    let held = loaded?["candidates"]?.array ?? []
-    let known = Set(held.map(key))
-    let matches = held.filter { candidate in
-      needle.isEmpty
-        || ["name", "login", "description"].contains { candidate[$0]?.string?.localizedCaseInsensitiveContains(needle) == true }
-    }
-    return matches + searched.filter { !known.contains(key($0)) }
-  }
-
-  var body: some View {
-    VStack(alignment: .leading, spacing: Zoom.px(6)) {
-      TextField(kind == .labels ? "Search labels" : "Search people and teams", text: $query).textFieldStyle(.roundedBorder)
-      if let error {
-        Text(error).foregroundStyle(Theme.error).textSelection(.enabled)
-      } else if loaded == nil {
-        ProgressView().controlSize(.small).frame(maxWidth: .infinity)
-      } else if candidates.isEmpty {
-        Text(query.isEmpty ? (kind == .labels ? "This repository has no labels." : "Nobody can be asked to review.") : "No match.")
-          .foregroundStyle(.secondary)
-      }
-      ScrollView {
-        LazyVStack(alignment: .leading, spacing: 0) {
-          ForEach(candidates, id: \.self.serializedKey) { candidate in row(candidate) }
-        }
-      }
-      .frame(height: Zoom.px(220))
-      if loaded?["truncated"]?.bool == true {
-        Text(kind == .labels ? "There are more labels than are listed here." : "Type a name to search for more people.")
-          .foregroundStyle(.secondary)
-      }
-    }
-    .font(.ui(.callout))
-    .padding(Zoom.px(10))
-    .frame(width: Zoom.px(280))
-    .task { await load() }
-    .task(id: query) { await search() }
-    .onDisappear { send() }
-  }
-
-  private func row(_ candidate: JSON) -> some View {
-    let on = isOn(candidate)
-    return Button {
-      let host = candidate[kind == .labels ? "isApplied" : "isRequested"]?.bool ?? false
-      changes[key(candidate)] = !on == host ? nil : (candidate, !on)
-    } label: {
-      HStack(spacing: Zoom.px(6)) {
-        if kind == .labels {
-          Circle().fill(Color(label: candidate["color"]?.string) ?? Theme.mutedForeground).frame(width: Zoom.px(8), height: Zoom.px(8))
-          Text(candidate["name"]?.string ?? "")
-        } else {
-          Icon(candidate["kind"]?.string == "team" ? .users : .userRound, size: 14).foregroundStyle(.secondary)
-          Text(candidate["login"]?.string ?? "")
-          if let name = candidate["name"]?.string { Text(name).foregroundStyle(.secondary) }
-        }
-        Spacer(minLength: 0)
-        if on { Icon(.check, size: 14) }
-      }
-      .lineLimit(1)
-      .padding(.vertical, Zoom.px(4))
-      .contentShape(Rectangle())
-    }
-    .buttonStyle(.plain)
-    .help(candidate["description"]?.string ?? "")
-    .accessibilityAddTraits(on ? .isSelected : [])
-  }
+  private func reopen() { (query, changes, searched, error) = ("", [:], nil, nil) }
 
   private func load() async {
     do {
-      loaded = try await model.connection.call(
-        kind == .labels ? "pullRequests.labelCandidates" : "pullRequests.reviewerCandidates", payload: .object(model.ref.payload))
+      loaded = try await model.connection.pullRequests(
+        kind == .labels ? "labelCandidates" : "reviewerCandidates", .object(model.ref.payload))
+      error = nil
     } catch {
-      if !Task.isCancelled { self.error = PullRequestModel.message(error) }
+      if !Task.isCancelled, loaded == nil { self.error = PullRequestModel.message(error) }
     }
   }
 
   /// Past the first page the host searches, where it can.
   private func search() async {
-    searched = []
-    let needle = query.trimmingCharacters(in: .whitespaces)
-    guard kind == .reviewers, !needle.isEmpty, loaded?["truncated"]?.bool == true,
-      model.detail?["capabilities"]?["reviewers"]?["searchCandidates"]?.bool == true
-    else { return }
+    searched = nil
+    guard kind == .reviewers, !needle.isEmpty, loaded?["truncated"]?.bool == true, searches else { return searching = false }
+    searching = true
     try? await Task.sleep(for: .milliseconds(250))
     guard !Task.isCancelled else { return }
-    let result = try? await model.connection.call("pullRequests.reviewerCandidates", payload: model.ref.reviewerCandidates(query: needle))
-    if !Task.isCancelled { searched = result?["candidates"]?.array ?? [] }
+    let result = try? await model.connection.pullRequests("reviewerCandidates", model.ref.reviewerCandidates(query: needle))
+    guard !Task.isCancelled else { return }
+    (searched, searching) = (result, false)
   }
 
-  /// Adding first keeps the row from showing empty between the two writes.
+  /// Labels go on before others come off, so the row never shows empty between the two writes. Reviewers
+  /// come off first, so a host that keeps one reviewer takes the new one.
   private func send() {
-    let picked = [true, false].map { on in changes.values.filter { $0.on == on }.map(\.candidate) }
     guard !changes.isEmpty else { return }
-    let (model, kind) = (model, kind)
+    let (model, kind, changes) = (model, kind, Array(changes.values))
+    self.changes = [:]
     Task {
-      for (candidates, on) in zip(picked, [true, false]) {
-        for start in stride(from: 0, to: candidates.count, by: 25) {
-          let batch = candidates[start..<min(start + 25, candidates.count)]
-          let done: Bool
+      for on in kind == .labels ? [true, false] : [false, true] {
+        let picked = changes.filter { $0.on == on }.map(\.candidate)
+        for start in stride(from: 0, to: picked.count, by: 25) {
+          let batch = picked[start..<min(start + 25, picked.count)]
+          let names = batch.compactMap { $0[kind == .labels ? "name" : "login"]?.string }
+          let list = names.joined(separator: ", ")
           if kind == .labels {
-            done = await model.mutate(
-              "pullRequests.setLabels", model.ref.setLabels(batch.compactMap { $0["name"]?.string }, applied: on), reload: false)
+            await model.mutate(
+              "setLabels", model.ref.setLabels(names, applied: on), reload: false,
+              failure: on ? "Could not put \(list) on" : "Could not take \(list) off",
+              hint: "The host refused it. Check that you have triage access on this repository.")
           } else {
-            let reviewers = batch.map { (id: $0["id"]?.string ?? "", kind: $0["kind"]?.string ?? "user") }
-            done = await model.mutate(
-              "pullRequests.requestReviewers", model.ref.requestReviewers(reviewers, requested: on), reload: false)
+            await model.mutate(
+              "requestReviewers",
+              model.ref.requestReviewers(batch.map { ($0["id"]?.string ?? "", $0["kind"]?.string ?? "user") }, requested: on), reload: false,
+              failure: on ? "Could not ask \(list) for a review" : "Could not take back the review request to \(list)",
+              hint: "The host refused it. Check that you have write access on this repository, and that they still have access to it.")
           }
-          if !done { return }
         }
       }
       await model.load()
@@ -178,31 +184,26 @@ private struct PullRequestCandidateList: View {
   }
 }
 
-private extension JSON {
-  /// Stable list identity for a candidate, which hosts name differently.
-  var serializedKey: String { "\(self["kind"]?.string ?? "")|\(self["id"]?.string ?? "")|\(self["name"]?.string ?? "")" }
-}
-
-/// Emoji counts under a comment, and the menu that adds one (PullRequestReactions.tsx).
+/// PullRequestReactions.tsx: emoji counts, and the button that adds one.
 struct PullRequestReactionBar: View {
   let model: PullRequestModel
-  /// Nil for the pull request's own description.
-  let subject: String?
-  let reactions: [JSON]
-  let canReact: Bool
+  let comment: JSON
   /// This client's own toggles, shown until the next read brings them.
   @State private var choices: [String: Bool] = [:]
+  @State private var picking = false
 
   private struct Item: Identifiable {
     let id: String
     let emoji: String
+    let name: String
     let count: Int
     let mine: Bool
     let tooltip: String
   }
 
   private var items: [Item] {
-    PullRequestRules.reactions.compactMap { content, emoji, _ in
+    let reactions = comment["reactions"]?.array ?? []
+    return PullRequestRules.reactions.compactMap { content, emoji, name in
       let held = reactions.first { $0["content"]?.string == content }
       let mine = held?["viewerHasReacted"]?.bool == true
       let choice = choices[content] ?? mine
@@ -210,47 +211,108 @@ struct PullRequestReactionBar: View {
       guard count > 0 else { return nil }
       let shown = (held ?? ["content": .string(content), "actors": []])
         .setting("count", .number(Double(count))).setting("viewerHasReacted", .bool(choice))
-      return Item(id: content, emoji: emoji, count: count, mine: choice, tooltip: PullRequestRules.reactionTooltip(shown))
+      return Item(id: content, emoji: emoji, name: name, count: count, mine: choice, tooltip: PullRequestRules.reactionTooltip(shown))
     }
   }
 
   var body: some View {
     let items = items
+    let canReact = model.canReact(comment["kind"]?.string)
     if canReact || !items.isEmpty {
       HStack(spacing: Zoom.px(4)) {
         ForEach(items) { item in
           Button { toggle(item.id, !item.mine) } label: {
-            Text("\(item.emoji) \(item.count)").font(.ui(.caption)).monospacedDigit()
-              .padding(.horizontal, Zoom.px(6)).padding(.vertical, 2)
-              .background(item.mine ? Theme.primary.opacity(0.18) : Theme.accent.opacity(0.5), in: Capsule())
+            HStack(spacing: Zoom.px(4)) {
+              Text(item.emoji)
+              Text(item.count.formatted()).monospacedDigit()
+            }
           }
-          .buttonStyle(.plain)
-          .disabled(!canReact)
-          .help(item.tooltip)
-          .accessibilityLabel(item.tooltip)
+          .buttonStyle(PullRequestPill(mine: item.mine, padding: 8, enabled: canReact))
+          .allowsHitTesting(canReact)
+          .accessibilityLabel("\(item.name), \(item.count)")
+          .accessibilityAddTraits(item.mine ? .isSelected : [])
+          .webTooltip(item.tooltip, describes: false)
         }
         if canReact {
-          Menu {
-            ForEach(PullRequestRules.reactions, id: \.content) { reaction in
-              let mine = items.first { $0.id == reaction.content }?.mine == true
-              Toggle("\(reaction.emoji) \(reaction.name.capitalized)", isOn: Binding(get: { mine }, set: { toggle(reaction.content, $0) }))
+          Button { picking.toggle() } label: { Icon(.smilePlus, size: 14) }
+            .buttonStyle(PullRequestPill(mine: false, padding: 6, enabled: true, plain: true))
+            .accessibilityLabel("Add a reaction")
+            .webPopover(isPresented: $picking, side: .top, align: .start, padding: .compact) {
+              HStack(spacing: Zoom.px(2)) {
+                ForEach(PullRequestRules.reactions, id: \.content) { reaction in
+                  let mine = items.first { $0.id == reaction.content }?.mine == true
+                  Button {
+                    picking = false
+                    toggle(reaction.content, !mine)
+                  } label: {
+                    Text(reaction.emoji).font(Theme.Text.base).frame(width: Zoom.px(28), height: Zoom.px(28))
+                  }
+                  .buttonStyle(PullRequestEmojiStyle(mine: mine))
+                  .accessibilityLabel(reaction.name)
+                  .accessibilityAddTraits(mine ? .isSelected : [])
+                }
+              }
             }
-          } label: {
-            Image(lucide: .smilePlus)
-          }
-          .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
-          .foregroundStyle(.secondary)
-          .help("Add a reaction")
-          .accessibilityLabel("Add a reaction")
         }
       }
-      .onChange(of: reactions) { choices = [:] }
+      .fixedSize()
+      .onChange(of: comment["reactions"]) { choices = [:] }
     }
   }
 
   private func toggle(_ content: String, _ reacted: Bool) {
     let previous = choices[content]
     choices[content] = reacted
-    Task { if await !model.react(content, subject: subject, reacted: reacted) { choices[content] = previous } }
+    Task { if await !model.react(content, subject: comment.id, reacted: reacted) { choices[content] = previous } }
+  }
+}
+
+private struct PullRequestPill: ButtonStyle {
+  let mine: Bool
+  let padding: CGFloat
+  let enabled: Bool
+  var plain = false
+
+  func makeBody(configuration: Configuration) -> some View { Look(style: self, label: configuration.label) }
+
+  private struct Look<Label: View>: View {
+    let style: PullRequestPill
+    let label: Label
+    @State private var hovering = false
+
+    var body: some View {
+      let lit = hovering && style.enabled
+      let shape = Capsule()
+      label
+        .textStyle(.xs)
+        .foregroundStyle(style.mine || (style.plain && lit) ? Theme.foreground : Theme.mutedForeground)
+        .padding(.horizontal, Zoom.px(style.padding) + 1)
+        .frame(height: Zoom.px(24))
+        .background(style.mine ? Theme.primary.opacity(0.1) : style.plain ? .clear : Theme.muted.opacity(0.4), in: shape)
+        .overlay {
+          shape.strokeBorder(style.mine || lit ? Theme.primary.opacity(0.6) : Theme.border.opacity(0.7), lineWidth: Theme.borderWidth)
+        }
+        .contentShape(shape)
+        .onHover { hovering = $0 }
+    }
+  }
+}
+
+private struct PullRequestEmojiStyle: ButtonStyle {
+  let mine: Bool
+
+  func makeBody(configuration: Configuration) -> some View { Look(mine: mine, label: configuration.label) }
+
+  private struct Look<Label: View>: View {
+    let mine: Bool
+    let label: Label
+    @State private var hovering = false
+
+    var body: some View {
+      label
+        .background(hovering ? Theme.accent : mine ? Theme.primary.opacity(0.1) : .clear, in: rounded(Theme.Radius.md))
+        .contentShape(Rectangle())
+        .onHover { hovering = $0 }
+    }
   }
 }

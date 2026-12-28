@@ -1,0 +1,2525 @@
+{
+ "pullRequests.list": {
+  "viewers": {
+   "github.com": "rowan-dev"
+  },
+  "providers": [
+   {
+    "host": "github.com",
+    "kind": "github",
+    "searchesOnHost": true,
+    "actions": [
+     "merge",
+     "ready",
+     "draft",
+     "close",
+     "reopen",
+     "delete-branch",
+     "update-branch",
+     "enable-auto-merge",
+     "disable-auto-merge",
+     "revert",
+     "approve-workflows"
+    ],
+    "projectCount": 1,
+    "projectIds": null,
+    "configured": true,
+    "detail": null
+   }
+  ],
+  "entries": [
+   {
+    "provider": "github",
+    "host": "github.com",
+    "projectId": "74079bcb-d0f1-4234-94c9-ff8080f5f224",
+    "projectTitle": "server",
+    "repository": "acme/atlas",
+    "number": 412,
+    "title": "Keep the reading position when a map tile reloads",
+    "url": "https://github.com/acme/atlas/pull/412",
+    "author": {
+     "login": "rowan-dev",
+     "name": "Rowan Vale",
+     "avatarUrl": null
+    },
+    "headBranch": "rowan-dev/keep-position",
+    "baseBranch": "main",
+    "state": "open",
+    "isDraft": false,
+    "mergeability": "mergeable",
+    "additions": 148,
+    "deletions": 37,
+    "createdAt": "2026-12-27T06:00:00.000Z",
+    "updatedAt": "2026-12-28T12:00:00.000Z",
+    "viewerReviewRequested": false,
+    "labels": [
+     {
+      "name": "bug",
+      "color": "d73a4a",
+      "description": "Something is not working"
+     },
+     {
+      "name": "ui",
+      "color": "1d76db",
+      "description": null
+     }
+    ],
+    "checksState": "passing",
+    "reviewDecision": "approved"
+   },
+   {
+    "provider": "github",
+    "host": "github.com",
+    "projectId": "74079bcb-d0f1-4234-94c9-ff8080f5f224",
+    "projectTitle": "server",
+    "repository": "acme/atlas",
+    "number": 409,
+    "title": "Load route previews without blocking the first paint",
+    "url": "https://github.com/acme/atlas/pull/409",
+    "author": {
+     "login": "rowan-dev",
+     "name": "Rowan Vale",
+     "avatarUrl": null
+    },
+    "headBranch": "rowan-dev/change-409",
+    "baseBranch": "main",
+    "state": "open",
+    "isDraft": false,
+    "mergeability": "mergeable",
+    "additions": 1204,
+    "deletions": 356,
+    "createdAt": "2026-12-26T23:00:00.000Z",
+    "updatedAt": "2026-12-28T05:00:00.000Z",
+    "viewerReviewRequested": false,
+    "labels": [
+     {
+      "name": "performance",
+      "color": "0e8a16",
+      "description": null
+     }
+    ],
+    "checksState": "failing",
+    "reviewDecision": "review-required"
+   },
+   {
+    "provider": "github",
+    "host": "github.com",
+    "projectId": "74079bcb-d0f1-4234-94c9-ff8080f5f224",
+    "projectTitle": "server",
+    "repository": "acme/atlas",
+    "number": 405,
+    "title": "Draft: split the search index per region",
+    "url": "https://github.com/acme/atlas/pull/405",
+    "author": {
+     "login": "rowan-dev",
+     "name": "Rowan Vale",
+     "avatarUrl": null
+    },
+    "headBranch": "rowan-dev/change-405",
+    "baseBranch": "rowan-dev/region-ids",
+    "state": "open",
+    "isDraft": true,
+    "mergeability": "mergeable",
+    "additions": 620,
+    "deletions": 14,
+    "createdAt": "2026-12-26T01:00:00.000Z",
+    "updatedAt": "2026-12-27T07:00:00.000Z",
+    "viewerReviewRequested": false,
+    "labels": [],
+    "checksState": "passing",
+    "stack": {
+     "number": 7,
+     "position": 2,
+     "size": 3,
+     "base": "main"
+    }
+   },
+   {
+    "provider": "github",
+    "host": "github.com",
+    "projectId": "74079bcb-d0f1-4234-94c9-ff8080f5f224",
+    "projectTitle": "server",
+    "repository": "acme/atlas",
+    "number": 411,
+    "title": "Show the offline badge next to saved places",
+    "url": "https://github.com/acme/atlas/pull/411",
+    "author": {
+     "login": "ida-k",
+     "name": "Ida Krause",
+     "avatarUrl": null
+    },
+    "headBranch": "ida-k/change-411",
+    "baseBranch": "main",
+    "state": "open",
+    "isDraft": false,
+    "mergeability": "mergeable",
+    "additions": 86,
+    "deletions": 12,
+    "createdAt": "2026-12-27T05:00:00.000Z",
+    "updatedAt": "2026-12-28T11:00:00.000Z",
+    "viewerReviewRequested": true,
+    "labels": [
+     {
+      "name": "ui",
+      "color": "1d76db",
+      "description": null
+     },
+     {
+      "name": "size: large",
+      "color": "fbca04",
+      "description": null
+     },
+     {
+      "name": "docs",
+      "color": "0075ca",
+      "description": null
+     }
+    ],
+    "checksState": "passing",
+    "reviewDecision": "review-required"
+   },
+   {
+    "provider": "github",
+    "host": "github.com",
+    "projectId": "74079bcb-d0f1-4234-94c9-ff8080f5f224",
+    "projectTitle": "server",
+    "repository": "acme/atlas",
+    "number": 398,
+    "title": "Read the elevation profile from the new tile format, falling back to the old one while both are served",
+    "url": "https://github.com/acme/atlas/pull/398",
+    "author": {
+     "login": "tomo",
+     "name": "Tomo Abe",
+     "avatarUrl": null
+    },
+    "headBranch": "tomo/change-398",
+    "baseBranch": "main",
+    "state": "open",
+    "isDraft": false,
+    "mergeability": "mergeable",
+    "additions": 310,
+    "deletions": 290,
+    "createdAt": "2026-12-25T04:00:00.000Z",
+    "updatedAt": "2026-12-26T10:00:00.000Z",
+    "viewerReviewRequested": true,
+    "labels": [],
+    "checksState": "pending"
+   },
+   {
+    "provider": "github",
+    "host": "github.com",
+    "projectId": "74079bcb-d0f1-4234-94c9-ff8080f5f224",
+    "projectTitle": "server",
+    "repository": "acme/atlas",
+    "number": 410,
+    "title": "Bump the geocoder client from 4.1.0 to 4.2.3",
+    "url": "https://github.com/acme/atlas/pull/410",
+    "author": {
+     "login": "shipbot",
+     "name": null,
+     "avatarUrl": null,
+     "isBot": true
+    },
+    "headBranch": "shipbot/change-410",
+    "baseBranch": "main",
+    "state": "open",
+    "isDraft": false,
+    "mergeability": "mergeable",
+    "additions": 4,
+    "deletions": 4,
+    "createdAt": "2026-12-27T03:00:00.000Z",
+    "updatedAt": "2026-12-28T09:00:00.000Z",
+    "viewerReviewRequested": false,
+    "labels": [
+     {
+      "name": "needs triage",
+      "color": null,
+      "description": null
+     }
+    ],
+    "checksState": "passing"
+   },
+   {
+    "provider": "github",
+    "host": "github.com",
+    "projectId": "74079bcb-d0f1-4234-94c9-ff8080f5f224",
+    "projectTitle": "server",
+    "repository": "acme/atlas",
+    "number": 403,
+    "title": "Rename the export dialog fields",
+    "url": "https://github.com/acme/atlas/pull/403",
+    "author": {
+     "login": "lena-m",
+     "name": "Lena Moor",
+     "avatarUrl": null
+    },
+    "headBranch": "lena-m/change-403",
+    "baseBranch": "main",
+    "state": "open",
+    "isDraft": false,
+    "mergeability": "conflicting",
+    "additions": 52,
+    "deletions": 61,
+    "createdAt": "2026-12-25T16:00:00.000Z",
+    "updatedAt": "2026-12-26T22:00:00.000Z",
+    "viewerReviewRequested": false,
+    "labels": [],
+    "reviewDecision": "changes-requested"
+   },
+   {
+    "provider": "github",
+    "host": "github.com",
+    "projectId": "74079bcb-d0f1-4234-94c9-ff8080f5f224",
+    "projectTitle": "server",
+    "repository": "acme/atlas",
+    "number": 391,
+    "title": "Explain how to run the tile server locally",
+    "url": "https://github.com/acme/atlas/pull/391",
+    "author": {
+     "login": "tomo",
+     "name": "Tomo Abe",
+     "avatarUrl": null
+    },
+    "headBranch": "tomo/change-391",
+    "baseBranch": "main",
+    "state": "open",
+    "isDraft": false,
+    "mergeability": "mergeable",
+    "additions": 73,
+    "deletions": 2,
+    "createdAt": "2026-12-22T08:00:00.000Z",
+    "updatedAt": "2026-12-23T14:00:00.000Z",
+    "viewerReviewRequested": false,
+    "labels": [
+     {
+      "name": "docs",
+      "color": "0075ca",
+      "description": null
+     }
+    ]
+   }
+  ],
+  "errors": [],
+  "truncated": false,
+  "nextCursors": {}
+ },
+ "pullRequests.listStats": {
+  "stats": []
+ },
+ "pullRequests.filterOptions": {
+  "labels": [
+   {
+    "name": "bug",
+    "color": "d73a4a",
+    "description": "Something is not working"
+   },
+   {
+    "name": "ui",
+    "color": "1d76db",
+    "description": null
+   },
+   {
+    "name": "performance",
+    "color": "0e8a16",
+    "description": null
+   },
+   {
+    "name": "docs",
+    "color": "0075ca",
+    "description": null
+   },
+   {
+    "name": "size: large",
+    "color": "fbca04",
+    "description": null
+   },
+   {
+    "name": "needs triage",
+    "color": null,
+    "description": null
+   }
+  ],
+  "authors": [
+   {
+    "login": "rowan-dev",
+    "name": "Rowan Vale",
+    "avatarUrl": null
+   },
+   {
+    "login": "ida-k",
+    "name": "Ida Krause",
+    "avatarUrl": null
+   },
+   {
+    "login": "tomo",
+    "name": "Tomo Abe",
+    "avatarUrl": null
+   },
+   {
+    "login": "shipbot",
+    "name": null,
+    "avatarUrl": null,
+    "isBot": true
+   },
+   {
+    "login": "lena-m",
+    "name": "Lena Moor",
+    "avatarUrl": null
+   }
+  ],
+  "references": [],
+  "truncated": false
+ },
+ "pullRequests.activity": {
+  "currentApprovers": [
+   {
+    "login": "ida-k",
+    "name": "Ida Krause",
+    "avatarUrl": null
+   }
+  ],
+  "reviewers": [
+   {
+    "login": "ida-k",
+    "name": "Ida Krause",
+    "avatarUrl": null
+   },
+   {
+    "login": "tomo",
+    "name": "Tomo Abe",
+    "avatarUrl": null
+   }
+  ],
+  "author": {
+   "login": "rowan-dev",
+   "name": "Rowan Vale",
+   "avatarUrl": null
+  },
+  "commentCount": 4,
+  "commentsTruncated": false,
+  "reviewThreadsTruncated": false,
+  "comments": [
+   {
+    "id": "c1",
+    "kind": "issue-comment",
+    "author": {
+     "login": "ida-k",
+     "name": "Ida Krause",
+     "avatarUrl": null
+    },
+    "body": "The jump was the thing people wrote in about most. Thanks for picking this up!",
+    "createdAt": "2026-12-27T18:00:00.000Z",
+    "url": "https://github.com/acme/atlas/pull/412#issuecomment-c1",
+    "path": null,
+    "reviewState": null,
+    "canEdit": false,
+    "reactions": [
+     {
+      "content": "heart",
+      "count": 2,
+      "actors": [
+       "rowan-dev",
+       "tomo"
+      ],
+      "viewerHasReacted": true
+     },
+     {
+      "content": "rocket",
+      "count": 1,
+      "actors": [
+       "tomo"
+      ],
+      "viewerHasReacted": false
+     }
+    ]
+   },
+   {
+    "id": "c2",
+    "kind": "issue-comment",
+    "author": {
+     "login": "rowan-dev",
+     "name": "Rowan Vale",
+     "avatarUrl": null
+    },
+    "body": "I also tried it with a throttled network: the camera stays put for all 40 tiles.\n\n- [x] slow network\n- [ ] tablet layout",
+    "createdAt": "2026-12-28T00:00:00.000Z",
+    "url": "https://github.com/acme/atlas/pull/412#issuecomment-c2",
+    "path": null,
+    "reviewState": null,
+    "canEdit": true
+   },
+   {
+    "id": "r1",
+    "kind": "review",
+    "author": {
+     "login": "ida-k",
+     "name": "Ida Krause",
+     "avatarUrl": null
+    },
+    "body": "Reads well. One small question inline, nothing blocking.",
+    "createdAt": "2026-12-28T08:00:00.000Z",
+    "url": "https://github.com/acme/atlas/pull/412#issuecomment-r1",
+    "path": null,
+    "reviewState": "APPROVED",
+    "canEdit": false
+   },
+   {
+    "id": "r2",
+    "kind": "review",
+    "author": {
+     "login": "tomo",
+     "name": "Tomo Abe",
+     "avatarUrl": null
+    },
+    "body": "",
+    "createdAt": "2026-12-27T22:00:00.000Z",
+    "url": "https://github.com/acme/atlas/pull/412#issuecomment-r2",
+    "path": null,
+    "reviewState": "COMMENTED",
+    "canEdit": false
+   }
+  ],
+  "reviewThreads": [
+   {
+    "id": "t1",
+    "path": "src/map/camera.ts",
+    "line": 14,
+    "side": "right",
+    "isResolved": false,
+    "isOutdated": false,
+    "canResolve": true,
+    "commentCount": 2,
+    "comments": [
+     {
+      "id": "101",
+      "author": {
+       "login": "ida-k",
+       "name": "Ida Krause",
+       "avatarUrl": null
+      },
+      "body": "Could `restore` run twice if two tiles finish together?",
+      "createdAt": "2026-12-28T08:00:00.000Z",
+      "url": "https://github.com/acme/atlas/pull/412#discussion_r101",
+      "canEdit": false
+     },
+     {
+      "id": "102",
+      "author": {
+       "login": "rowan-dev",
+       "name": "Rowan Vale",
+       "avatarUrl": null
+      },
+      "body": "It can, but the second call is a no-op: `freeze` returns the same snapshot until it is released.",
+      "createdAt": "2026-12-28T10:00:00.000Z",
+      "url": "https://github.com/acme/atlas/pull/412#discussion_r102",
+      "canEdit": true
+     }
+    ]
+   },
+   {
+    "id": "t2",
+    "path": "src/map/tiles.ts",
+    "line": 8,
+    "side": "right",
+    "isResolved": true,
+    "isOutdated": true,
+    "canResolve": true,
+    "commentCount": 1,
+    "comments": [
+     {
+      "id": "103",
+      "author": {
+       "login": "tomo",
+       "name": "Tomo Abe",
+       "avatarUrl": null
+      },
+      "body": "This name shadows the module above.",
+      "createdAt": "2026-12-27T22:00:00.000Z",
+      "url": "https://github.com/acme/atlas/pull/412#discussion_r103",
+      "canEdit": false
+     }
+    ]
+   }
+  ],
+  "commits": [
+   {
+    "oid": "a1b2c3d4e5f60718293a4f1c2d9ab37e5c6d8f90",
+    "messageHeadline": "Freeze the camera while a tile reloads",
+    "committedDate": "2026-12-27T12:00:00.000Z",
+    "additions": 96,
+    "deletions": 21,
+    "changedFiles": 2,
+    "authors": [
+     {
+      "login": "rowan-dev",
+      "name": "Rowan Vale",
+      "avatarUrl": null
+     }
+    ]
+   },
+   {
+    "oid": "b2c3d4e5f60718293a4f1c2d9ab37e5c6d8f90a1",
+    "messageHeadline": "Restore the selected place",
+    "committedDate": "2026-12-27T20:00:00.000Z",
+    "additions": 40,
+    "deletions": 12,
+    "changedFiles": 2,
+    "authors": [
+     {
+      "login": "rowan-dev",
+      "name": "Rowan Vale",
+      "avatarUrl": null
+     }
+    ]
+   },
+   {
+    "oid": "4f1c2d9ab37e5c6d8f90a1b2c3d4e5f60718293a",
+    "messageHeadline": "Drop resetCamera",
+    "committedDate": "2026-12-28T09:00:00.000Z",
+    "additions": 12,
+    "deletions": 4,
+    "changedFiles": 2,
+    "authors": [
+     {
+      "login": "rowan-dev",
+      "name": "Rowan Vale",
+      "avatarUrl": null
+     }
+    ]
+   }
+  ],
+  "reactions": [
+   {
+    "content": "thumbs-up",
+    "count": 3,
+    "actors": [
+     "ida-k",
+     "tomo",
+     "lena-m"
+    ],
+    "viewerHasReacted": false
+   }
+  ]
+ },
+ "pullRequests.reviewGuide": {
+  "guide": {
+   "headSha": "4f1c2d9ab37e5c6d8f90a1b2c3d4e5f60718293a",
+   "generatedAt": "2026-12-28T11:00:00.000Z",
+   "modelSelection": {
+    "instanceId": "codex",
+    "model": "sample"
+   },
+   "stops": [
+    {
+     "title": "The camera learns to freeze",
+     "summary": "`freeze` keeps one snapshot of the view, and `restore` puts it back. Everything else in this change leans on these two.",
+     "attention": {
+      "kind": "contract",
+      "note": "A second `freeze` returns the first snapshot. Callers must release it before they ask again."
+     },
+     "excerpts": [
+      {
+       "path": "src/map/camera.ts",
+       "side": "new",
+       "start": 10,
+       "end": 20,
+       "caption": "The two new methods"
+      }
+     ],
+     "files": [
+      {
+       "path": "src/map/camera.ts"
+      },
+      {
+       "path": "src/map/camera.test.ts",
+       "note": "Covers a second freeze"
+      }
+     ],
+     "notes": [
+      {
+       "path": "src/map/camera.ts",
+       "line": 13,
+       "title": "One snapshot at a time",
+       "body": "Kept until the camera is restored."
+      }
+     ],
+     "questions": [
+      "What happens when a reload fails before the camera is restored?"
+     ]
+    },
+    {
+     "title": "Tiles reload around the view",
+     "summary": "The reload freezes the camera first and restores it once the new tile is in place.",
+     "attention": null,
+     "excerpts": [
+      {
+       "path": "src/map/tiles.ts",
+       "side": "new",
+       "start": 4,
+       "end": 12,
+       "caption": ""
+      }
+     ],
+     "files": [
+      {
+       "path": "src/map/tiles.ts"
+      }
+     ],
+     "notes": [],
+     "questions": []
+    },
+    {
+     "title": "Words for the new behavior",
+     "summary": "",
+     "attention": null,
+     "excerpts": [],
+     "files": [
+      {
+       "path": "docs/tiles.md",
+       "note": "One sentence"
+      }
+     ],
+     "notes": [],
+     "questions": []
+    }
+   ]
+  },
+  "run": null,
+  "currentHeadSha": "4f1c2d9ab37e5c6d8f90a1b2c3d4e5f60718293a"
+ },
+ "pullRequests.artifacts": {
+  "items": [
+   {
+    "number": 1,
+    "name": "Bundle size",
+    "author": "atlas-bot",
+    "commitSha": "4f1c2d9ab37e5c6d8f90a1b2c3d4e5f60718293a",
+    "markdown": "The map bundle grew by **1.2 kB**."
+   },
+   {
+    "number": 2,
+    "name": "Coverage summary",
+    "author": null,
+    "commitSha": "4f1c2d9ab37e5c6d8f90a1b2c3d4e5f60718293a",
+    "markdown": "| File | Covered |\n| --- | --- |\n| camera.ts | 96% |"
+   },
+   {
+    "number": 3,
+    "name": "Screens",
+    "author": "atlas-bot",
+    "commitSha": null,
+    "markdown": null
+   }
+  ],
+  "hasNextPage": false
+ },
+ "pullRequests.filesViewed": {
+  "files": [
+   {
+    "path": "docs/tiles.md",
+    "state": "viewed"
+   },
+   {
+    "path": "src/map/camera.ts",
+    "state": "unviewed"
+   },
+   {
+    "path": "src/map/tiles.ts",
+    "state": "unviewed"
+   },
+   {
+    "path": "src/map/camera.test.ts",
+    "state": "unviewed"
+   }
+  ],
+  "truncated": false
+ },
+ "pullRequests.changeBreakdown": {
+  "code": {
+   "additions": 120,
+   "deletions": 35
+  },
+  "tests": {
+   "additions": 24,
+   "deletions": 0
+  },
+  "mocks": {
+   "additions": 0,
+   "deletions": 0
+  },
+  "generated": {
+   "additions": 0,
+   "deletions": 0
+  },
+  "docs": {
+   "additions": 4,
+   "deletions": 2
+  }
+ },
+ "pullRequests.stack": null,
+ "pullRequests.stack#405": {
+  "id": "s7",
+  "number": 7,
+  "url": "https://github.com/acme/atlas/stacks/7",
+  "base": "main",
+  "layers": [
+   {
+    "number": 404,
+    "title": "Give every region a stable id",
+    "headBranch": "rowan-dev/region-ids",
+    "headSha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "state": "open",
+    "isDraft": false
+   },
+   {
+    "number": 405,
+    "title": "Draft: split the search index per region",
+    "headBranch": "rowan-dev/change-405",
+    "headSha": "4f1c2d9ab37e5c6d8f90a1b2c3d4e5f60718293a",
+    "state": "open",
+    "isDraft": true
+   },
+   {
+    "number": 406,
+    "title": "Query one region at a time",
+    "headBranch": "rowan-dev/region-query",
+    "headSha": "cccccccccccccccccccccccccccccccccccccccc",
+    "state": "open",
+    "isDraft": true
+   }
+  ]
+ },
+ "pullRequests.linkedThreads": {
+  "threads": []
+ },
+ "pullRequests.reviewerCandidates": {
+  "candidates": [
+   {
+    "login": "ida-k",
+    "name": "Ida Krause",
+    "avatarUrl": null,
+    "id": "u0",
+    "kind": "user",
+    "isRequested": true
+   },
+   {
+    "login": "tomo",
+    "name": "Tomo Abe",
+    "avatarUrl": null,
+    "id": "u1",
+    "kind": "user",
+    "isRequested": true
+   },
+   {
+    "login": "lena-m",
+    "name": "Lena Moor",
+    "avatarUrl": null,
+    "id": "u2",
+    "kind": "user",
+    "isRequested": false
+   },
+   {
+    "login": "maps-team",
+    "name": "Maps",
+    "avatarUrl": null,
+    "id": "team1",
+    "kind": "team",
+    "isRequested": false
+   }
+  ],
+  "truncated": false
+ },
+ "pullRequests.labelCandidates": {
+  "candidates": [
+   {
+    "name": "bug",
+    "color": "d73a4a",
+    "description": "Something is not working",
+    "isApplied": true
+   },
+   {
+    "name": "ui",
+    "color": "1d76db",
+    "description": null,
+    "isApplied": true
+   },
+   {
+    "name": "performance",
+    "color": "0e8a16",
+    "description": null,
+    "isApplied": false
+   },
+   {
+    "name": "docs",
+    "color": "0075ca",
+    "description": null,
+    "isApplied": false
+   },
+   {
+    "name": "size: large",
+    "color": "fbca04",
+    "description": null,
+    "isApplied": false
+   },
+   {
+    "name": "needs triage",
+    "color": null,
+    "description": null,
+    "isApplied": false
+   }
+  ],
+  "truncated": false
+ },
+ "diff": {
+  "patch": "diff --git a/src/map/camera.ts b/src/map/camera.ts\nindex 1111111..2222222 100644\n--- a/src/map/camera.ts\n+++ b/src/map/camera.ts\n@@ -8,9 +8,14 @@ export class Camera {\n   private zoom = 1;\n   private center: Point = origin;\n \n-  resetCamera() {\n-    this.center = origin;\n+  /** Holds the view still until `restore`. */\n+  freeze(): Snapshot {\n+    this.held ??= { center: this.center, zoom: this.zoom };\n+    return this.held;\n   }\n+  restore(snapshot: Snapshot) {\n+    this.center = snapshot.center;\n+    this.zoom = snapshot.zoom;\n+  }\n \n   get scale() {\n     return 2 ** this.zoom;\ndiff --git a/src/map/tiles.ts b/src/map/tiles.ts\nindex 3333333..4444444 100644\n--- a/src/map/tiles.ts\n+++ b/src/map/tiles.ts\n@@ -4,8 +4,9 @@ import { fetchTile } from \"./fetch\";\n \n export async function reload(tile: Tile, map: Map) {\n   const id = tile.id;\n-  map.camera.resetCamera();\n+  const camera = map.camera.freeze();\n   const next = await fetchTile(id);\n   tile.replace(next);\n+  map.camera.restore(camera);\n   return next;\n }\ndiff --git a/src/map/camera.test.ts b/src/map/camera.test.ts\nnew file mode 100644\nindex 0000000..5555555\n--- /dev/null\n+++ b/src/map/camera.test.ts\n@@ -0,0 +1,6 @@\n+import { expect, it } from \"vitest\";\n+\n+it(\"keeps the view while a tile reloads\", () => {\n+  const camera = new Camera();\n+  expect(camera.freeze()).toBe(camera.freeze());\n+});\ndiff --git a/docs/tiles.md b/docs/tiles.md\nindex 6666666..7777777 100644\n--- a/docs/tiles.md\n+++ b/docs/tiles.md\n@@ -1,4 +1,4 @@\n # Tiles\n \n-Reloading a tile resets the camera.\n+Reloading a tile keeps the camera where it is.\n \n",
+  "truncated": false,
+  "nextCursor": null
+ },
+ "pullRequests.detail#412": {
+  "provider": "github",
+  "capabilities": {
+   "diff": true,
+   "comment": true,
+   "actions": [
+    "merge",
+    "ready",
+    "draft",
+    "close",
+    "reopen",
+    "delete-branch",
+    "update-branch",
+    "enable-auto-merge",
+    "disable-auto-merge",
+    "revert",
+    "approve-workflows"
+   ],
+   "mergeMethods": [
+    "merge",
+    "squash",
+    "rebase"
+   ],
+   "deleteBranch": true,
+   "updateMethods": [
+    "merge",
+    "rebase"
+   ],
+   "search": true,
+   "reactions": true,
+   "viewedFiles": "host",
+   "review": {
+    "inlineComment": true,
+    "rangeComment": true,
+    "reply": true,
+    "resolve": true,
+    "verdicts": [
+     "comment",
+     "approve",
+     "request-changes"
+    ]
+   },
+   "reviewers": {
+    "request": true,
+    "listCandidates": true,
+    "searchCandidates": true
+   },
+   "edit": {
+    "changeRequest": true,
+    "comment": true,
+    "maintainerEdits": true
+   },
+   "artifacts": true,
+   "stacks": true,
+   "stackActions": true,
+   "labels": true,
+   "mentions": true,
+   "referenceSigils": [
+    "#"
+   ]
+  },
+  "viewerPermissions": {
+   "actions": [
+    "merge",
+    "ready",
+    "draft",
+    "close",
+    "reopen",
+    "delete-branch",
+    "update-branch",
+    "enable-auto-merge",
+    "disable-auto-merge",
+    "revert",
+    "approve-workflows"
+   ],
+   "comment": true,
+   "resolve": true,
+   "verdicts": [
+    "comment",
+    "approve",
+    "request-changes"
+   ],
+   "requestReviewers": true,
+   "updateMethods": [
+    "merge",
+    "rebase"
+   ],
+   "labels": true,
+   "editChangeRequest": true,
+   "maintainerEdits": false
+  },
+  "projectId": "74079bcb-d0f1-4234-94c9-ff8080f5f224",
+  "projectTitle": "server",
+  "workspaceRoot": "/tmp/atlas",
+  "repository": "acme/atlas",
+  "number": 412,
+  "title": "Keep the reading position when a map tile reloads",
+  "body": "## Why\n\nReloading a tile replaced the whole layer, so the map jumped back to the start of the route.\n\n## What changed\n\n- Keep the camera while a tile reloads\n- Restore the selected place once its tile is back\n- Drop the old `resetCamera` call\n\n```ts\nconst camera = map.camera.freeze();\nawait tile.reload();\nmap.camera.restore(camera);\n```\n\nSee the [notes on tiles](https://example.com/tiles) for the timing.\n\n| Case | Before | After |\n| --- | --- | --- |\n| Slow network | jumps | stays |\n| Offline | blank | stays |\n",
+  "url": "https://github.com/acme/atlas/pull/412",
+  "author": {
+   "login": "rowan-dev",
+   "name": "Rowan Vale",
+   "avatarUrl": null
+  },
+  "state": "open",
+  "isDraft": false,
+  "mergeability": "mergeable",
+  "additions": 148,
+  "deletions": 37,
+  "changedFiles": 4,
+  "headBranch": "rowan-dev/keep-position",
+  "headRepositoryNameWithOwner": "acme/atlas",
+  "headSha": "4f1c2d9ab37e5c6d8f90a1b2c3d4e5f60718293a",
+  "baseBranch": "main",
+  "createdAt": "2026-12-27T06:00:00.000Z",
+  "updatedAt": "2026-12-28T12:00:00.000Z",
+  "mergedAt": null,
+  "closedAt": null,
+  "reviewers": [
+   {
+    "login": "ida-k",
+    "name": "Ida Krause",
+    "avatarUrl": null
+   },
+   {
+    "login": "tomo",
+    "name": "Tomo Abe",
+    "avatarUrl": null
+   }
+  ],
+  "labels": [
+   {
+    "name": "bug",
+    "color": "d73a4a",
+    "description": "Something is not working"
+   },
+   {
+    "name": "ui",
+    "color": "1d76db",
+    "description": null
+   }
+  ],
+  "checks": [
+   {
+    "name": "Typecheck",
+    "status": "success",
+    "description": "Successful in 2m",
+    "url": "https://github.com/acme/atlas/actions/runs/9000",
+    "required": true
+   },
+   {
+    "name": "Unit tests",
+    "status": "success",
+    "description": "Successful in 2m",
+    "url": "https://github.com/acme/atlas/actions/runs/9001",
+    "required": true
+   },
+   {
+    "name": "Browser tests",
+    "status": "success",
+    "description": "Successful in 2m",
+    "url": "https://github.com/acme/atlas/actions/runs/9002",
+    "required": false
+   },
+   {
+    "name": "Lint",
+    "status": "success",
+    "description": "Successful in 2m",
+    "url": "https://github.com/acme/atlas/actions/runs/9003",
+    "required": false
+   },
+   {
+    "name": "Nightly bundle",
+    "status": "skipped",
+    "description": null,
+    "url": "https://github.com/acme/atlas/actions/runs/9004",
+    "required": false
+   }
+  ],
+  "mergeCapabilities": {
+   "merge": true,
+   "squash": true,
+   "rebase": true
+  },
+  "viewer": "rowan-dev",
+  "baseComparison": "up-to-date",
+  "autoMergeEnabled": false,
+  "reviewDecision": "approved",
+  "visibility": "public"
+ },
+ "pullRequests.detail#409": {
+  "provider": "github",
+  "capabilities": {
+   "diff": true,
+   "comment": true,
+   "actions": [
+    "merge",
+    "ready",
+    "draft",
+    "close",
+    "reopen",
+    "delete-branch",
+    "update-branch",
+    "enable-auto-merge",
+    "disable-auto-merge",
+    "revert",
+    "approve-workflows"
+   ],
+   "mergeMethods": [
+    "merge",
+    "squash",
+    "rebase"
+   ],
+   "deleteBranch": true,
+   "updateMethods": [
+    "merge",
+    "rebase"
+   ],
+   "search": true,
+   "reactions": true,
+   "viewedFiles": "host",
+   "review": {
+    "inlineComment": true,
+    "rangeComment": true,
+    "reply": true,
+    "resolve": true,
+    "verdicts": [
+     "comment",
+     "approve",
+     "request-changes"
+    ]
+   },
+   "reviewers": {
+    "request": true,
+    "listCandidates": true,
+    "searchCandidates": true
+   },
+   "edit": {
+    "changeRequest": true,
+    "comment": true,
+    "maintainerEdits": true
+   },
+   "artifacts": true,
+   "stacks": true,
+   "stackActions": true,
+   "labels": true,
+   "mentions": true,
+   "referenceSigils": [
+    "#"
+   ]
+  },
+  "viewerPermissions": {
+   "actions": [
+    "merge",
+    "ready",
+    "draft",
+    "close",
+    "reopen",
+    "delete-branch",
+    "update-branch",
+    "enable-auto-merge",
+    "disable-auto-merge",
+    "revert",
+    "approve-workflows"
+   ],
+   "comment": true,
+   "resolve": true,
+   "verdicts": [
+    "comment",
+    "approve",
+    "request-changes"
+   ],
+   "requestReviewers": true,
+   "updateMethods": [
+    "merge",
+    "rebase"
+   ],
+   "labels": true,
+   "editChangeRequest": true,
+   "maintainerEdits": false
+  },
+  "projectId": "74079bcb-d0f1-4234-94c9-ff8080f5f224",
+  "projectTitle": "server",
+  "workspaceRoot": "/tmp/atlas",
+  "repository": "acme/atlas",
+  "number": 409,
+  "title": "Load route previews without blocking the first paint",
+  "body": "## Why\n\nReloading a tile replaced the whole layer, so the map jumped back to the start of the route.\n\n## What changed\n\n- Keep the camera while a tile reloads\n- Restore the selected place once its tile is back\n- Drop the old `resetCamera` call\n\n```ts\nconst camera = map.camera.freeze();\nawait tile.reload();\nmap.camera.restore(camera);\n```\n\nSee the [notes on tiles](https://example.com/tiles) for the timing.\n\n| Case | Before | After |\n| --- | --- | --- |\n| Slow network | jumps | stays |\n| Offline | blank | stays |\n",
+  "url": "https://github.com/acme/atlas/pull/409",
+  "author": {
+   "login": "rowan-dev",
+   "name": "Rowan Vale",
+   "avatarUrl": null
+  },
+  "state": "open",
+  "isDraft": false,
+  "mergeability": "mergeable",
+  "additions": 1204,
+  "deletions": 356,
+  "changedFiles": 4,
+  "headBranch": "rowan-dev/change-409",
+  "headRepositoryNameWithOwner": "acme/atlas",
+  "headSha": "4f1c2d9ab37e5c6d8f90a1b2c3d4e5f60718293a",
+  "baseBranch": "main",
+  "createdAt": "2026-12-26T23:00:00.000Z",
+  "updatedAt": "2026-12-28T05:00:00.000Z",
+  "mergedAt": null,
+  "closedAt": null,
+  "reviewers": [
+   {
+    "login": "ida-k",
+    "name": "Ida Krause",
+    "avatarUrl": null
+   },
+   {
+    "login": "tomo",
+    "name": "Tomo Abe",
+    "avatarUrl": null
+   }
+  ],
+  "labels": [
+   {
+    "name": "performance",
+    "color": "0e8a16",
+    "description": null
+   }
+  ],
+  "checks": [
+   {
+    "name": "Typecheck",
+    "status": "success",
+    "description": "Successful in 2m",
+    "url": "https://github.com/acme/atlas/actions/runs/9000",
+    "required": true
+   },
+   {
+    "name": "Unit tests",
+    "status": "failure",
+    "description": "3 tests failed",
+    "url": "https://github.com/acme/atlas/actions/runs/9001",
+    "required": true
+   },
+   {
+    "name": "Browser tests",
+    "status": "cancelled",
+    "description": null,
+    "url": "https://github.com/acme/atlas/actions/runs/9002",
+    "required": false
+   },
+   {
+    "name": "Lint",
+    "status": "success",
+    "description": "Successful in 2m",
+    "url": "https://github.com/acme/atlas/actions/runs/9003",
+    "required": false
+   },
+   {
+    "name": "Nightly bundle",
+    "status": "skipped",
+    "description": null,
+    "url": "https://github.com/acme/atlas/actions/runs/9004",
+    "required": false
+   }
+  ],
+  "mergeCapabilities": {
+   "merge": true,
+   "squash": true,
+   "rebase": true
+  },
+  "viewer": "rowan-dev",
+  "baseComparison": "behind",
+  "behindBy": 6,
+  "autoMergeEnabled": false,
+  "reviewDecision": "review-required",
+  "visibility": "public"
+ },
+ "pullRequests.detail#405": {
+  "provider": "github",
+  "capabilities": {
+   "diff": true,
+   "comment": true,
+   "actions": [
+    "merge",
+    "ready",
+    "draft",
+    "close",
+    "reopen",
+    "delete-branch",
+    "update-branch",
+    "enable-auto-merge",
+    "disable-auto-merge",
+    "revert",
+    "approve-workflows"
+   ],
+   "mergeMethods": [
+    "merge",
+    "squash",
+    "rebase"
+   ],
+   "deleteBranch": true,
+   "updateMethods": [
+    "merge",
+    "rebase"
+   ],
+   "search": true,
+   "reactions": true,
+   "viewedFiles": "host",
+   "review": {
+    "inlineComment": true,
+    "rangeComment": true,
+    "reply": true,
+    "resolve": true,
+    "verdicts": [
+     "comment",
+     "approve",
+     "request-changes"
+    ]
+   },
+   "reviewers": {
+    "request": true,
+    "listCandidates": true,
+    "searchCandidates": true
+   },
+   "edit": {
+    "changeRequest": true,
+    "comment": true,
+    "maintainerEdits": true
+   },
+   "artifacts": true,
+   "stacks": true,
+   "stackActions": true,
+   "labels": true,
+   "mentions": true,
+   "referenceSigils": [
+    "#"
+   ]
+  },
+  "viewerPermissions": {
+   "actions": [
+    "merge",
+    "ready",
+    "draft",
+    "close",
+    "reopen",
+    "delete-branch",
+    "update-branch",
+    "enable-auto-merge",
+    "disable-auto-merge",
+    "revert",
+    "approve-workflows"
+   ],
+   "comment": true,
+   "resolve": true,
+   "verdicts": [
+    "comment",
+    "approve",
+    "request-changes"
+   ],
+   "requestReviewers": true,
+   "updateMethods": [
+    "merge",
+    "rebase"
+   ],
+   "labels": true,
+   "editChangeRequest": true,
+   "maintainerEdits": false
+  },
+  "projectId": "74079bcb-d0f1-4234-94c9-ff8080f5f224",
+  "projectTitle": "server",
+  "workspaceRoot": "/tmp/atlas",
+  "repository": "acme/atlas",
+  "number": 405,
+  "title": "Draft: split the search index per region",
+  "body": "## Why\n\nReloading a tile replaced the whole layer, so the map jumped back to the start of the route.\n\n## What changed\n\n- Keep the camera while a tile reloads\n- Restore the selected place once its tile is back\n- Drop the old `resetCamera` call\n\n```ts\nconst camera = map.camera.freeze();\nawait tile.reload();\nmap.camera.restore(camera);\n```\n\nSee the [notes on tiles](https://example.com/tiles) for the timing.\n\n| Case | Before | After |\n| --- | --- | --- |\n| Slow network | jumps | stays |\n| Offline | blank | stays |\n",
+  "url": "https://github.com/acme/atlas/pull/405",
+  "author": {
+   "login": "rowan-dev",
+   "name": "Rowan Vale",
+   "avatarUrl": null
+  },
+  "state": "open",
+  "isDraft": true,
+  "mergeability": "mergeable",
+  "additions": 620,
+  "deletions": 14,
+  "changedFiles": 4,
+  "headBranch": "rowan-dev/change-405",
+  "headRepositoryNameWithOwner": "acme/atlas",
+  "headSha": "4f1c2d9ab37e5c6d8f90a1b2c3d4e5f60718293a",
+  "baseBranch": "rowan-dev/region-ids",
+  "createdAt": "2026-12-26T01:00:00.000Z",
+  "updatedAt": "2026-12-27T07:00:00.000Z",
+  "mergedAt": null,
+  "closedAt": null,
+  "reviewers": [
+   {
+    "login": "ida-k",
+    "name": "Ida Krause",
+    "avatarUrl": null
+   },
+   {
+    "login": "tomo",
+    "name": "Tomo Abe",
+    "avatarUrl": null
+   }
+  ],
+  "labels": [],
+  "checks": [
+   {
+    "name": "Typecheck",
+    "status": "success",
+    "description": "Successful in 2m",
+    "url": "https://github.com/acme/atlas/actions/runs/9000",
+    "required": true
+   },
+   {
+    "name": "Unit tests",
+    "status": "success",
+    "description": "Successful in 2m",
+    "url": "https://github.com/acme/atlas/actions/runs/9001",
+    "required": true
+   },
+   {
+    "name": "Browser tests",
+    "status": "success",
+    "description": "Successful in 2m",
+    "url": "https://github.com/acme/atlas/actions/runs/9002",
+    "required": false
+   },
+   {
+    "name": "Lint",
+    "status": "success",
+    "description": "Successful in 2m",
+    "url": "https://github.com/acme/atlas/actions/runs/9003",
+    "required": false
+   },
+   {
+    "name": "Nightly bundle",
+    "status": "skipped",
+    "description": null,
+    "url": "https://github.com/acme/atlas/actions/runs/9004",
+    "required": false
+   }
+  ],
+  "mergeCapabilities": {
+   "merge": true,
+   "squash": true,
+   "rebase": true
+  },
+  "viewer": "rowan-dev",
+  "baseComparison": "behind",
+  "behindBy": 6,
+  "autoMergeEnabled": false,
+  "reviewDecision": null,
+  "visibility": "public"
+ },
+ "pullRequests.detail#411": {
+  "provider": "github",
+  "capabilities": {
+   "diff": true,
+   "comment": true,
+   "actions": [
+    "merge",
+    "ready",
+    "draft",
+    "close",
+    "reopen",
+    "delete-branch",
+    "update-branch",
+    "enable-auto-merge",
+    "disable-auto-merge",
+    "revert",
+    "approve-workflows"
+   ],
+   "mergeMethods": [
+    "merge",
+    "squash",
+    "rebase"
+   ],
+   "deleteBranch": true,
+   "updateMethods": [
+    "merge",
+    "rebase"
+   ],
+   "search": true,
+   "reactions": true,
+   "viewedFiles": "host",
+   "review": {
+    "inlineComment": true,
+    "rangeComment": true,
+    "reply": true,
+    "resolve": true,
+    "verdicts": [
+     "comment",
+     "approve",
+     "request-changes"
+    ]
+   },
+   "reviewers": {
+    "request": true,
+    "listCandidates": true,
+    "searchCandidates": true
+   },
+   "edit": {
+    "changeRequest": true,
+    "comment": true,
+    "maintainerEdits": true
+   },
+   "artifacts": true,
+   "stacks": true,
+   "stackActions": true,
+   "labels": true,
+   "mentions": true,
+   "referenceSigils": [
+    "#"
+   ]
+  },
+  "viewerPermissions": {
+   "actions": [
+    "merge",
+    "ready",
+    "draft",
+    "close",
+    "reopen",
+    "delete-branch",
+    "update-branch",
+    "enable-auto-merge",
+    "disable-auto-merge",
+    "revert",
+    "approve-workflows"
+   ],
+   "comment": true,
+   "resolve": true,
+   "verdicts": [
+    "comment",
+    "approve",
+    "request-changes"
+   ],
+   "requestReviewers": true,
+   "updateMethods": [
+    "merge",
+    "rebase"
+   ],
+   "labels": true,
+   "editChangeRequest": true,
+   "maintainerEdits": false
+  },
+  "projectId": "74079bcb-d0f1-4234-94c9-ff8080f5f224",
+  "projectTitle": "server",
+  "workspaceRoot": "/tmp/atlas",
+  "repository": "acme/atlas",
+  "number": 411,
+  "title": "Show the offline badge next to saved places",
+  "body": "## Why\n\nReloading a tile replaced the whole layer, so the map jumped back to the start of the route.\n\n## What changed\n\n- Keep the camera while a tile reloads\n- Restore the selected place once its tile is back\n- Drop the old `resetCamera` call\n\n```ts\nconst camera = map.camera.freeze();\nawait tile.reload();\nmap.camera.restore(camera);\n```\n\nSee the [notes on tiles](https://example.com/tiles) for the timing.\n\n| Case | Before | After |\n| --- | --- | --- |\n| Slow network | jumps | stays |\n| Offline | blank | stays |\n",
+  "url": "https://github.com/acme/atlas/pull/411",
+  "author": {
+   "login": "ida-k",
+   "name": "Ida Krause",
+   "avatarUrl": null
+  },
+  "state": "open",
+  "isDraft": false,
+  "mergeability": "mergeable",
+  "additions": 86,
+  "deletions": 12,
+  "changedFiles": 4,
+  "headBranch": "ida-k/change-411",
+  "headRepositoryNameWithOwner": "acme/atlas",
+  "headSha": "4f1c2d9ab37e5c6d8f90a1b2c3d4e5f60718293a",
+  "baseBranch": "main",
+  "createdAt": "2026-12-27T05:00:00.000Z",
+  "updatedAt": "2026-12-28T11:00:00.000Z",
+  "mergedAt": null,
+  "closedAt": null,
+  "reviewers": [
+   {
+    "login": "ida-k",
+    "name": "Ida Krause",
+    "avatarUrl": null
+   },
+   {
+    "login": "tomo",
+    "name": "Tomo Abe",
+    "avatarUrl": null
+   }
+  ],
+  "labels": [
+   {
+    "name": "ui",
+    "color": "1d76db",
+    "description": null
+   },
+   {
+    "name": "size: large",
+    "color": "fbca04",
+    "description": null
+   },
+   {
+    "name": "docs",
+    "color": "0075ca",
+    "description": null
+   }
+  ],
+  "checks": [
+   {
+    "name": "Typecheck",
+    "status": "success",
+    "description": "Successful in 2m",
+    "url": "https://github.com/acme/atlas/actions/runs/9000",
+    "required": true
+   },
+   {
+    "name": "Unit tests",
+    "status": "success",
+    "description": "Successful in 2m",
+    "url": "https://github.com/acme/atlas/actions/runs/9001",
+    "required": true
+   },
+   {
+    "name": "Browser tests",
+    "status": "success",
+    "description": "Successful in 2m",
+    "url": "https://github.com/acme/atlas/actions/runs/9002",
+    "required": false
+   },
+   {
+    "name": "Lint",
+    "status": "success",
+    "description": "Successful in 2m",
+    "url": "https://github.com/acme/atlas/actions/runs/9003",
+    "required": false
+   },
+   {
+    "name": "Nightly bundle",
+    "status": "skipped",
+    "description": null,
+    "url": "https://github.com/acme/atlas/actions/runs/9004",
+    "required": false
+   }
+  ],
+  "mergeCapabilities": {
+   "merge": true,
+   "squash": true,
+   "rebase": true
+  },
+  "viewer": "rowan-dev",
+  "baseComparison": "behind",
+  "behindBy": 6,
+  "autoMergeEnabled": false,
+  "reviewDecision": "review-required",
+  "visibility": "public"
+ },
+ "pullRequests.detail#398": {
+  "provider": "github",
+  "capabilities": {
+   "diff": true,
+   "comment": true,
+   "actions": [
+    "merge",
+    "ready",
+    "draft",
+    "close",
+    "reopen",
+    "delete-branch",
+    "update-branch",
+    "enable-auto-merge",
+    "disable-auto-merge",
+    "revert",
+    "approve-workflows"
+   ],
+   "mergeMethods": [
+    "merge",
+    "squash",
+    "rebase"
+   ],
+   "deleteBranch": true,
+   "updateMethods": [
+    "merge",
+    "rebase"
+   ],
+   "search": true,
+   "reactions": true,
+   "viewedFiles": "host",
+   "review": {
+    "inlineComment": true,
+    "rangeComment": true,
+    "reply": true,
+    "resolve": true,
+    "verdicts": [
+     "comment",
+     "approve",
+     "request-changes"
+    ]
+   },
+   "reviewers": {
+    "request": true,
+    "listCandidates": true,
+    "searchCandidates": true
+   },
+   "edit": {
+    "changeRequest": true,
+    "comment": true,
+    "maintainerEdits": true
+   },
+   "artifacts": true,
+   "stacks": true,
+   "stackActions": true,
+   "labels": true,
+   "mentions": true,
+   "referenceSigils": [
+    "#"
+   ]
+  },
+  "viewerPermissions": {
+   "actions": [
+    "merge",
+    "ready",
+    "draft",
+    "close",
+    "reopen",
+    "delete-branch",
+    "update-branch",
+    "enable-auto-merge",
+    "disable-auto-merge",
+    "revert",
+    "approve-workflows"
+   ],
+   "comment": true,
+   "resolve": true,
+   "verdicts": [
+    "comment",
+    "approve",
+    "request-changes"
+   ],
+   "requestReviewers": true,
+   "updateMethods": [
+    "merge",
+    "rebase"
+   ],
+   "labels": true,
+   "editChangeRequest": true,
+   "maintainerEdits": false
+  },
+  "projectId": "74079bcb-d0f1-4234-94c9-ff8080f5f224",
+  "projectTitle": "server",
+  "workspaceRoot": "/tmp/atlas",
+  "repository": "acme/atlas",
+  "number": 398,
+  "title": "Read the elevation profile from the new tile format, falling back to the old one while both are served",
+  "body": "## Why\n\nReloading a tile replaced the whole layer, so the map jumped back to the start of the route.\n\n## What changed\n\n- Keep the camera while a tile reloads\n- Restore the selected place once its tile is back\n- Drop the old `resetCamera` call\n\n```ts\nconst camera = map.camera.freeze();\nawait tile.reload();\nmap.camera.restore(camera);\n```\n\nSee the [notes on tiles](https://example.com/tiles) for the timing.\n\n| Case | Before | After |\n| --- | --- | --- |\n| Slow network | jumps | stays |\n| Offline | blank | stays |\n",
+  "url": "https://github.com/acme/atlas/pull/398",
+  "author": {
+   "login": "tomo",
+   "name": "Tomo Abe",
+   "avatarUrl": null
+  },
+  "state": "open",
+  "isDraft": false,
+  "mergeability": "mergeable",
+  "additions": 310,
+  "deletions": 290,
+  "changedFiles": 4,
+  "headBranch": "tomo/change-398",
+  "headRepositoryNameWithOwner": "acme/atlas",
+  "headSha": "4f1c2d9ab37e5c6d8f90a1b2c3d4e5f60718293a",
+  "baseBranch": "main",
+  "createdAt": "2026-12-25T04:00:00.000Z",
+  "updatedAt": "2026-12-26T10:00:00.000Z",
+  "mergedAt": null,
+  "closedAt": null,
+  "reviewers": [
+   {
+    "login": "ida-k",
+    "name": "Ida Krause",
+    "avatarUrl": null
+   },
+   {
+    "login": "tomo",
+    "name": "Tomo Abe",
+    "avatarUrl": null
+   }
+  ],
+  "labels": [],
+  "checks": [
+   {
+    "name": "Typecheck",
+    "status": "success",
+    "description": "Successful in 2m",
+    "url": "https://github.com/acme/atlas/actions/runs/9000",
+    "required": true
+   },
+   {
+    "name": "Unit tests",
+    "status": "pending",
+    "description": null,
+    "url": "https://github.com/acme/atlas/actions/runs/9001",
+    "required": true
+   },
+   {
+    "name": "Browser tests",
+    "status": "pending",
+    "description": null,
+    "url": "https://github.com/acme/atlas/actions/runs/9002",
+    "required": false
+   },
+   {
+    "name": "Lint",
+    "status": "success",
+    "description": "Successful in 2m",
+    "url": "https://github.com/acme/atlas/actions/runs/9003",
+    "required": false
+   }
+  ],
+  "mergeCapabilities": {
+   "merge": true,
+   "squash": true,
+   "rebase": true
+  },
+  "viewer": "rowan-dev",
+  "baseComparison": "behind",
+  "behindBy": 6,
+  "autoMergeEnabled": false,
+  "reviewDecision": null,
+  "visibility": "public"
+ },
+ "pullRequests.detail#410": {
+  "provider": "github",
+  "capabilities": {
+   "diff": true,
+   "comment": true,
+   "actions": [
+    "merge",
+    "ready",
+    "draft",
+    "close",
+    "reopen",
+    "delete-branch",
+    "update-branch",
+    "enable-auto-merge",
+    "disable-auto-merge",
+    "revert",
+    "approve-workflows"
+   ],
+   "mergeMethods": [
+    "merge",
+    "squash",
+    "rebase"
+   ],
+   "deleteBranch": true,
+   "updateMethods": [
+    "merge",
+    "rebase"
+   ],
+   "search": true,
+   "reactions": true,
+   "viewedFiles": "host",
+   "review": {
+    "inlineComment": true,
+    "rangeComment": true,
+    "reply": true,
+    "resolve": true,
+    "verdicts": [
+     "comment",
+     "approve",
+     "request-changes"
+    ]
+   },
+   "reviewers": {
+    "request": true,
+    "listCandidates": true,
+    "searchCandidates": true
+   },
+   "edit": {
+    "changeRequest": true,
+    "comment": true,
+    "maintainerEdits": true
+   },
+   "artifacts": true,
+   "stacks": true,
+   "stackActions": true,
+   "labels": true,
+   "mentions": true,
+   "referenceSigils": [
+    "#"
+   ]
+  },
+  "viewerPermissions": {
+   "actions": [
+    "merge",
+    "ready",
+    "draft",
+    "close",
+    "reopen",
+    "delete-branch",
+    "update-branch",
+    "enable-auto-merge",
+    "disable-auto-merge",
+    "revert",
+    "approve-workflows"
+   ],
+   "comment": true,
+   "resolve": true,
+   "verdicts": [
+    "comment",
+    "approve",
+    "request-changes"
+   ],
+   "requestReviewers": true,
+   "updateMethods": [
+    "merge",
+    "rebase"
+   ],
+   "labels": true,
+   "editChangeRequest": true,
+   "maintainerEdits": false
+  },
+  "projectId": "74079bcb-d0f1-4234-94c9-ff8080f5f224",
+  "projectTitle": "server",
+  "workspaceRoot": "/tmp/atlas",
+  "repository": "acme/atlas",
+  "number": 410,
+  "title": "Bump the geocoder client from 4.1.0 to 4.2.3",
+  "body": "## Why\n\nReloading a tile replaced the whole layer, so the map jumped back to the start of the route.\n\n## What changed\n\n- Keep the camera while a tile reloads\n- Restore the selected place once its tile is back\n- Drop the old `resetCamera` call\n\n```ts\nconst camera = map.camera.freeze();\nawait tile.reload();\nmap.camera.restore(camera);\n```\n\nSee the [notes on tiles](https://example.com/tiles) for the timing.\n\n| Case | Before | After |\n| --- | --- | --- |\n| Slow network | jumps | stays |\n| Offline | blank | stays |\n",
+  "url": "https://github.com/acme/atlas/pull/410",
+  "author": {
+   "login": "shipbot",
+   "name": null,
+   "avatarUrl": null,
+   "isBot": true
+  },
+  "state": "open",
+  "isDraft": false,
+  "mergeability": "mergeable",
+  "additions": 4,
+  "deletions": 4,
+  "changedFiles": 4,
+  "headBranch": "shipbot/change-410",
+  "headRepositoryNameWithOwner": "acme/atlas",
+  "headSha": "4f1c2d9ab37e5c6d8f90a1b2c3d4e5f60718293a",
+  "baseBranch": "main",
+  "createdAt": "2026-12-27T03:00:00.000Z",
+  "updatedAt": "2026-12-28T09:00:00.000Z",
+  "mergedAt": null,
+  "closedAt": null,
+  "reviewers": [
+   {
+    "login": "ida-k",
+    "name": "Ida Krause",
+    "avatarUrl": null
+   },
+   {
+    "login": "tomo",
+    "name": "Tomo Abe",
+    "avatarUrl": null
+   }
+  ],
+  "labels": [
+   {
+    "name": "needs triage",
+    "color": null,
+    "description": null
+   }
+  ],
+  "checks": [
+   {
+    "name": "Typecheck",
+    "status": "success",
+    "description": "Successful in 2m",
+    "url": "https://github.com/acme/atlas/actions/runs/9000",
+    "required": true
+   },
+   {
+    "name": "Unit tests",
+    "status": "success",
+    "description": "Successful in 2m",
+    "url": "https://github.com/acme/atlas/actions/runs/9001",
+    "required": true
+   },
+   {
+    "name": "Browser tests",
+    "status": "success",
+    "description": "Successful in 2m",
+    "url": "https://github.com/acme/atlas/actions/runs/9002",
+    "required": false
+   },
+   {
+    "name": "Lint",
+    "status": "success",
+    "description": "Successful in 2m",
+    "url": "https://github.com/acme/atlas/actions/runs/9003",
+    "required": false
+   },
+   {
+    "name": "Nightly bundle",
+    "status": "skipped",
+    "description": null,
+    "url": "https://github.com/acme/atlas/actions/runs/9004",
+    "required": false
+   }
+  ],
+  "mergeCapabilities": {
+   "merge": true,
+   "squash": true,
+   "rebase": true
+  },
+  "viewer": "rowan-dev",
+  "baseComparison": "behind",
+  "behindBy": 6,
+  "autoMergeEnabled": false,
+  "reviewDecision": null,
+  "visibility": "public"
+ },
+ "pullRequests.detail#403": {
+  "provider": "github",
+  "capabilities": {
+   "diff": true,
+   "comment": true,
+   "actions": [
+    "merge",
+    "ready",
+    "draft",
+    "close",
+    "reopen",
+    "delete-branch",
+    "update-branch",
+    "enable-auto-merge",
+    "disable-auto-merge",
+    "revert",
+    "approve-workflows"
+   ],
+   "mergeMethods": [
+    "merge",
+    "squash",
+    "rebase"
+   ],
+   "deleteBranch": true,
+   "updateMethods": [
+    "merge",
+    "rebase"
+   ],
+   "search": true,
+   "reactions": true,
+   "viewedFiles": "host",
+   "review": {
+    "inlineComment": true,
+    "rangeComment": true,
+    "reply": true,
+    "resolve": true,
+    "verdicts": [
+     "comment",
+     "approve",
+     "request-changes"
+    ]
+   },
+   "reviewers": {
+    "request": true,
+    "listCandidates": true,
+    "searchCandidates": true
+   },
+   "edit": {
+    "changeRequest": true,
+    "comment": true,
+    "maintainerEdits": true
+   },
+   "artifacts": true,
+   "stacks": true,
+   "stackActions": true,
+   "labels": true,
+   "mentions": true,
+   "referenceSigils": [
+    "#"
+   ]
+  },
+  "viewerPermissions": {
+   "actions": [
+    "merge",
+    "ready",
+    "draft",
+    "close",
+    "reopen",
+    "delete-branch",
+    "update-branch",
+    "enable-auto-merge",
+    "disable-auto-merge",
+    "revert",
+    "approve-workflows"
+   ],
+   "comment": true,
+   "resolve": true,
+   "verdicts": [
+    "comment",
+    "approve",
+    "request-changes"
+   ],
+   "requestReviewers": true,
+   "updateMethods": [
+    "merge",
+    "rebase"
+   ],
+   "labels": true,
+   "editChangeRequest": true,
+   "maintainerEdits": false
+  },
+  "projectId": "74079bcb-d0f1-4234-94c9-ff8080f5f224",
+  "projectTitle": "server",
+  "workspaceRoot": "/tmp/atlas",
+  "repository": "acme/atlas",
+  "number": 403,
+  "title": "Rename the export dialog fields",
+  "body": "## Why\n\nReloading a tile replaced the whole layer, so the map jumped back to the start of the route.\n\n## What changed\n\n- Keep the camera while a tile reloads\n- Restore the selected place once its tile is back\n- Drop the old `resetCamera` call\n\n```ts\nconst camera = map.camera.freeze();\nawait tile.reload();\nmap.camera.restore(camera);\n```\n\nSee the [notes on tiles](https://example.com/tiles) for the timing.\n\n| Case | Before | After |\n| --- | --- | --- |\n| Slow network | jumps | stays |\n| Offline | blank | stays |\n",
+  "url": "https://github.com/acme/atlas/pull/403",
+  "author": {
+   "login": "lena-m",
+   "name": "Lena Moor",
+   "avatarUrl": null
+  },
+  "state": "open",
+  "isDraft": false,
+  "mergeability": "conflicting",
+  "additions": 52,
+  "deletions": 61,
+  "changedFiles": 4,
+  "headBranch": "lena-m/change-403",
+  "headRepositoryNameWithOwner": "acme/atlas",
+  "headSha": "4f1c2d9ab37e5c6d8f90a1b2c3d4e5f60718293a",
+  "baseBranch": "main",
+  "createdAt": "2026-12-25T16:00:00.000Z",
+  "updatedAt": "2026-12-26T22:00:00.000Z",
+  "mergedAt": null,
+  "closedAt": null,
+  "reviewers": [
+   {
+    "login": "ida-k",
+    "name": "Ida Krause",
+    "avatarUrl": null
+   },
+   {
+    "login": "tomo",
+    "name": "Tomo Abe",
+    "avatarUrl": null
+   }
+  ],
+  "labels": [],
+  "checks": [],
+  "mergeCapabilities": {
+   "merge": true,
+   "squash": true,
+   "rebase": true
+  },
+  "viewer": "rowan-dev",
+  "baseComparison": "behind",
+  "behindBy": 6,
+  "autoMergeEnabled": false,
+  "reviewDecision": "changes-requested",
+  "visibility": "public"
+ },
+ "pullRequests.detail#391": {
+  "provider": "github",
+  "capabilities": {
+   "diff": true,
+   "comment": true,
+   "actions": [
+    "merge",
+    "ready",
+    "draft",
+    "close",
+    "reopen",
+    "delete-branch",
+    "update-branch",
+    "enable-auto-merge",
+    "disable-auto-merge",
+    "revert",
+    "approve-workflows"
+   ],
+   "mergeMethods": [
+    "merge",
+    "squash",
+    "rebase"
+   ],
+   "deleteBranch": true,
+   "updateMethods": [
+    "merge",
+    "rebase"
+   ],
+   "search": true,
+   "reactions": true,
+   "viewedFiles": "host",
+   "review": {
+    "inlineComment": true,
+    "rangeComment": true,
+    "reply": true,
+    "resolve": true,
+    "verdicts": [
+     "comment",
+     "approve",
+     "request-changes"
+    ]
+   },
+   "reviewers": {
+    "request": true,
+    "listCandidates": true,
+    "searchCandidates": true
+   },
+   "edit": {
+    "changeRequest": true,
+    "comment": true,
+    "maintainerEdits": true
+   },
+   "artifacts": true,
+   "stacks": true,
+   "stackActions": true,
+   "labels": true,
+   "mentions": true,
+   "referenceSigils": [
+    "#"
+   ]
+  },
+  "viewerPermissions": {
+   "actions": [
+    "merge",
+    "ready",
+    "draft",
+    "close",
+    "reopen",
+    "delete-branch",
+    "update-branch",
+    "enable-auto-merge",
+    "disable-auto-merge",
+    "revert",
+    "approve-workflows"
+   ],
+   "comment": true,
+   "resolve": true,
+   "verdicts": [
+    "comment",
+    "approve",
+    "request-changes"
+   ],
+   "requestReviewers": true,
+   "updateMethods": [
+    "merge",
+    "rebase"
+   ],
+   "labels": true,
+   "editChangeRequest": true,
+   "maintainerEdits": false
+  },
+  "projectId": "74079bcb-d0f1-4234-94c9-ff8080f5f224",
+  "projectTitle": "server",
+  "workspaceRoot": "/tmp/atlas",
+  "repository": "acme/atlas",
+  "number": 391,
+  "title": "Explain how to run the tile server locally",
+  "body": "## Why\n\nReloading a tile replaced the whole layer, so the map jumped back to the start of the route.\n\n## What changed\n\n- Keep the camera while a tile reloads\n- Restore the selected place once its tile is back\n- Drop the old `resetCamera` call\n\n```ts\nconst camera = map.camera.freeze();\nawait tile.reload();\nmap.camera.restore(camera);\n```\n\nSee the [notes on tiles](https://example.com/tiles) for the timing.\n\n| Case | Before | After |\n| --- | --- | --- |\n| Slow network | jumps | stays |\n| Offline | blank | stays |\n",
+  "url": "https://github.com/acme/atlas/pull/391",
+  "author": {
+   "login": "tomo",
+   "name": "Tomo Abe",
+   "avatarUrl": null
+  },
+  "state": "open",
+  "isDraft": false,
+  "mergeability": "mergeable",
+  "additions": 73,
+  "deletions": 2,
+  "changedFiles": 4,
+  "headBranch": "tomo/change-391",
+  "headRepositoryNameWithOwner": "acme/atlas",
+  "headSha": "4f1c2d9ab37e5c6d8f90a1b2c3d4e5f60718293a",
+  "baseBranch": "main",
+  "createdAt": "2026-12-22T08:00:00.000Z",
+  "updatedAt": "2026-12-23T14:00:00.000Z",
+  "mergedAt": null,
+  "closedAt": null,
+  "reviewers": [
+   {
+    "login": "ida-k",
+    "name": "Ida Krause",
+    "avatarUrl": null
+   },
+   {
+    "login": "tomo",
+    "name": "Tomo Abe",
+    "avatarUrl": null
+   }
+  ],
+  "labels": [
+   {
+    "name": "docs",
+    "color": "0075ca",
+    "description": null
+   }
+  ],
+  "checks": [],
+  "mergeCapabilities": {
+   "merge": true,
+   "squash": true,
+   "rebase": true
+  },
+  "viewer": "rowan-dev",
+  "baseComparison": "behind",
+  "behindBy": 6,
+  "autoMergeEnabled": false,
+  "reviewDecision": null,
+  "visibility": "public"
+ },
+ "pullRequests.checks#412": {
+  "state": "open",
+  "checks": [
+   {
+    "name": "Typecheck",
+    "status": "success",
+    "description": "Successful in 2m",
+    "url": "https://github.com/acme/atlas/actions/runs/9000",
+    "required": true
+   },
+   {
+    "name": "Unit tests",
+    "status": "success",
+    "description": "Successful in 2m",
+    "url": "https://github.com/acme/atlas/actions/runs/9001",
+    "required": true
+   },
+   {
+    "name": "Browser tests",
+    "status": "success",
+    "description": "Successful in 2m",
+    "url": "https://github.com/acme/atlas/actions/runs/9002",
+    "required": false
+   },
+   {
+    "name": "Lint",
+    "status": "success",
+    "description": "Successful in 2m",
+    "url": "https://github.com/acme/atlas/actions/runs/9003",
+    "required": false
+   },
+   {
+    "name": "Nightly bundle",
+    "status": "skipped",
+    "description": null,
+    "url": "https://github.com/acme/atlas/actions/runs/9004",
+    "required": false
+   }
+  ]
+ },
+ "pullRequests.checks#409": {
+  "state": "open",
+  "checks": [
+   {
+    "name": "Typecheck",
+    "status": "success",
+    "description": "Successful in 2m",
+    "url": "https://github.com/acme/atlas/actions/runs/9000",
+    "required": true
+   },
+   {
+    "name": "Unit tests",
+    "status": "failure",
+    "description": "3 tests failed",
+    "url": "https://github.com/acme/atlas/actions/runs/9001",
+    "required": true
+   },
+   {
+    "name": "Browser tests",
+    "status": "cancelled",
+    "description": null,
+    "url": "https://github.com/acme/atlas/actions/runs/9002",
+    "required": false
+   },
+   {
+    "name": "Lint",
+    "status": "success",
+    "description": "Successful in 2m",
+    "url": "https://github.com/acme/atlas/actions/runs/9003",
+    "required": false
+   },
+   {
+    "name": "Nightly bundle",
+    "status": "skipped",
+    "description": null,
+    "url": "https://github.com/acme/atlas/actions/runs/9004",
+    "required": false
+   }
+  ]
+ },
+ "pullRequests.checks#405": {
+  "state": "open",
+  "checks": [
+   {
+    "name": "Typecheck",
+    "status": "success",
+    "description": "Successful in 2m",
+    "url": "https://github.com/acme/atlas/actions/runs/9000",
+    "required": true
+   },
+   {
+    "name": "Unit tests",
+    "status": "success",
+    "description": "Successful in 2m",
+    "url": "https://github.com/acme/atlas/actions/runs/9001",
+    "required": true
+   },
+   {
+    "name": "Browser tests",
+    "status": "success",
+    "description": "Successful in 2m",
+    "url": "https://github.com/acme/atlas/actions/runs/9002",
+    "required": false
+   },
+   {
+    "name": "Lint",
+    "status": "success",
+    "description": "Successful in 2m",
+    "url": "https://github.com/acme/atlas/actions/runs/9003",
+    "required": false
+   },
+   {
+    "name": "Nightly bundle",
+    "status": "skipped",
+    "description": null,
+    "url": "https://github.com/acme/atlas/actions/runs/9004",
+    "required": false
+   }
+  ]
+ },
+ "pullRequests.checks#411": {
+  "state": "open",
+  "checks": [
+   {
+    "name": "Typecheck",
+    "status": "success",
+    "description": "Successful in 2m",
+    "url": "https://github.com/acme/atlas/actions/runs/9000",
+    "required": true
+   },
+   {
+    "name": "Unit tests",
+    "status": "success",
+    "description": "Successful in 2m",
+    "url": "https://github.com/acme/atlas/actions/runs/9001",
+    "required": true
+   },
+   {
+    "name": "Browser tests",
+    "status": "success",
+    "description": "Successful in 2m",
+    "url": "https://github.com/acme/atlas/actions/runs/9002",
+    "required": false
+   },
+   {
+    "name": "Lint",
+    "status": "success",
+    "description": "Successful in 2m",
+    "url": "https://github.com/acme/atlas/actions/runs/9003",
+    "required": false
+   },
+   {
+    "name": "Nightly bundle",
+    "status": "skipped",
+    "description": null,
+    "url": "https://github.com/acme/atlas/actions/runs/9004",
+    "required": false
+   }
+  ]
+ },
+ "pullRequests.checks#398": {
+  "state": "open",
+  "checks": [
+   {
+    "name": "Typecheck",
+    "status": "success",
+    "description": "Successful in 2m",
+    "url": "https://github.com/acme/atlas/actions/runs/9000",
+    "required": true
+   },
+   {
+    "name": "Unit tests",
+    "status": "pending",
+    "description": null,
+    "url": "https://github.com/acme/atlas/actions/runs/9001",
+    "required": true
+   },
+   {
+    "name": "Browser tests",
+    "status": "pending",
+    "description": null,
+    "url": "https://github.com/acme/atlas/actions/runs/9002",
+    "required": false
+   },
+   {
+    "name": "Lint",
+    "status": "success",
+    "description": "Successful in 2m",
+    "url": "https://github.com/acme/atlas/actions/runs/9003",
+    "required": false
+   }
+  ]
+ },
+ "pullRequests.checks#410": {
+  "state": "open",
+  "checks": [
+   {
+    "name": "Typecheck",
+    "status": "success",
+    "description": "Successful in 2m",
+    "url": "https://github.com/acme/atlas/actions/runs/9000",
+    "required": true
+   },
+   {
+    "name": "Unit tests",
+    "status": "success",
+    "description": "Successful in 2m",
+    "url": "https://github.com/acme/atlas/actions/runs/9001",
+    "required": true
+   },
+   {
+    "name": "Browser tests",
+    "status": "success",
+    "description": "Successful in 2m",
+    "url": "https://github.com/acme/atlas/actions/runs/9002",
+    "required": false
+   },
+   {
+    "name": "Lint",
+    "status": "success",
+    "description": "Successful in 2m",
+    "url": "https://github.com/acme/atlas/actions/runs/9003",
+    "required": false
+   },
+   {
+    "name": "Nightly bundle",
+    "status": "skipped",
+    "description": null,
+    "url": "https://github.com/acme/atlas/actions/runs/9004",
+    "required": false
+   }
+  ]
+ },
+ "pullRequests.checks#403": {
+  "state": "open",
+  "checks": []
+ },
+ "pullRequests.checks#391": {
+  "state": "open",
+  "checks": []
+ }
+}

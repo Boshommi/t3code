@@ -42,7 +42,6 @@ struct ThreadDetailsPanel: View {
   @State private var frames = Frames()
   @State private var branchOpen = false
   @State private var showingTools = Debug.environment["T3_OPEN_TOOLS"] != nil
-  @State private var reviewing: PullRequestRef?
   @Environment(\.rpcConnection) private var connection
 
   static var width: CGFloat { Zoom.px(280) }
@@ -171,11 +170,6 @@ struct ThreadDetailsPanel: View {
         return true
       }
     ])
-    .sheet(item: $reviewing) { reviewing in
-      if let connection = thread?.connection ?? connection {
-        PullRequestDetailView(ref: reviewing, connection: connection, environment: app.capabilities) { self.reviewing = nil }
-      }
-    }
     .accessibilityElement(children: .contain).accessibilityLabel("Thread details")
   }
 
@@ -275,7 +269,7 @@ struct ThreadDetailsPanel: View {
     case .branch:
       if let git, offersGit, isRepo { BranchRow(run: run, git: git, open: $branchOpen) }
       if let thread {
-        ThreadPullRequestRows(thread: thread, branch: branchPullRequest) { reviewing = $0 }
+        ThreadPullRequestRows(thread: thread, branch: branchPullRequest) { thread.panel.open(.pullRequest($0)) }
         ThreadIssueRows(thread: thread)
       }
     case .git:

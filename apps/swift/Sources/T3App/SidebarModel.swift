@@ -293,7 +293,7 @@ struct DraftRow: Identifiable, Equatable {
       (anchor, ranged) = (nil, [])
       focused = nil
       sheet = false
-      if state.selectionTag == row.id, !IssuesPresenter.shared.isOpen {
+      if state.selectionTag == row.id, !IssuesPresenter.shared.isOpen, !PullRequestsPresenter.shared.isOpen {
         _ = Shortcuts.shared.click("composer")
       } else {
         state.open(row)
