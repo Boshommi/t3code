@@ -11,6 +11,15 @@ struct SidebarThreadList: View {
   @State private var hoverCard = ThreadHoverCard()
   @State private var drag = SidebarDrag()
   @FocusState private var listFocused: Bool
+  @State private var position = ScrollPosition()
+  @State private var scrolled = Scrolled()
+
+  /// Not observed: scrolling must not redraw the list.
+  private final class Scrolled {
+    var offset: CGFloat = 0
+    /// Where the list was put to show the open thread.
+    var shown: CGFloat?
+  }
 
   init(state: AppState) { self.state = state }
 
@@ -22,30 +31,45 @@ struct SidebarThreadList: View {
     let hints = model.jumpHints ? jumpHints(items) : [:]
     GeometryReader { viewport in
       let filler = max(0, viewport.size.height - Zoom.px(8) - total(items, layout) - Zoom.px(1))
-      ScrollViewReader { proxy in
-        ScrollView {
-          // One shared minute tick for every relative time; a row repaints only when its label changes.
-          TimelineView(.everyMinute) { tick in
-            LazyVStack(spacing: Zoom.px(1)) {
-              ForEach(items[..<firstShelf]) { row($0, layout, lookup, hints, now: tick.date) }
-              if firstShelf == 0 || onlyShelves(items) { emptyState }
-              if filler > 0 { Color.clear.frame(height: filler) }
-              ForEach(items[firstShelf...]) { row($0, layout, lookup, hints, now: tick.date) }
-            }
-            .padding(.horizontal, Zoom.px(8)).padding(.bottom, Zoom.px(8))
+      let show = { (id: String) in
+        guard let row = span(of: id, layout, viewport: viewport.size.height) else { return }
+        let height = viewport.size.height
+        let top = min(max(scrolled.offset, row.upperBound - height), row.lowerBound)
+        guard top != scrolled.offset else { return }
+        scrolled.shown = top
+        position.scrollTo(y: top)
+      }
+      ScrollView {
+        // One shared minute tick for every relative time; a row repaints only when its label changes.
+        TimelineView(.everyMinute) { tick in
+          LazyVStack(spacing: Zoom.px(1)) {
+            ForEach(items[..<firstShelf]) { row($0, layout, lookup, hints, now: tick.date) }
+            if firstShelf == 0 || onlyShelves(items) { emptyState }
+            if filler > 0 { Color.clear.frame(height: filler) }
+            ForEach(items[firstShelf...]) { row($0, layout, lookup, hints, now: tick.date) }
           }
-          .overlay(alignment: .topLeading) { if let hint = drag.hint { DropLine(hint: hint) } }
-          .onDrop(of: [ThreadDrag.type], delegate: SidebarDropDelegate(
-            drag: drag, state: state, spots: { spots(items, layout, filler: filler, firstShelf: firstShelf) }))
+          .padding(.horizontal, Zoom.px(8)).padding(.bottom, Zoom.px(8))
         }
-        .focusable()
-        .focusEffectDisabled()
-        .focused($listFocused)
-        .onKeyPress(phases: [.down, .repeat]) { press($0, items) }
-        .onChange(of: state.selectionTag) { _, tag in reveal(tag, proxy) }
-        .onChange(of: model.focused) { _, id in if listFocused, let id { proxy.scrollTo(id) } }
-        .onChange(of: listFocused) { _, on in if !on { model.focused = nil } }
-        .onAppear { if let tag = state.selectionTag { DispatchQueue.main.async { proxy.scrollTo(tag) } } }
+        .overlay(alignment: .topLeading) { if let hint = drag.hint { DropLine(hint: hint) } }
+        .onDrop(of: [ThreadDrag.type], delegate: SidebarDropDelegate(
+          drag: drag, state: state, spots: { spots(items, layout, filler: filler, firstShelf: firstShelf) }))
+      }
+      .scrollPosition($position)
+      .onScrollGeometryChange(for: CGFloat.self) { $0.contentOffset.y } action: { _, y in scrolled.offset = y }
+      .focusable()
+      .focusEffectDisabled()
+      .focused($listFocused)
+      .onKeyPress(phases: [.down, .repeat]) { press($0, items) }
+      .onChange(of: state.selectionTag) { _, tag in reveal(tag, show) }
+      .onChange(of: model.focused) { _, id in if listFocused, let id { show(id) } }
+      .onChange(of: listFocused) { _, on in if !on { model.focused = nil } }
+      .onAppear { if let tag = state.selectionTag { DispatchQueue.main.async { show(tag) } } }
+      .onChange(of: viewport.size.height) {
+        // The window takes its size after the first thread opened: undo a scroll it no longer needs.
+        guard let shown = scrolled.shown, abs(shown - scrolled.offset) < 1, let tag = state.selectionTag else { return }
+        scrolled.offset = 0
+        position.scrollTo(y: 0)
+        show(tag)
       }
       .onChange(of: viewport.size.width, initial: true) { _, width in hoverCard.rowWidth = width - Zoom.px(16) }
     }
@@ -57,6 +81,15 @@ struct SidebarThreadList: View {
         state.environment(key)?.prefetch(rows.map(\.threadId))
       }
     }
+  }
+
+  /// Where a row lies in the list. A lazy stack only guesses that for rows it has not drawn, so
+  /// `ScrollViewProxy` can move a list whose row already shows.
+  private func span(of id: String, _ layout: SidebarRowLayout, viewport: CGFloat) -> ClosedRange<CGFloat>? {
+    let items = model.items(state)
+    let firstShelf = items.firstIndex { if case .shelf = $0 { true } else { false } } ?? items.count
+    let filler = max(0, viewport - Zoom.px(8) - total(items, layout) - Zoom.px(1))
+    return spots(items, layout, filler: filler, firstShelf: firstShelf).first { $0.item.id == id }.map { $0.top...($0.top + $0.height) }
   }
 
   private func total(_ items: [SidebarItem], _ layout: SidebarRowLayout) -> CGFloat {
@@ -201,13 +234,13 @@ struct SidebarThreadList: View {
   }
 
   /// A thread opened elsewhere (palette, notification, ⌘1…9) widens the list until it shows.
-  private func reveal(_ tag: String?, _ proxy: ScrollViewProxy) {
+  private func reveal(_ tag: String?, _ show: @escaping (String) -> Void) {
     guard let tag, let row = state.list.all.first(where: { $0.id == tag }) else { return }
     if !model.items(state).contains(where: { $0.id == tag }) {
       if model.excluded.contains(row.environment) { model.excluded.removeAll { $0 == row.environment } }
       if !model.scope.isEmpty { model.setScope([]) }
     }
-    DispatchQueue.main.async { proxy.scrollTo(tag) }
+    DispatchQueue.main.async { show(tag) }
   }
 
   // MARK: - Dropping
