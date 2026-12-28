@@ -1182,6 +1182,16 @@ export function createEnvironmentRpcSubscriptionAtomFamily<
   });
 }
 
+/** Checks the session's scopes for each guarded request a command sends. */
+export const withCommandPermissions = <R, ER>(
+  runtime: Atom.AtomRuntime<EnvironmentRegistry.EnvironmentRegistry | R, ER>,
+  registry: AtomRegistry.AtomRegistry,
+) =>
+  Effect.provideService(RpcPermissionGuard, {
+    authorize: (id, method, payload) =>
+      createCommandPermissions(runtime, method).authorize(registry, id, payload),
+  });
+
 export function createEnvironmentRpcCommand<
   R,
   ER,
@@ -1254,10 +1264,7 @@ export function createEnvironmentRpcCommand<
             options.execute?.(input, registry, environmentId) ?? requestGuarded(options.tag, input)
           );
         }),
-        Effect.provideService(RpcPermissionGuard, {
-          authorize: (id, method, payload) =>
-            createCommandPermissions(runtime, method).authorize(registry, id, payload),
-        }),
+        withCommandPermissions(runtime, registry),
         Effect.tap(
           (result) => options.onSuccess?.(target, registry, result, started) ?? Effect.void,
         ),

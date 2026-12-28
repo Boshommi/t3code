@@ -275,6 +275,21 @@ describe("Spec: Command Permissions and Scope Enforcement", () => {
     );
   });
 
+  it.effect("runs a composer !command only with both thread and terminal access", () => {
+    const target = Commands.host("target", { label: "Target Host" });
+    const input = { threadId: ThreadId.make("thread"), command: "ls" };
+
+    return Story.make({ name: "permissions-shell-command", hosts: [target] })(
+      Commands.connect(target),
+      Commands.grant(target, [AuthOrchestrationOperateScope]),
+      Commands.runShellCommand(target, input, { denied: AuthTerminalOperateScope }),
+      Commands.grant(target, [AuthTerminalOperateScope]),
+      Commands.runShellCommand(target, input, { denied: AuthOrchestrationOperateScope }),
+      Commands.grant(target, [AuthOrchestrationOperateScope, AuthTerminalOperateScope]),
+      Commands.runShellCommand(target, input),
+    );
+  });
+
   it.effect(
     "rejects direct requestGuarded and runStreamGuarded calls outside RpcPermissionGuard before socket",
     () => {

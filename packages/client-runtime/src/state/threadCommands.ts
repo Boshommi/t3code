@@ -30,10 +30,12 @@ import {
   createEnvironmentRpcCommand,
   environmentConnectionAtom,
   provideAtomRuntime,
+  withCommandPermissions,
 } from "./runtime.ts";
 import { waitForTitleRegenerationOutcome } from "./threadTitleRegeneration.ts";
 import {
   type InterruptThreadTurnInput,
+  type RunThreadShellCommandInput,
   type StartThreadTurnInput,
   type UpdateThreadMetadataInput,
   archiveThread,
@@ -368,7 +370,15 @@ export function createThreadEnvironmentAtoms<R, E>(
     forkFromRun: threadCommand("fork-from-run", forkThreadFromRun, (input) => input.sourceThreadId),
     forkSideChat: threadCommand("fork-side-chat", forkSideChat, (input) => input.sourceThreadId),
     forkTo: threadCommand("fork-to", forkThreadTo, (input) => input.sourceThreadId),
-    runShellCommand: threadCommand("run-shell-command", runThreadShellCommand),
+    // Unlike the other thread commands, its dispatch is guarded: it needs terminal access too.
+    runShellCommand: inThreadOrder(
+      createEnvironmentCommand(runtime, {
+        label: "environment-data:commands:thread:run-shell-command",
+        execute: (input: RunThreadShellCommandInput, registry) =>
+          runThreadShellCommand(input).pipe(withCommandPermissions(runtime, registry)),
+      }),
+      (input) => input.threadId,
+    ),
     mergeBack: createEnvironmentCommand(runtime, {
       label: "environment-data:commands:thread:merge-back",
       execute: mergeThreadBack,

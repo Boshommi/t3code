@@ -3,8 +3,9 @@ import type {
   AuthSessionState,
   EnvironmentAuthorizationError,
 } from "@t3tools/contracts/auth";
-import type { EnvironmentId, ProjectId } from "@t3tools/contracts/baseSchemas";
+import type { EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import type { ScopedProjectRef } from "@t3tools/contracts/environment";
+import { ORCHESTRATION_V2_WS_METHODS } from "@t3tools/contracts/orchestrationV2";
 import {
   PeerLink,
   PeerLinkSummary,
@@ -41,6 +42,7 @@ import type { EnvironmentProject } from "../../src/state/models.ts";
 import { createPeerLinkEnvironmentAtoms } from "../../src/state/peerLinks.ts";
 import { createProjectEnvironmentAtoms } from "../../src/state/projectCommands.ts";
 import { createEnvironmentSessionAtoms } from "../../src/state/session.ts";
+import { createThreadEnvironmentAtoms } from "../../src/state/threadCommands.ts";
 import type { FakeHost, FakeHostOptions, FakeSessionOverride } from "../FakeHost.ts";
 import { Client, Host, doStep, expectStep } from "./Actors.ts";
 import {
@@ -93,6 +95,11 @@ const makeRuntimeBundle = Effect.fn("CommandsStory.makeRuntimeBundle")(function*
     sessions: createEnvironmentSessionAtoms(atomRuntime),
     peerLinks: createPeerLinkEnvironmentAtoms(atomRuntime),
     projects: createProjectEnvironmentAtoms(atomRuntime, { projectAtom }),
+    threads: createThreadEnvironmentAtoms(
+      atomRuntime,
+      () => Atom.make(null),
+      () => Atom.make(undefined),
+    ),
   };
 });
 
@@ -469,6 +476,45 @@ export const Commands = {
         if (options?.expectLinks !== undefined) {
           yield* expectPeerLinksList(state, ctx, hostRef, options.expectLinks);
         }
+      }),
+    ),
+
+  runShellCommand: (
+    hostRef: HostRef,
+    input: { readonly threadId: ThreadId; readonly command: string },
+    options?: { readonly denied?: AuthEnvironmentScope },
+  ): StoryStep =>
+    step(`run !${input.command} on ${hostRef.environmentId}`, (state, ctx) =>
+      Effect.gen(function* () {
+        const method = ORCHESTRATION_V2_WS_METHODS.dispatchCommand;
+        const received: Array<unknown> = [];
+        const host = state.host(hostRef);
+        host.setRpcHandler(method, ({ socket, request }) =>
+          Effect.sync(() => {
+            received.push(request.payload);
+            socket.sendExitSuccess(request.id, { sequence: 1 });
+          }),
+        );
+        const exit = yield* Effect.exit(
+          ctx.runtime.threads.runShellCommand.run(state.atomRegistry, {
+            environmentId: hostRef.environmentId,
+            input,
+          }),
+        );
+        host.setRpcHandler(method, undefined);
+        if (options?.denied === undefined) {
+          expect(exit).toMatchObject({ _tag: "Success", value: { sequence: 1 } });
+          expect(received).toMatchObject([{ type: "thread.shell-command.run", ...input }]);
+          return;
+        }
+        expect(exit._tag).toBe("Failure");
+        if (exit._tag === "Failure") {
+          expect(Cause.squash(exit.cause)).toMatchObject({
+            _tag: "EnvironmentAuthorizationError",
+            requiredPermission: options.denied,
+          });
+        }
+        expect(received).toHaveLength(0);
       }),
     ),
 
