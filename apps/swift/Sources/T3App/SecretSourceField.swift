@@ -17,6 +17,13 @@ struct SecretSource: Identifiable {
   }
 }
 
+/// What a dialog's secret field holds until the dialog saves.
+enum SecretDraft: Equatable {
+  case saved, cleared, new(JSON)
+  /// A reference that can't be saved yet.
+  case invalid
+}
+
 /// A secret typed in here, or read from a secret provider when one is configured (SecretSourceInput.tsx). A saved
 /// value never comes back, so the field stays empty and shows that one is stored.
 struct SecretSourceField: View {
@@ -34,11 +41,33 @@ struct SecretSourceField: View {
   /// An empty string removes the value.
   let commit: (String) async -> Void
   let commitSecret: (JSON) async -> Void
+  /// Set by `init(draft:)`: every edit goes here at once, and nothing is committed.
+  private var live: ((SecretDraft) -> Void)?
   @State private var pendingProvider: String?
   @State private var rejected: String?
   @State private var draft = ""
   @State private var committing = false
   @FocusState private var focused: Bool
+
+  init(
+    model: AppModel, title: String, placeholder: String = "", configured: Bool, secret: JSON? = nil, size: WebInputSize = .sm,
+    mono: Bool = false, clearable: Bool = true, startsFocused: Bool = false, commit: @escaping (String) async -> Void,
+    commitSecret: @escaping (JSON) async -> Void
+  ) {
+    (self.model, self.title, self.placeholder, self.configured, self.secret) = (model, title, placeholder, configured, secret)
+    (self.size, self.mono, self.clearable, self.startsFocused) = (size, mono, clearable, startsFocused)
+    (self.commit, self.commitSecret) = (commit, commitSecret)
+  }
+
+  /// For a dialog that saves everything at once. `saved` is the stored value: a reference, or text that arrives redacted.
+  init(model: AppModel, title: String, placeholder: String = "", saved: JSON?, draft: Binding<SecretDraft>) {
+    let kept = draft.wrappedValue == .saved
+    self.init(
+      model: model, title: title, placeholder: placeholder, configured: kept && saved?.string?.isEmpty == false,
+      secret: kept && saved?.object != nil ? saved : nil, size: .default, commit: { _ in }, commitSecret: { _ in })
+    let literal = saved?.string?.isEmpty == false
+    live = { next in draft.wrappedValue = next == .saved && !literal ? .cleared : next }
+  }
 
   var body: some View {
     let sources = SecretSource.available(model)
@@ -49,30 +78,50 @@ struct SecretSourceField: View {
         VStack(alignment: .leading, spacing: Zoom.px(4)) {
           if let provider {
             let saved = secret?["provider"]?.string == provider ? secret : nil
-            HStack(spacing: Zoom.px(6)) {
-              WebDraftInput(SecretSource.placeholder, value: rejected ?? saved?["reference"]?.string ?? "", size: size, mono: true) { text in
-                Task { await commitReference(text, provider: provider) }
+            if live != nil {
+              WebInput(SecretSource.placeholder, text: Binding { rejected ?? saved?["reference"]?.string ?? "" } set: { type($0, provider) }, size: size, mono: true)
+                .accessibilityLabel("\(title) reference")
+            } else {
+              HStack(spacing: Zoom.px(6)) {
+                WebDraftInput(SecretSource.placeholder, value: rejected ?? saved?["reference"]?.string ?? "", size: size, mono: true) { text in
+                  Task { await commitReference(text, provider: provider) }
+                }
+                .accessibilityLabel("\(title) reference")
+                if let saved, pendingProvider == nil, rejected == nil { SecretCheckButton(model: model, secret: saved, label: "Check \(title)") }
               }
-              .accessibilityLabel("\(title) reference")
-              if let saved, pendingProvider == nil, rejected == nil { SecretCheckButton(model: model, secret: saved, label: "Check \(title)") }
             }
           } else {
-            WebInput(configured ? "Saved, type to replace" : placeholder.isEmpty ? "Not set" : placeholder, text: $draft, size: size, mono: mono, secure: true)
+            WebInput(configured ? "Saved, type to replace" : placeholder.isEmpty ? "Not set" : placeholder, text: typed, size: size, mono: mono, secure: true)
               .focused($focused).accessibilityLabel(title)
               .onSubmit(save)
               .onChange(of: focused) { if !focused { save() } }
               .onDisappear(perform: save)
               .onAppear { if startsFocused { focused = true } }
           }
-          if rejected != nil {
+          if let rejected, !rejected.isEmpty, !SettingsPatch.isOnePasswordReference(SettingsPatch.trimmed(rejected)) {
             Text("Use a 1Password reference like op://vault/item/field.").textStyle(.xs2).foregroundStyle(Theme.destructive)
           }
         }
         .frame(maxWidth: .infinity)
       }
-      if clearable, configured || secret != nil {
-        SettingsIconButton(icon: .x, label: "Clear \(title)") { Task { await commit("") } }
+      if clearable, configured || secret != nil || live != nil && (!draft.isEmpty || pendingProvider != nil) {
+        SettingsIconButton(icon: .x, label: "Clear \(title)") {
+          guard let live else {
+            Task { await commit("") }
+            return
+          }
+          (draft, rejected, pendingProvider) = ("", nil, nil)
+          live(.cleared)
+        }
       }
+    }
+  }
+
+  private var typed: Binding<String> {
+    Binding { draft } set: {
+      guard $0 != draft else { return }
+      draft = $0
+      live?($0.isEmpty ? .saved : .new(.string($0)))
     }
   }
 
@@ -93,7 +142,7 @@ struct SecretSourceField: View {
   }
 
   private func save() {
-    guard !draft.isEmpty, !committing else { return }
+    guard live == nil, !draft.isEmpty, !committing else { return }
     let text = draft
     committing = true
     Task {
@@ -104,6 +153,10 @@ struct SecretSourceField: View {
 
   private func choose(_ next: String?) {
     rejected = nil
+    if let live {
+      (draft, pendingProvider) = ("", next)
+      return live(next == nil ? .cleared : .invalid)
+    }
     guard let next else {
       pendingProvider = nil
       if secret != nil { Task { await commit("") } }
@@ -111,6 +164,12 @@ struct SecretSourceField: View {
     }
     // A provider picked here applies once a reference for it is committed.
     pendingProvider = next == secret?["provider"]?.string ? nil : next
+  }
+
+  private func type(_ text: String, _ provider: String) {
+    (rejected, pendingProvider) = (text, provider)
+    let reference = SettingsPatch.trimmed(text)
+    live?(SettingsPatch.isOnePasswordReference(reference) ? .new(["provider": .string(provider), "reference": .string(reference)]) : .invalid)
   }
 
   private func commitReference(_ text: String, provider: String) async {

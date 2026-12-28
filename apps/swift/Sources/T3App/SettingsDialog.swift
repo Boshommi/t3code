@@ -493,6 +493,7 @@ private struct SettingsPageView: View {
     case .tools: ToolsSettingsView(model: model, projectIds: scope.projectIds)
     case .threads: ThreadsSettingsView(scope: scope)
     case .browser: BrowserSettingsView(scope: scope)
+    case .devices: DevicesSettingsView(scope: scope)
     case .scheduledTasks: ScheduledTasksView(scope: scope)
     case .projects: ProjectsSettingsView(model: model)
     case .sourceControl: SourceControlSettingsView(scope: scope)

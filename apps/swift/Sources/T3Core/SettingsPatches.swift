@@ -172,7 +172,7 @@ public enum SettingsPatch {
       providerInstance("remove", instanceId: "codex_personal"),
       projectProviderEnabled(current: ["p1": ["defaultThreadEnvMode": "worktree"]], projectIds: ["p1", "p2"], instanceId: "codex", enabled: false),
       projectProviderEnabled(current: ["p1": ["providerInstances": ["codex": ["enabled": false]]]], projectIds: ["p1"], instanceId: "codex", enabled: nil),
-    ] + providerSetupCatalog + serviceCatalog + sourceControlCatalog + moreCatalog
+    ] + providerSetupCatalog + serviceCatalog + sourceControlCatalog + deviceCatalog + moreCatalog
   }
 }
 

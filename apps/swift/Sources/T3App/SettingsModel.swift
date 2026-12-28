@@ -6,7 +6,7 @@ import T3Core
 enum SettingsPage: String, CaseIterable, Identifiable {
   case general, appearance, chat, diffs, keybindings
   case snapShot = "snap-shot"
-  case providers, tools, threads, browser
+  case providers, tools, threads, browser, devices
   case scheduledTasks = "scheduled-tasks"
   case projects
   case sourceControl = "source-control"
@@ -36,6 +36,7 @@ enum SettingsPage: String, CaseIterable, Identifiable {
     case .tools: "Tools"
     case .threads: "Threads"
     case .browser: "Browser"
+    case .devices: "Devices"
     case .scheduledTasks: "Scheduled tasks"
     case .projects: "Projects"
     case .sourceControl: "Source control & issues"
@@ -65,6 +66,7 @@ enum SettingsPage: String, CaseIterable, Identifiable {
     case .tools: .plug
     case .threads: .messagesSquare
     case .browser: .globe
+    case .devices: .smartphone
     case .scheduledTasks: .calendarClock
     case .projects: .panelsTopLeft
     case .sourceControl: .gitBranch
@@ -100,7 +102,7 @@ enum SettingsPage: String, CaseIterable, Identifiable {
   /// `ALL_SETTINGS_NAV_GROUPS`. A group without a heading is set apart by space alone.
   static let groups: [(heading: String?, pages: [SettingsPage])] = [
     (nil, [.general, .appearance, .chat, .diffs, .keybindings, .snapShot]),
-    ("Agents", [.providers, .tools, .threads, .browser, .scheduledTasks]),
+    ("Agents", [.providers, .tools, .threads, .browser, .devices, .scheduledTasks]),
     ("Code", [.projects, .sourceControl, .worktrees]),
     ("Connections", [.connections, .access, .secrets]),
     (nil, [.maintenance, .labs, .about, .archived]),
