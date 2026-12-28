@@ -2,210 +2,166 @@ import AppKit
 import SwiftUI
 import T3Core
 
-/// What the thread's right panel shows.
-enum PanelSurface: String { case browser, files }
-
-/// The files surface: the folder tree, and a tab per open file.
-struct FilesPanel: View {
+/// The file explorer: search, the folder tree, and the rows the search found (FileBrowserPanel.tsx).
+/// It fills the Files tab, and stands beside an open file.
+struct FileBrowser: View {
   let files: FilesModel
-  let find: (FileFinder.Mode) -> Void
-  let openInBrowser: (URL) -> Void
+  @State private var query = ""
+  @FocusState private var searching: Bool
+  @FocusState private var listFocused: Bool
+
+  private var rows: [FilesModel.Row] { files.found ?? files.rows }
 
   var body: some View {
     VStack(spacing: 0) {
-      if !files.documents.isEmpty {
-        tabs
-        Divider()
+      PanelSubheader(height: 35, space: 5) {
+        WebButton(icon: .refreshCw, label: "Refresh files", size: .iconXs) { Task { await files.refresh() } }
+          .webTooltip("Refresh files", describes: false)
+        WebInput("Search files", text: $query, size: .sm, variant: .ghost)
+          .focused($searching)
+          .onKeyPress(.escape) {
+            guard !query.isEmpty else { return .ignored }
+            query = ""
+            return .handled
+          }
+          .onSubmit { if let row = rows.first { activate(row) } }
+          .accessibilityLabel("Search \(files.projectName) files")
+        if files.rows.contains(where: \.entry.isDirectory) {
+          let collapses = !files.expanded.isEmpty
+          let label = collapses ? "Collapse all folders" : "Expand all folders"
+          WebButton(icon: collapses ? .chevronsDownUp : .chevronsUpDown, label: label, size: .iconXs) {
+            if collapses { files.collapseAll() } else { Task { await files.expandAll() } }
+          }
+          .webTooltip(label, describes: false)
+        }
       }
-      if let document = files.current {
-        FileViewer(files: files, document: document, openInBrowser: openInBrowser).id(document.source)
+      if let error = files.error, !files.loadedRoot {
+        Button("\(error) Click to retry.") { Task { await files.refresh() } }
+          .buttonStyle(.webBare).textStyle(.xs.leading(times: TextStyle.relaxed)).foregroundStyle(Theme.destructive)
+          .frame(maxWidth: .infinity, alignment: .leading).padding(Zoom.px(16))
+      } else if !files.loadedRoot || files.searching && files.found == nil {
+        note("Loading files…", padding: 4)
+      } else if files.found?.isEmpty == true {
+        if !files.searching { note("No matching files.", padding: 16) }
       } else {
-        FileTreeView(files: files, find: find)
-      }
-      if let saved = files.saved {
-        HStack(spacing: 8) {
-          Text("Saved \(saved.lastPathComponent)").lineLimit(1).truncationMode(.middle)
-          Spacer()
-          Button("Reveal") { NSWorkspace.shared.activateFileViewerSelecting([saved]) }
-          Button("Dismiss", icon: .x) { files.saved = nil }.labelStyle(.iconOnly)
-        }
-        .font(.caption).buttonStyle(.borderless).padding(8).background(.bar)
-      }
-      if let error = files.error, files.loadedRoot {
-        Button { files.error = nil } label: {
-          Text(error).font(.caption).foregroundStyle(.red).lineLimit(3).padding(8)
-        }
-        .buttonStyle(.plain).help("Dismiss").accessibilityHint("Dismisses the error")
+        if files.foundMore { note("More matches available. Refine your search.", padding: 4) }
+        tree
       }
     }
+    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+    .background(Theme.background)
+    .task(id: query) { await files.search(query) }
     // Git status and the tree follow the server only while they are on screen.
     .task(id: ObjectIdentifier(files)) { await files.run() }
+    .onChange(of: files.selection) { if !query.isEmpty { query = "" } }
   }
 
-  private var tabs: some View {
-    ScrollView(.horizontal, showsIndicators: false) {
-      HStack(spacing: 2) {
-        tab(selected: files.selected == nil) {
-          Button { files.selected = nil } label: { Label("All files", icon: .folder).contentShape(.rect) }
-        }
-        ForEach(files.documents) { document in
-          let source = document.source
-          tab(selected: files.selected == source) {
-            Button { files.selected = source } label: { Text(source.name).lineLimit(1).frame(maxWidth: 160).contentShape(.rect) }
-              .help(source.path ?? source.name)
-            Button("Close file", icon: .x) { files.close(source) }
-              .labelStyle(.iconOnly).font(.caption2).help("Close file")
-          }
-          .contextMenu {
-            Button("Close") { files.close(source) }
-            Button("Close Others") { for other in files.documents where other.source != source { files.close(other.source) } }
-            Divider()
-            FileActions(files: files, source: source)
-          }
-        }
-      }
-      .padding(.horizontal, 8).padding(.vertical, 4)
-    }
+  private func note(_ text: String, padding: CGFloat) -> some View {
+    Text(text).textStyle(.xs).foregroundStyle(Theme.mutedForeground)
+      .frame(maxWidth: .infinity, alignment: .leading)
+      .padding(.horizontal, Zoom.px(12)).padding(.vertical, Zoom.px(padding))
   }
 
-  private func tab(selected: Bool, @ViewBuilder content: () -> some View) -> some View {
-    HStack(spacing: 4, content: content)
-      .buttonStyle(.plain)
-      .font(.caption)
-      .padding(.horizontal, 8).padding(.vertical, 4)
-      .background(selected ? AnyShapeStyle(.quaternary) : AnyShapeStyle(.clear), in: .rect(cornerRadius: 5))
-      .accessibilityAddTraits(selected ? .isSelected : [])
-  }
-}
-
-private struct FileTreeView: View {
-  let files: FilesModel
-  let find: (FileFinder.Mode) -> Void
-  @State private var selection: String?
-
-  var body: some View {
-    VStack(spacing: 0) {
-      HStack(spacing: Zoom.px(8)) {
-        Text(files.projectName).font(Theme.Text.xs.weight(.medium)).lineLimit(1).help(files.cwd)
-        Spacer(minLength: 0)
-        Button("Go to file", icon: .search) { find(.files) }.help(hint("Go to file", "filePicker.toggle"))
-        Button("Search project contents", icon: .textSearch) { find(.contents) }
-          .help(hint("Search project contents", "projectSearch.toggle"))
-        Button("Collapse all folders", icon: .chevronsDownUp) { files.collapseAll() }
-          .help("Collapse all folders").disabled(files.expanded.isEmpty)
-        Button("Refresh", icon: .refreshCw) { Task { await files.refresh() } }.help("Refresh")
-      }
-      .labelStyle(.iconOnly).buttonStyle(.borderless)
-      .padding(.horizontal, Zoom.px(10)).padding(.vertical, Zoom.px(6))
-      Divider()
-      if files.rows.isEmpty {
-        Group {
-          if let error = files.error, !files.loadedRoot {
-            ContentUnavailableView {
-              Label("Can’t list files", icon: .folderX)
-            } description: {
-              Text(error)
-            } actions: {
-              Button("Try Again") { Task { await files.refresh() } }
+  private var tree: some View {
+    ScrollViewReader { proxy in
+      WebScrollArea {
+        LazyVStack(spacing: 0) {
+          ForEach(rows) { row in
+            FileRow(row: row, selected: row.id == files.selection, focused: listFocused && row.id == files.selection) {
+              listFocused = true
+              activate(row, kept: NSApp.currentEvent?.clickCount == 2)
             }
-          } else {
-            Text(files.loadedRoot ? "This folder is empty." : "Loading…").foregroundStyle(Theme.mutedForeground)
+            .draggable(files.isLocal ? files.absolute(row.id) : row.id)
+            .webContextMenu {
+              WebMenuItem(row.entry.isDirectory ? (row.expanded ? "Collapse" : "Expand") : "Open") { activate(row, kept: true) }
+              FileActions.entries(files, .workspace(row.id), isDirectory: row.entry.isDirectory)
+            }
           }
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-      } else {
-        list
-        if files.truncated {
-          Text("Some files are not listed.").font(Theme.Text.xs).foregroundStyle(Theme.mutedForeground).padding(Zoom.px(6))
+        .padding(.horizontal, Zoom.px(16)).padding(.bottom, Zoom.px(8))
+      }
+      .focusable().focusEffectDisabled().focused($listFocused)
+      .onKeyPress(.downArrow) { move(1) }
+      .onKeyPress(.upArrow) { move(-1) }
+      .onKeyPress(.return) { act { activate($0, kept: true) } }
+      .onKeyPress(.space) { act { activate($0) } }
+      .onKeyPress(.rightArrow) { act { if $0.entry.isDirectory, !$0.expanded { activate($0) } } }
+      .onKeyPress(.leftArrow) {
+        act { row in
+          if row.expanded {
+            activate(row)
+          } else {
+            let parent = (row.id as NSString).deletingLastPathComponent
+            if !parent.isEmpty { files.selection = parent }
+          }
         }
       }
+      .onChange(of: files.selection, initial: true) { _, id in if let id { proxy.scrollTo(id) } }
     }
   }
 
-  private var list: some View {
-    List(files.rows, selection: $selection) { row in
-      FileRow(row: row, change: files.changes[row.id])
-        .listRowInsets(EdgeInsets(top: 0, leading: 4, bottom: 0, trailing: 4))
-        .listRowSeparator(.hidden)
-        .contentShape(.rect)
-        // Simultaneous, so the click still selects the row for the keyboard.
-        .simultaneousGesture(TapGesture().onEnded { activate(row) })
-        .draggable(files.isLocal ? files.absolute(row.id) : row.id)
-    }
-    .listStyle(.plain)
-    .scrollContentBackground(.hidden)
-    .environment(\.defaultMinListRowHeight, Zoom.px(24))
-    .contextMenu(forSelectionType: String.self) { ids in
-      if let row = files.rows.first(where: { ids.contains($0.id) }) {
-        Button(row.entry.isDirectory ? (row.expanded ? "Collapse" : "Expand") : "Open") { activate(row) }
-        FileActions(files: files, source: .workspace(row.id), isDirectory: row.entry.isDirectory)
-      }
-    }
-    .onKeyPress(.return) { act { activate($0) } }
-    .onKeyPress(.rightArrow) { act { if $0.entry.isDirectory, !$0.expanded { activate($0) } } }
-    .onKeyPress(.leftArrow) {
-      act { row in
-        if row.expanded {
-          activate(row)
-        } else {
-          let parent = (row.id as NSString).deletingLastPathComponent
-          if !parent.isEmpty { selection = parent }
-        }
-      }
-    }
+  private func move(_ step: Int) -> KeyPress.Result {
+    guard !rows.isEmpty else { return .ignored }
+    let index = rows.firstIndex { $0.id == files.selection }.map { $0 + step } ?? 0
+    if rows.indices.contains(index) { files.selection = rows[index].id }
+    return .handled
   }
 
   private func act(_ run: (FilesModel.Row) -> Void) -> KeyPress.Result {
-    guard let row = files.rows.first(where: { $0.id == selection }) else { return .ignored }
+    guard let row = rows.first(where: { $0.id == files.selection }) else { return .ignored }
     run(row)
     return .handled
   }
 
-  private func activate(_ row: FilesModel.Row) {
-    selection = row.id
+  private func activate(_ row: FilesModel.Row, kept: Bool = false) {
     if row.entry.isDirectory {
+      files.selection = row.id
       Task { await files.toggle(row.entry) }
     } else {
-      files.open(FileTarget(source: .workspace(row.id)))
+      files.open(FileTarget(source: .workspace(row.id)), asPreview: !kept)
     }
-  }
-
-  private func hint(_ title: String, _ command: String) -> String {
-    Shortcuts.shared.label(command).map { "\(title) (\($0))" } ?? title
   }
 }
 
 private struct FileRow: View {
   let row: FilesModel.Row
-  let change: SourceControlModel.File?
+  let selected: Bool
+  let focused: Bool
+  let activate: () -> Void
+  @State private var hovering = false
 
   var body: some View {
-    HStack(spacing: Zoom.px(5)) {
-      Icon(.chevronRight, size: 12).foregroundStyle(Theme.mutedForeground)
-        .rotationEffect(.degrees(row.expanded ? 90 : 0))
-        .opacity(row.entry.isDirectory ? 1 : 0)
-        .frame(width: Zoom.px(10))
-        .accessibilityHidden(true)
-      FileTypeIcon(path: row.entry.name, directory: row.entry.isDirectory).accessibilityHidden(true)
-      Text(row.entry.name).font(Theme.Text.sm).lineLimit(1).truncationMode(.middle)
-        .foregroundStyle(row.changed ? Theme.warning : Theme.foreground)
-      Spacer(minLength: 0)
-      if let change {
-        HStack(spacing: Zoom.px(4)) {
-          if change.insertions > 0 { Text("+\(change.insertions)").foregroundStyle(Theme.success) }
-          if change.deletions > 0 { Text("−\(change.deletions)").foregroundStyle(Theme.error) }
+    Button(action: activate) {
+      HStack(spacing: Zoom.px(4.8)) {
+        Group {
+          if row.entry.isDirectory {
+            Icon(row.expanded ? .chevronDown : .chevronRight, size: 16).foregroundStyle(Theme.mutedForeground)
+          } else {
+            FileTypeIcon(path: row.entry.name)
+          }
         }
-        .font(Theme.Text.xs2).monospacedDigit()
+        .accessibilityHidden(true)
+        Text(row.entry.name).textStyle(.xs).lineLimit(1).truncationMode(.middle)
+          .foregroundStyle(row.entry.ignored ? Theme.mutedForeground : Theme.foreground)
+        Spacer(minLength: 0)
       }
+      .padding(.leading, Zoom.px(6.4) + CGFloat(row.depth) * Zoom.px(18.7)).padding(.trailing, Zoom.px(6))
+      .frame(height: Zoom.px(24))
+      .background(alignment: .leading) {
+        // One line under each open folder's chevron.
+        ForEach(0..<row.depth, id: \.self) { level in
+          Rectangle().fill(Theme.mutedForeground.opacity(0.25)).frame(width: Zoom.px(1))
+            .offset(x: Zoom.px(13.6) + CGFloat(level) * Zoom.px(18.7))
+        }
+      }
+      .background(
+        selected ? Theme.foreground.opacity(0.12) : hovering ? Theme.foreground.opacity(0.07) : .clear, in: rounded(Theme.Radius.md))
+      .overlay { if focused { rounded(Theme.Radius.md).strokeBorder(Theme.ring, lineWidth: Zoom.px(1)) } }
     }
-    .padding(.leading, CGFloat(row.depth) * Zoom.px(14))
-    .opacity(row.entry.ignored ? 0.5 : 1)
-    .help(row.id)
-    .accessibilityElement(children: .ignore)
+    .buttonStyle(.webBare)
+    .onHover { hovering = $0 }
     .accessibilityLabel(row.entry.name)
-    .accessibilityValue(
-      [row.entry.isDirectory ? (row.expanded ? "Folder, expanded" : "Folder, collapsed") : nil, row.changed ? "Changed" : nil]
-        .compactMap { $0 }.joined(separator: ", "))
-    .accessibilityAddTraits(.isButton)
+    .accessibilityValue(row.entry.isDirectory ? (row.expanded ? "Folder, expanded" : "Folder, collapsed") : "")
+    .accessibilityAddTraits(selected ? .isSelected : [])
   }
 }

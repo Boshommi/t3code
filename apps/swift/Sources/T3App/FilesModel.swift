@@ -78,19 +78,22 @@ final class FilesModel {
   private(set) var loadedRoot = false
   private(set) var truncated = false
   var error: String?
-  /// A finished action worth a line in the panel, e.g. a saved download.
-  var saved: URL?
   private(set) var expanded: Set<String> = []
   private(set) var changes: [String: SourceControlModel.File] = [:]
-  private(set) var documents: [FileDocument] = []
-  /// The open file on show; nil shows the tree.
-  var selected: FileSource?
+  @ObservationIgnored private var documents: [FileSource: FileDocument] = [:]
+  /// What the search field holds, and the rows it found; nil shows the tree.
+  private(set) var found: [Row]?
+  private(set) var foundMore = false
+  private(set) var searching = false
+  /// The row in the tree the keyboard moves.
+  var selection: String?
 
   @ObservationIgnored private var children: [String: [Entry]] = [:]
   @ObservationIgnored private var changedFolders: Set<String> = []
-  @ObservationIgnored private var closed: [FileSource] = []
+  let panel: RightPanelModel
 
-  init(connection: RpcConnection, threadId: String, cwd: String, editors: [String]) {
+  init(connection: RpcConnection, threadId: String, cwd: String, editors: [String], panel: RightPanelModel) {
+    self.panel = panel
     self.connection = connection
     self.threadId = threadId
     self.cwd = cwd
@@ -98,7 +101,6 @@ final class FilesModel {
     isLocal = connection.isLocal
   }
 
-  var current: FileDocument? { documents.first { $0.source == selected } }
   var projectName: String { (cwd as NSString).lastPathComponent }
 
   // MARK: Tree
@@ -137,7 +139,7 @@ final class FilesModel {
       }
     }
     if moved { await refresh() } else { flatten() }
-    for document in documents where document.source.path.map(edited.contains) == true { await document.load() }
+    for document in documents.values where document.source.path.map(edited.contains) == true { await document.refresh() }
   }
 
   func refresh() async {
@@ -195,6 +197,40 @@ final class FilesModel {
     flatten()
   }
 
+  /// Opens the folders on show, like the web's button: those below them stay closed.
+  func expandAll() async {
+    for row in rows where row.entry.isDirectory && !row.entry.ignored {
+      expanded.insert(row.id)
+      if children[row.id] == nil { await list(row.id) }
+    }
+    flatten()
+  }
+
+  /// The children of a folder for the breadcrumb menus.
+  func entries(in folder: String) async -> [Entry]? {
+    if children[folder] == nil { await list(folder) }
+    return children[folder]
+  }
+
+  /// `projects.searchEntries`, shown as a flat list under the search field.
+  func search(_ query: String) async {
+    guard !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+      (found, foundMore, searching) = (nil, false, false)
+      return
+    }
+    searching = true
+    try? await Task.sleep(for: .milliseconds(120))
+    guard !Task.isCancelled else { return }
+    let result = try? await connection.call("projects.searchEntries", payload: FilePayloads.search(cwd: cwd, query: query))
+    guard !Task.isCancelled else { return }
+    found = (result?["entries"]?.array ?? []).compactMap { entry in
+      guard let path = entry["path"]?.string else { return nil }
+      return Row(entry: Entry(path: path, isDirectory: false, ignored: false), depth: 0, expanded: false, changed: false)
+    }
+    foundMore = result?["truncated"]?.bool == true
+    searching = false
+  }
+
   /// Opens every folder on the way to `path`, so its row exists.
   func reveal(_ path: String) async {
     guard !path.hasPrefix("/") else { return }
@@ -213,42 +249,39 @@ final class FilesModel {
 
   /// A link to a folder opens the tree at it.
   func showFolder(_ path: String) async {
-    if documents.contains(where: { $0.source == .workspace(path) }) { close(.workspace(path)) }
-    closed.removeAll { $0 == .workspace(path) }
-    guard !path.hasPrefix("/") else {
-      if path != cwd { error = "The folder is outside this workspace." }
-      return
-    }
-    selected = nil
+    let source = FileSource.workspace(path)
+    guard !path.hasPrefix("/") || path == cwd else { return }
+    close(source)
+    panel.open(.files)
+    panel.remove([.file(source)])
     await reveal(path + "/")
+    selection = path
   }
 
   // MARK: Open files
 
-  func open(_ target: FileTarget) {
-    let document: FileDocument
-    if let existing = documents.first(where: { $0.source == target.source }) {
-      document = existing
-    } else {
-      document = FileDocument(source: target.source, files: self)
-      documents.append(document)
-      Task { await document.load() }
-    }
+  /// The document behind a tab, made when the tab first shows.
+  func document(_ source: FileSource) -> FileDocument {
+    if let existing = documents[source] { return existing }
+    let document = FileDocument(source: source, files: self)
+    documents[source] = document
+    Task { await document.load() }
+    return document
+  }
+
+  /// `asPreview`: a single click in the tree, whose tab the next click reuses.
+  func open(_ target: FileTarget, asPreview: Bool = false) {
+    let document = document(target.source)
     if let lines = target.lines { document.reveal(lines) }
-    selected = target.source
+    let replaced = asPreview ? panel.preview : nil
+    panel.open(.file(target.source), asPreview: asPreview)
+    if case .file(let source)? = replaced, source != target.source { close(source) }
+    selection = target.source.path
+    if let path = target.source.path { Task { await reveal(path) } }
   }
 
   func close(_ source: FileSource) {
-    guard let index = documents.firstIndex(where: { $0.source == source }) else { return }
-    documents.remove(at: index).discard()
-    closed.append(source)
-    if selected == source { selected = documents.isEmpty ? nil : documents[min(index, documents.count - 1)].source }
-  }
-
-  func reopenClosed() -> Bool {
-    guard let source = closed.popLast() else { return false }
-    open(FileTarget(source: source))
-    return true
+    documents.removeValue(forKey: source)?.close()
   }
 
   // MARK: Actions
@@ -272,7 +305,7 @@ final class FilesModel {
     Task {
       do {
         _ = try await connection.call("shell.openInEditor", payload: FilePayloads.openInEditor(path: place, editor: editor, reveal: finder))
-      } catch { self.error = Self.describe(error) }
+      } catch { WebToasts.show(.error, "Unable to open file", description: Self.describe(error)) }
     }
   }
 
@@ -291,8 +324,10 @@ final class FilesModel {
         } else {
           try FileManager.default.moveItem(at: bytes, to: destination)
         }
-        saved = destination
-      } catch { self.error = Self.describe(error) }
+        WebToasts.show(
+          .success, "Saved \(destination.lastPathComponent)",
+          actions: [.init("Reveal") { NSWorkspace.shared.activateFileViewerSelecting([destination]) }])
+      } catch { WebToasts.show(.error, "Could not save file", description: Self.describe(error)) }
     }
   }
 
@@ -380,19 +415,97 @@ final class FileDocument: Identifiable {
   /// The lines the user has selected, and their text.
   var selection: (lines: ClosedRange<Int>, code: String)?
   /// Shows a markdown or CSV file's source instead of its rendering.
-  var showsSource = false
+  var showsSource: Bool
+  /// Unsaved edits, or the file changed under them.
+  private(set) var pending = false
+  private(set) var changedOnDisk = false
+  /// The text as edited, which reloads leave alone until it is saved.
+  @ObservationIgnored private var draft: String?
+  /// What the server is known to hold.
+  @ObservationIgnored private var stored: String?
+  @ObservationIgnored private var saving: Task<Void, Never>?
   @ObservationIgnored private weak var files: FilesModel?
   @ObservationIgnored private var temporary: URL?
 
   init(source: FileSource, files: FilesModel) {
     self.source = source
     self.files = files
-    kind = FileKind(name: source.name, mimeType: source.mimeType)
+    let kind = FileKind(name: source.name, mimeType: source.mimeType)
+    self.kind = kind
+    showsSource = kind == .markdown && !UserDefaults.standard.bool(forKey: "renderMarkdown")
   }
 
   func reveal(_ lines: ClosedRange<Int>) {
     reveal = Reveal(lines: lines, serial: (reveal?.serial ?? 0) + 1)
     showsSource = true
+  }
+
+  /// The text can be edited in place: a whole file inside the workspace.
+  var isEditable: Bool {
+    guard case .text(_, complete: true) = content, case .workspace(let path) = source, !path.hasPrefix("/") else { return false }
+    return stored != nil
+  }
+
+  /// Edits are saved half a second after the last one (fileSaveSessions.ts).
+  func edit(_ text: String) {
+    guard text != stored || draft != nil else { return }
+    draft = text
+    pending = true
+    guard !changedOnDisk else { return }
+    saving?.cancel()
+    saving = Task { [weak self] in
+      try? await Task.sleep(for: .milliseconds(500))
+      if !Task.isCancelled { await self?.save() }
+    }
+  }
+
+  /// `overwrite` replaces what another program wrote meanwhile.
+  func save(overwrite: Bool = false) async {
+    guard let draft, let files, case .workspace(let path) = source else { return }
+    let known = overwrite ? nil : stored
+    // Not the debounce task itself: closing the file must not cut a write short.
+    let write = Task { [connection = files.connection, cwd = files.cwd] in
+      try await connection.call("projects.writeFile", payload: FilePayloads.write(cwd: cwd, path: path, contents: draft, replacing: known))
+    }
+    do {
+      _ = try await write.value
+      stored = draft
+      changedOnDisk = false
+      if self.draft == draft {
+        self.draft = nil
+        pending = false
+        content = .text(draft, complete: true)
+      } else {
+        edit(self.draft ?? draft)
+      }
+    } catch RpcError.failure(let cause) where cause.serialized().contains("changed_on_disk") {
+      changedOnDisk = true
+    } catch {
+      WebToasts.show(.error, "Could not save file", description: FilesModel.describe(error))
+    }
+  }
+
+  func dropDraft() async {
+    draft = nil
+    (pending, changedOnDisk) = (false, false)
+    await load()
+  }
+
+  /// Writes what is left to write, then forgets the temporary copy.
+  func close() {
+    saving?.cancel()
+    if pending, !changedOnDisk { Task { await save() } }
+    discard()
+  }
+
+  /// The file changed on disk; its own unsaved edits stay.
+  func refresh() async { if draft == nil { await load() } }
+
+  /// The words on show, for Copy contents.
+  var text: String? {
+    if let draft { return draft }
+    if case .text(let text, _) = content { return text }
+    return nil
   }
 
   func load(fetchRemote: Bool = false) async {
@@ -414,7 +527,11 @@ final class FileDocument: Identifiable {
       do {
         let result = try await files.connection.call("projects.readFile", payload: FilePayloads.read(cwd: files.cwd, path: path))
         if result["truncated"]?.bool != true {
-          content = .text(result["contents"]?.string ?? "", complete: true)
+          let text = result["contents"]?.string ?? ""
+          // Our own save comes back as a change: the view keeps its caret.
+          if text == stored, case .text = content { version -= 1 }
+          stored = text
+          content = .text(text, complete: true)
           return
         }
       } catch RpcError.failure(let cause) where cause.serialized().contains("\"binary_file\"") {

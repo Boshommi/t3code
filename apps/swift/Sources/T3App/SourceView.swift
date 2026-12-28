@@ -2,7 +2,7 @@ import AppKit
 import SwiftUI
 import T3Core
 
-/// Read-only source with line numbers. TextKit 1 with non-contiguous layout
+/// Source with line numbers, edited in place where the file allows it. TextKit 1 with non-contiguous layout
 /// lays out only what is on screen, so a long file opens as fast as a short one.
 struct SourceView: NSViewRepresentable {
   let document: FileDocument
@@ -20,13 +20,18 @@ struct SourceView: NSViewRepresentable {
     let container = NSTextContainer(size: NSSize(width: CGFloat.greatestFiniteMagnitude, height: .greatestFiniteMagnitude))
     layout.addTextContainer(container)
     let view = SourceTextView(frame: .zero, textContainer: container)
-    view.isEditable = false
     view.isSelectable = true
+    view.allowsUndo = true
+    view.isAutomaticQuoteSubstitutionEnabled = false
+    view.isAutomaticDashSubstitutionEnabled = false
+    view.isAutomaticTextReplacementEnabled = false
+    view.isAutomaticSpellingCorrectionEnabled = false
+    view.isContinuousSpellCheckingEnabled = false
+    view.isGrammarCheckingEnabled = false
     view.isRichText = false
     view.usesFindBar = true
     view.isIncrementalSearchingEnabled = true
-    view.drawsBackground = false
-    view.textContainerInset = NSSize(width: 4, height: 8)
+    container.lineFragmentPadding = 0
     view.minSize = .zero
     view.maxSize = NSSize(width: CGFloat.greatestFiniteMagnitude, height: .greatestFiniteMagnitude)
     view.isVerticallyResizable = true
@@ -38,6 +43,7 @@ struct SourceView: NSViewRepresentable {
     scroll.hasVerticalScroller = true
     scroll.hasHorizontalScroller = true
     scroll.autohidesScrollers = true
+    scroll.scrollerStyle = .overlay
     scroll.documentView = view
     let ruler = LineNumberRuler(scrollView: scroll, view: view)
     scroll.verticalRulerView = ruler
@@ -52,8 +58,9 @@ struct SourceView: NSViewRepresentable {
     let coordinator = context.coordinator
     coordinator.document = document
     coordinator.view?.quote = quote
+    coordinator.view?.isEditable = document.isEditable
     coordinator.wrap(wraps, in: scroll)
-    coordinator.show(text, version: document.version, zoom: Zoom.shared.factor, name: document.source.name)
+    coordinator.show(text, version: document.version, look: "\(ThemeStore.shared.look) \(Zoom.shared.factor)", name: document.source.name)
     coordinator.reveal(document.reveal)
   }
 
@@ -61,7 +68,7 @@ struct SourceView: NSViewRepresentable {
     weak var view: SourceTextView?
     weak var ruler: LineNumberRuler?
     weak var document: FileDocument?
-    private var shown: (version: Int, zoom: CGFloat)?
+    private var shown: (version: Int, look: String)?
     private var wrapped: Bool?
     private var revealed = 0
     private var highlighting: Task<Void, Never>?
@@ -80,30 +87,67 @@ struct SourceView: NSViewRepresentable {
       ruler?.needsDisplay = true
     }
 
-    func show(_ text: String, version: Int, zoom: CGFloat, name: String) {
-      guard let view, let storage = view.textStorage, shown?.version != version || shown?.zoom != zoom else { return }
+    func show(_ text: String, version: Int, look: String, name: String) {
+      guard let view, let storage = view.textStorage, shown?.version != version || shown?.look != look else { return }
+      // A save hands back what is already on screen, with the caret in it.
+      if shown?.look == look, storage.string == text {
+        shown = (version, look)
+        return
+      }
+      let selected = view.selectedRange()
       let origin = view.enclosingScrollView?.contentView.bounds.origin
       let reload = shown != nil
-      shown = (version, zoom)
-      let font = FontSettings.shared.nsFont(Zoom.px(12), mono: true)
+      shown = (version, look)
+      let size = FontSettings.shared.codeSize
+      let font = FontSettings.shared.nsFont(Zoom.px(size), mono: true)
+      let column = ("0" as NSString).size(withAttributes: [.font: font]).width
+      let line = Zoom.px((size * 20 / 13).rounded())
       let paragraph = NSMutableParagraphStyle()
       paragraph.tabStops = []
-      paragraph.defaultTabInterval = font.maximumAdvancement.width * 4
-      storage.setAttributedString(
-        NSAttributedString(
-          string: text, attributes: [.font: font, .foregroundColor: Theme.ns(.foreground), .paragraphStyle: paragraph]))
-      ruler?.setText(text, font: .monospacedDigitSystemFont(ofSize: Zoom.px(11), weight: .regular))
-      if reload, let origin { view.scroll(origin) }
+      paragraph.defaultTabInterval = column * 2
+      paragraph.minimumLineHeight = line
+      paragraph.maximumLineHeight = line
+      let ascent = font.ascender.rounded()
+      let baseline = ascent + ((line - ascent + font.descender.rounded()) / 2).rounded(.down)
+      let attributes: [NSAttributedString.Key: Any] = [
+        .font: font, .foregroundColor: Theme.ns(.codeForeground), .paragraphStyle: paragraph,
+        .baselineOffset: line - baseline + font.descender,
+      ]
+      view.typingAttributes = attributes
+      view.textContainerInset = NSSize(width: Zoom.px(1) + column, height: Zoom.px(8))
+      view.backgroundColor = Theme.ns(.code)
+      view.insertionPointColor = Theme.ns(.codeCaret)
+      view.selectedTextAttributes = [.backgroundColor: Theme.ns(.primary).opacity(0.3)]
+      storage.setAttributedString(NSAttributedString(string: text, attributes: attributes))
+      ruler?.setText(text, font: font, column: column)
+      if reload, let origin {
+        view.setSelectedRange(NSRange(location: min(selected.location, storage.length), length: 0))
+        view.scroll(origin)
+      }
+      highlight(name)
+    }
 
+    func textDidChange(_ notification: Notification) {
+      guard let view, let document else { return }
+      document.edit(view.string)
+      ruler?.setText(view.string)
+      highlight(document.source.name, after: .milliseconds(250))
+    }
+
+    private func highlight(_ name: String, after delay: Duration? = nil) {
       highlighting?.cancel()
-      guard text.utf8.count <= Self.highlightLimit else { return }
+      guard let text = view?.string, text.utf8.count <= Self.highlightLimit else { return }
       let language = Self.language(name)
       highlighting = Task { [weak self] in
-        let work = Task.detached(priority: .userInitiated) { Self.ranges(text, language: language) }
-        let ranges = await work.value
+        if let delay { try? await Task.sleep(for: delay) }
+        guard !Task.isCancelled else { return }
+        let ranges = await Task.detached(priority: .userInitiated) { Self.ranges(text, language: language) }.value
         guard !Task.isCancelled, let self, let storage = self.view?.textStorage, storage.string.utf16.count == text.utf16.count
         else { return }
         storage.beginEditing()
+        if delay != nil {
+          storage.addAttribute(.foregroundColor, value: Theme.ns(.codeForeground), range: NSRange(location: 0, length: storage.length))
+        }
         for (range, kind) in ranges {
           if let color = SyntaxColors.color(kind) { storage.addAttribute(.foregroundColor, value: NSColor(color), range: range) }
         }
@@ -153,6 +197,7 @@ struct SourceView: NSViewRepresentable {
     func textViewDidChangeSelection(_ notification: Notification) {
       guard let view, let ruler, let document else { return }
       ruler.needsDisplay = true
+      view.needsDisplay = true
       let range = view.selectedRange()
       var selection: (lines: ClosedRange<Int>, code: String)?
       if range.length > 0 {
@@ -171,6 +216,42 @@ struct SourceView: NSViewRepresentable {
 final class SourceTextView: NSTextView {
   var quote: () -> Void = {}
 
+  /// The caret's line, tinted while the file can be typed in.
+  var currentLine: NSRect? {
+    guard isEditable, window?.firstResponder === self, selectedRange().length == 0, let layoutManager else { return nil }
+    let at = (string as NSString).lineRange(for: selectedRange())
+    let glyphs = layoutManager.glyphRange(forCharacterRange: at, actualCharacterRange: nil)
+    var rect = glyphs.length == 0 ? layoutManager.extraLineFragmentRect : .null
+    layoutManager.enumerateLineFragments(forGlyphRange: glyphs) { fragment, _, _, _, _ in rect = rect.union(fragment) }
+    guard !rect.isNull, rect.height > 0 else { return nil }
+    return NSRect(x: 0, y: rect.minY + textContainerOrigin.y, width: bounds.width, height: rect.height)
+  }
+
+  override func drawBackground(in rect: NSRect) {
+    super.drawBackground(in: rect)
+    guard let currentLine else { return }
+    Theme.ns(.codeCaretLine).setFill()
+    currentLine.intersection(rect).fill()
+  }
+
+  override func drawInsertionPoint(in rect: NSRect, color: NSColor, turnedOn flag: Bool) {
+    var rect = rect
+    rect.size.width = Zoom.px(2)
+    super.drawInsertionPoint(in: rect, color: color, turnedOn: flag)
+  }
+
+  override func becomeFirstResponder() -> Bool {
+    needsDisplay = true
+    enclosingScrollView?.verticalRulerView?.needsDisplay = true
+    return super.becomeFirstResponder()
+  }
+
+  override func resignFirstResponder() -> Bool {
+    needsDisplay = true
+    enclosingScrollView?.verticalRulerView?.needsDisplay = true
+    return super.resignFirstResponder()
+  }
+
   override func performKeyEquivalent(with event: NSEvent) -> Bool {
     let flags = event.modifierFlags.intersection([.command, .option, .control, .shift])
     if event.keyCode == 5, flags == [.command] || flags == [.command, .shift], FocusedFind.focused(in: window) === self {
@@ -183,11 +264,13 @@ final class SourceTextView: NSTextView {
   override func menu(for event: NSEvent) -> NSMenu? {
     let menu = NSMenu()
     if selectedRange().length > 0 {
+      if isEditable { menu.addItem(withTitle: "Cut", action: #selector(cut(_:)), keyEquivalent: "") }
       menu.addItem(withTitle: "Copy", action: #selector(copy(_:)), keyEquivalent: "")
       let item = menu.addItem(withTitle: "Quote in composer", action: #selector(quoteSelection), keyEquivalent: "")
       item.target = self
       menu.addItem(.separator())
     }
+    if isEditable { menu.addItem(withTitle: "Paste", action: #selector(paste(_:)), keyEquivalent: "") }
     menu.addItem(withTitle: "Select All", action: #selector(selectAll(_:)), keyEquivalent: "")
     return menu
   }
@@ -200,6 +283,7 @@ final class LineNumberRuler: NSRulerView {
   private var starts: [Int] = [0]
   private var length = 0
   private var font = NSFont.monospacedDigitSystemFont(ofSize: 11, weight: .regular)
+  private var column: CGFloat = 8
   private var anchor: Int?
   private weak var text: NSTextView?
 
@@ -219,8 +303,9 @@ final class LineNumberRuler: NSRulerView {
 
   @objc private func redraw() { needsDisplay = true }
 
-  func setText(_ string: String, font: NSFont) {
-    self.font = font
+  /// Without a font only the line starts change.
+  func setText(_ string: String, font: NSFont? = nil, column: CGFloat = 0) {
+    if let font { (self.font, self.column) = (font, column) }
     starts = [0]
     var unit = 0
     var previous: UInt16 = 0
@@ -234,8 +319,8 @@ final class LineNumberRuler: NSRulerView {
       previous = value
     }
     length = unit
-    let digits = String(repeating: "8", count: max(3, String(starts.count).count))
-    ruleThickness = ceil((digits as NSString).size(withAttributes: [.font: font]).width) + 18
+    let thickness = (CGFloat(max(2, String(starts.count).count) + 3) * self.column).rounded(.down) + Zoom.px(2)
+    if thickness != ruleThickness { ruleThickness = thickness }
     needsDisplay = true
   }
 
@@ -266,6 +351,14 @@ final class LineNumberRuler: NSRulerView {
     let selection = text.selectedRange()
     let selected = selection.length > 0 ? line(at: selection.location)...line(at: selection.upperBound - 1) : nil
     let offset = convert(NSPoint.zero, from: text).y + text.textContainerOrigin.y
+    Theme.ns(.code).setFill()
+    let top = convert(NSPoint.zero, from: text).y
+    NSRect(x: 0, y: top, width: bounds.width, height: text.frame.height).intersection(bounds).fill()
+    if let current = (text as? SourceTextView)?.currentLine {
+      Theme.ns(.codeCaretLine).setFill()
+      NSRect(x: 0, y: current.minY + top, width: bounds.width - Zoom.px(2), height: current.height).fill()
+    }
+    let caret = (text as? SourceTextView)?.currentLine == nil ? nil : line(at: selection.location)
     var number = line(at: characters.location)
     while number <= starts.count {
       let start = starts[number - 1]
@@ -280,12 +373,11 @@ final class LineNumberRuler: NSRulerView {
       let label = "\(number)" as NSString
       let current = selected?.contains(number) == true
       let attributes: [NSAttributedString.Key: Any] = [
-        .font: font, .foregroundColor: NSColor(current ? Theme.foreground : Theme.mutedForeground.opacity(0.7)),
+        .font: font, .foregroundColor: number == caret ? Theme.ns(.diffSelectionText) : current ? Theme.ns(.codeForeground) : Theme.ns(.codeForeground).opacity(0.65),
       ]
       let size = label.size(withAttributes: attributes)
-      label.draw(
-        at: NSPoint(x: bounds.width - size.width - 8, y: fragment.minY + offset + (fragment.height - size.height) / 2),
-        withAttributes: attributes)
+      let height = min(fragment.height, Zoom.px((FontSettings.shared.codeSize * 20 / 13).rounded()))
+      label.draw(at: NSPoint(x: bounds.width - size.width - Zoom.px(2) - column, y: fragment.minY + offset + (height - size.height) / 2), withAttributes: attributes)
       number += 1
     }
   }

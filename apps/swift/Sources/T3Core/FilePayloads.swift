@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 
 /// Files panel, viewer and terminal RPC inputs (packages/contracts/src/project.ts,
@@ -29,6 +30,18 @@ public enum FilePayloads {
 
   /// At most 1 MB of text comes back, with `truncated` set for a longer file.
   public static func read(cwd: String, path: String) -> JSON { ["cwd": .string(cwd), "relativePath": .string(path)] }
+
+  /// `replacing` names the text this write may replace (`fileContentRevision`); without it any text goes.
+  public static func write(cwd: String, path: String, contents: String, replacing: String? = nil) -> JSON {
+    var input: [String: JSON] = ["cwd": .string(cwd), "relativePath": .string(path), "contents": .string(contents)]
+    if let replacing { input["ifRevisions"] = [.string(revision(replacing))] }
+    return .object(input)
+  }
+
+  static func revision(_ contents: String) -> String {
+    let hash = SHA256.hash(data: Data(contents.utf8)).map { String(format: "%02x", $0) }.joined()
+    return "\(contents.utf16.count):\(hash)"
+  }
 
   /// A URL for any host file's bytes (useFileUrl.ts).
   public static func bytesURL(cwd: String, path: String) -> JSON {
@@ -69,6 +82,8 @@ public enum FilePayloads {
     ("projects.searchContents", searchContents(cwd: "/repo", query: " x", caseSensitive: true, wholeWord: false, regex: true)),
     ("projects.searchContents", searchContents(cwd: "/repo", query: String(repeating: "é👍", count: 300), caseSensitive: false, wholeWord: true, regex: false)),
     ("projects.readFile", read(cwd: "/repo", path: "src/a.ts")),
+    ("projects.writeFile", write(cwd: "/repo", path: "src/a.ts", contents: "")),
+    ("projects.writeFile", write(cwd: "/repo", path: "src/a.ts", contents: "b\n", replacing: "a\n")),
     ("assets.createUrl", bytesURL(cwd: "/repo", path: "/repo/src/a.ts")),
     ("assets.createUrl", inlineURL(cwd: "/repo", path: "/repo/index.html")),
     ("assets.createUrl", attachmentURL(id: "attachment-1", name: "report.pdf", mimeType: "application/pdf")),
