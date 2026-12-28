@@ -512,7 +512,7 @@ private struct ProviderEnableControl: View {
       WebSwitch(
         isOn: Binding(get: { enablement.switchedOn }, set: { set($0) }), label: "Enable \(row.name)", mixed: enablement.mixed
       )
-      .disabled(locked)
+      .disabled(locked || row.driver == "grok")
     }
   }
 

@@ -475,7 +475,7 @@ private struct LimitDetails: View {
           Text(account.displayName ?? ProviderDriver.label(account.driver) ?? account.driver).textStyle(.sm, .medium).lineLimit(1)
         }
         .foregroundStyle(Theme.foreground)
-        if let email = account.email { RedactedEmail(value: email) }
+        if let email = account.email { RedactedText(email) }
       }
       if account.plan != nil || place != nil {
         group {

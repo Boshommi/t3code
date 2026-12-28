@@ -480,10 +480,10 @@ struct T3ConnectDialog: View {
   private func row(_ row: T3Connect.Row) -> some View {
     let added = connect.isConnected(row.environment, state: state)
     return HStack(spacing: Zoom.px(12)) {
-      Circle().fill(added ? Theme.success : color(row.availability)).frame(width: Zoom.px(8), height: Zoom.px(8)).accessibilityHidden(true)
+      Circle().fill(added ? Theme.success : row.availability.color).frame(width: Zoom.px(8), height: Zoom.px(8)).accessibilityHidden(true)
       VStack(alignment: .leading, spacing: 0) {
         Text(row.environment.label).textStyle(.sm, .medium).lineLimit(1)
-        Text(added ? "T3 Connect" : "T3 Connect · Not added · \(statusLine(row.availability))").textStyle(.xs)
+        Text(added ? "T3 Connect" : "T3 Connect · Not added · \(row.availability.text)").textStyle(.xs)
           .foregroundStyle(Theme.mutedForeground).lineLimit(1)
       }
       Spacer(minLength: 0)
@@ -498,9 +498,11 @@ struct T3ConnectDialog: View {
     .padding(.horizontal, Zoom.px(12)).padding(.vertical, Zoom.px(10))
     .outline(Theme.border, radius: Theme.Radius.lg)
   }
+}
 
-  private func color(_ availability: T3Connect.Availability) -> Color {
-    switch availability {
+extension T3Connect.Availability {
+  var color: Color {
+    switch self {
     case .checking: Theme.warning
     case .online: Theme.success
     case .offline: Theme.mutedForeground.opacity(0.35)
@@ -508,8 +510,8 @@ struct T3ConnectDialog: View {
     }
   }
 
-  private func statusLine(_ availability: T3Connect.Availability) -> String {
-    switch availability {
+  var text: String {
+    switch self {
     case .checking: "Checking relay status…"
     case .online: "Relay online"
     case .offline: "Relay offline"

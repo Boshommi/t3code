@@ -328,41 +328,6 @@ private struct AddEnvironmentDialogs: ViewModifier {
   }
 }
 
-struct ServerSettingsView: View {
-  let model: AppModel
-  let state: AppState
-  @State private var confirmingForget = false
-
-  var body: some View {
-    SettingsSection("Server") {
-      SettingsRow("Name") { value(model.config["environment"]?["label"]?.string) }
-      SettingsRow("Version") { value(model.config["environment"]?["serverVersion"]?.string) }
-      SettingsRow("Working directory") { value(model.config["cwd"]?.string) }
-      SettingsRow("Connection") {
-        switch model.phase {
-        case .live: Text("Connected").font(Theme.Text.sm).foregroundStyle(Theme.success)
-        case .connecting: value("Connecting…")
-        case .needsPairing: value("Not paired")
-        case .failed(let message): Text(message).font(Theme.Text.sm).foregroundStyle(Theme.error)
-        }
-      }
-      SettingsRow("Forget this server", description: "The saved credential is removed. You will need a new pairing link to reconnect.") {
-        Button("Forget…", role: .destructive) { confirmingForget = true }.controlSize(.small)
-      }
-    }
-    .confirmationDialog("Forget this server?", isPresented: $confirmingForget) {
-      Button("Forget", role: .destructive) { state.remove(model) }
-    } message: {
-      Text("The saved credential is removed. You will need a new pairing link to reconnect.")
-    }
-  }
-
-  private func value(_ text: String?) -> some View {
-    Text(text ?? "—").font(Theme.Text.sm).foregroundStyle(Theme.mutedForeground).textSelection(.enabled).lineLimit(1)
-      .truncationMode(.middle)
-  }
-}
-
 extension Notification.Name {
   static let showPullRequests = Notification.Name("T3ShowPullRequests")
   static let addProject = Notification.Name("T3AddProject")

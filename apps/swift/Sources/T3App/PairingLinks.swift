@@ -80,7 +80,7 @@ struct PairingLinkDialog: View {
 
   private func shares(_ place: AccessPlace, _ code: String) -> [PairingShare] {
     guard let model = state.environment(place.environment.id) else { return [] }
-    let tunnel = access.tunnelActive(model) ? access.connect[model.key]?["endpoint"]?["httpBaseUrl"]?.string.flatMap { URL(string: $0)?.host() } : nil
+    let tunnel = access.tunnelActive(model) ? access.connect[model.key]?["tunnelHostname"]?.string : nil
     return PairingShare.options(
       base: model.server.httpBase, viaConnect: model.lease != nil, direct: model.config["directEndpoints"], tunnelHostname: tunnel, credential: code)
   }
@@ -240,7 +240,7 @@ private struct ScopeRow: View {
 
   var body: some View {
     HStack(alignment: .top, spacing: Zoom.px(12)) {
-      WebCheckbox(isOn: Binding(get: { on }, set: set)).accessibilityLabel(option.title).padding(.top, Zoom.px(2))
+      WebCheckbox(isOn: Binding(get: { on }, set: { set($0) })).accessibilityLabel(option.title).padding(.top, Zoom.px(2))
       VStack(alignment: .leading, spacing: 0) {
         Text(option.title).textStyle(.xs, .medium).foregroundStyle(Theme.foreground)
         Text(option.detail).textStyle(.xs.leading(16.5)).foregroundStyle(Theme.mutedForeground)

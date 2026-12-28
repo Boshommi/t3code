@@ -499,10 +499,7 @@ private struct SettingsPageView: View {
     case .sourceControl: SourceControlSettingsView(scope: scope)
     case .worktrees: WorktreesSettingsView(scope: scope)
     case .maintenance: MaintenanceSettingsView(scope: scope)
-    case .connections:
-      ConnectionsSettingsView(state: state, model: model)
-      LocalServerSettingsView(backend: state.localBackend)
-      ServerSettingsView(model: model, state: state)
+    case .connections: EnvironmentsSettingsView(state: state)
     case .access: AccessSettingsView(state: state)
     case .secrets: SecretsSettingsView(scope: scope)
     case .about: AboutSettingsView(state: state)

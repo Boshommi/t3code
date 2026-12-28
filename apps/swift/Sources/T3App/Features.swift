@@ -136,13 +136,6 @@ struct ComposerSettings: Equatable {
   var runtimeMode: String
   var interactionMode: String
 
-  static let runtimeModes: [(id: String, label: String)] = [
-    ("approval-required", "Ask for approval"),
-    ("auto-accept-edits", "Auto-accept edits"),
-    ("auto", "Auto"),
-    ("full-access", "Full access"),
-  ]
-
   var instanceId: String { modelSelection["instanceId"]?.string ?? "" }
   var model: String { modelSelection["model"]?.string ?? "" }
 

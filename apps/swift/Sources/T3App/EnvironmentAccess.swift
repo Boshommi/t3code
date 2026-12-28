@@ -74,16 +74,23 @@ struct EnvironmentAccessSection: View {
 
   /// `LocalEnvironmentMcpUrlRow`. Agents elsewhere need https, so a plain network address is not offered.
   private var mcpURL: SettingsRow<EmptyView, WebButton>? {
-    let tunnel = access.tunnelActive(model) ? access.connect[model.key]?["endpoint"]?["httpBaseUrl"]?.string.flatMap(URL.init) : nil
+    let tunnel = access.tunnelActive(model) ? access.connect[model.key]?["tunnelHostname"]?.string.flatMap { URL(string: "https://\($0)") } : nil
     let base = tunnel ?? model.server.httpBase
     let url = base.appending(path: "mcp").absoluteString
     let loopback = PairingShare.isLoopback(base.host() ?? "")
     guard loopback || base.scheme == "https" else { return nil }
-    let reader = loopback ? "an agent running on this machine" : tunnel != nil ? "a hosted agent, such as ChatGPT" : "an agent that can reach this environment"
-    return SettingsRow("MCP URL", description: "Give this URL to \(reader): \(url)") {
+    let reach = tunnel == nil ? nil : access.connect[model.key]?["reachability"]?["status"]?.string
+    let hosted = "Give this URL to a hosted agent, such as ChatGPT:"
+    let lead = switch reach {
+    case "reachable": "Tunnel connected. \(hosted)"
+    case "unreachable": "T3 Connect is unreachable right now, so a hosted agent can use this URL after the tunnel recovers:"
+    default:
+      tunnel != nil
+        ? hosted : loopback ? "Give this URL to an agent running on this machine:" : "Give this URL to an agent that can reach this environment:"
+    }
+    return SettingsRow("MCP URL", description: "\(lead) \(url)") {
       WebButton("Copy", variant: .outline, size: .sm) {
-        copyToPasteboard(url)
-        WebToasts.show(.success, "MCP URL copied")
+        EnvironmentMenuItems.copyMcpUrl(url)
       }
     }
   }
@@ -222,9 +229,9 @@ private struct ConnectRows: View {
       SettingsRow("T3 Connect", description: description(on, revoked: state["linkRevoked"]?.bool == true, status)) {
         if on, status == "unreachable", let reach {
           ConnectProblem(reachability: reach)
-        } else if on, let connections = reach?["connections"]?.int {
-          let kind = reach?["protocol"]?.string?.uppercased()
-          Text((["Tunnel connected", "\(connections) connection\(connections == 1 ? "" : "s")"] + [kind].compactMap { $0 }).joined(separator: " · "))
+        } else if on, status == "reachable" {
+          let connections = reach?["readyConnections"]?.int.map { "\($0) connection\($0 == 1 ? "" : "s")" }
+          Text(["Tunnel connected", connections, reach?["protocol"]?.string?.uppercased()].compactMap { $0 }.joined(separator: " · "))
         }
       } control: {}
       if on {
@@ -284,7 +291,11 @@ private struct ConnectRows: View {
       if let failure = await access.setHoldsWebhooks(on, model) {
         WebToasts.show(.error, "The settings could not be saved.", description: failure)
       } else {
-        WebToasts.show(.success, on ? "Webhooks held while offline" : "Webhooks no longer held")
+        WebToasts.show(
+          .success, on ? "Webhooks held while offline" : "Webhooks no longer held",
+          description: on
+            ? "T3 Connect keeps webhook requests for up to 24 hours while this environment is offline."
+            : "Requests to an offline environment now fail. Anything already held is still delivered.")
       }
       saving = false
     }
@@ -368,6 +379,11 @@ struct SessionPermissions: View {
     ("server", "Server"), ("cloud", "Cloud VM"), ("linux", "Linux/WSL"), ("desktop", "Desktop"), ("laptop", "Laptop"), ("mac-mini", "Mini PC"),
     ("mac-studio", "Workstation"),
   ]
+
+  static func copyMcpUrl(_ url: String) {
+    copyToPasteboard(url)
+    WebToasts.show(.success, "MCP URL copied", description: "Add it to an agent, e.g. claude mcp add --transport http t3 \(url)")
+  }
 
   /// `EnvironmentIconMenu`
   static func icon(_ model: AppModel) -> WebMenuSub {
