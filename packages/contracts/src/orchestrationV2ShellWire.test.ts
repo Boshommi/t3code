@@ -2,7 +2,7 @@ import { describe, expect, it } from "@effect/vitest";
 import * as DateTime from "effect/DateTime";
 import * as Schema from "effect/Schema";
 
-import { ProjectId, RunId, ThreadId } from "./baseSchemas.ts";
+import { MessageId, ProjectId, RunId, ThreadId } from "./baseSchemas.ts";
 import { OrchestrationProjectShell } from "./orchestrationProject.ts";
 import {
   OrchestrationV2ArchivedShellSnapshot,
@@ -244,6 +244,12 @@ describe("compact shell wire codec", () => {
       updatedAt: t1,
     });
     const project = makeProjectShell(projectA);
+    const latestVisibleMessage = {
+      id: MessageId.make("message:reply"),
+      role: "assistant",
+      text: "Done",
+      updatedAt: t1,
+    } as const;
 
     const streamSnapshot = {
       kind: "snapshot",
@@ -251,7 +257,7 @@ describe("compact shell wire codec", () => {
         schemaVersion: 1,
         snapshotSequence: 12,
         projects: [project],
-        threads: [thread, makeFullThreadShell("thread:stream-2")],
+        threads: [thread, makeFullThreadShell("thread:stream-2", { latestVisibleMessage })],
         archivedThreads: [],
       },
     } as const satisfies OrchestrationV2ShellStreamItem;
@@ -300,6 +306,7 @@ describe("compact shell wire codec", () => {
         itemCount: 5,
         visibleItemCount: 5,
         updatedAt: t1,
+        latestVisibleMessage,
       },
     } as const satisfies OrchestrationV2ShellStreamItem;
     const patchedWire = JSON.parse(JSON.stringify(encodeStreamItem(patched)));

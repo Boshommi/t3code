@@ -71,6 +71,7 @@ import {
 } from "./threadHistoryPaging.ts";
 import { buildBoundedThreadStreamSnapshot } from "./ThreadStream.ts";
 import { PULL_REQUEST_WATCH_CANDIDATE_CONDITION } from "./pullRequestWatch.ts";
+import projectionMessagesPreview from "../persistence/Migrations/192_ProjectionMessagesPreview.ts";
 
 import { layerReaderDatabase, traceSqlRouting } from "../persistence/testkit/SqliteRouting.ts";
 import {
@@ -2262,6 +2263,104 @@ it.effect(
       yield* emitSubagentItem("b", "completed", ThreadId.make("thread:running-subagent-count:b"));
       yield* assertCount(undefined);
     }).pipe(Effect.provide(layerTest)),
+);
+
+it.effect("shells carry the start of the latest finished reply without reading its body", () =>
+  Effect.gen(function* () {
+    const store = yield* ProjectionStore.ProjectionStoreV2;
+    const sql = yield* SqlClient.SqlClient;
+    const threadId = ThreadId.make("thread:reply-preview");
+    const now = yield* DateTime.now;
+    const runs = [1, 2].map((ordinal) =>
+      makeRun(threadId, RunId.make(`run:reply-preview:${ordinal}`), now, {
+        ordinal,
+        userMessageId: MessageId.make(`message:reply-preview:prompt:${ordinal}`),
+        rootNodeId: NodeId.make(`node:reply-preview:${ordinal}`),
+        status: "running",
+      }),
+    );
+    yield* store.apply(
+      threadCreatedEvent(
+        "event:reply-preview:thread",
+        makeThread(threadId, now, {
+          projectId: ProjectId.make("project:reply-preview"),
+          title: "Reply preview",
+        }),
+      ),
+    );
+    for (const run of runs) {
+      yield* store.apply(runEvent(`event:${run.id}:created`, "run.created", run));
+    }
+    let second = 0;
+    const reply = Effect.fnUntraced(function* (
+      id: string,
+      text: string,
+      { streaming = false, ordinal = 1 } = {},
+    ) {
+      second += 1;
+      yield* store.apply(
+        messageUpdatedEvent(
+          `event:reply-preview:${second}`,
+          makeMessage(threadId, MessageId.make(id), DateTime.add(now, { seconds: second }), {
+            role: "assistant",
+            createdBy: "agent",
+            creationSource: "provider",
+            runId: runs[ordinal - 1]!.id,
+            text,
+            streaming,
+          }),
+        ),
+      );
+    });
+    // Point read, list read and the in-memory projection must agree.
+    const shown = Effect.fnUntraced(function* () {
+      const shell = (yield* store.getThreadShell(threadId))?.latestVisibleMessage;
+      const listed = (yield* store.getShellSnapshot()).threads.find((row) => row.id === threadId);
+      const memory = ProjectionStore.threadShellFromProjection(
+        yield* store.getThreadProjection(threadId),
+      );
+      assert.deepEqual(listed?.latestVisibleMessage, shell);
+      assert.deepEqual(memory.latestVisibleMessage, shell);
+      return shell === null || shell === undefined ? null : [shell.id, shell.text];
+    });
+
+    assert.isNull(yield* shown());
+    yield* reply("first", "First\n\n  answer ");
+    assert.deepEqual(yield* shown(), ["first", "First answer"]);
+    yield* reply("second", "Second, still wri", { streaming: true, ordinal: 2 });
+    assert.deepEqual(yield* shown(), ["first", "First answer"]);
+    yield* reply("second", `${"x".repeat(199)}😀 and more`, { ordinal: 2 });
+    assert.deepEqual(yield* shown(), ["second", `${"x".repeat(199)}…`]);
+    yield* reply("empty", " \n", { ordinal: 2 });
+    assert.deepEqual(yield* shown(), ["second", `${"x".repeat(199)}…`]);
+
+    const traced = traceSqlStatements();
+    yield* store.getThreadShell(threadId).pipe(Effect.withTracer(traced.tracer));
+    const plan = yield* queryPlan(
+      traced.statements.find((statement) => statement.includes("latest_visible_message_json")),
+    );
+    assert.include(
+      plan.join("\n"),
+      "USING COVERING INDEX orchestration_v2_projection_messages_visible_preview_idx (thread_id=?)",
+    );
+
+    yield* store.apply(
+      runEvent("event:reply-preview:rolled-back", "run.updated", {
+        ...runs[1]!,
+        status: "rolled_back",
+        completedAt: now,
+      }),
+    );
+    assert.deepEqual(yield* shown(), ["first", "First answer"]);
+
+    // The migration's backfill reaches the same reply on a database that never stored one.
+    yield* sql`DROP INDEX orchestration_v2_projection_messages_visible_preview_idx`;
+    yield* sql`ALTER TABLE orchestration_v2_projection_messages DROP COLUMN preview`;
+    yield* projectionMessagesPreview;
+    assert.deepEqual(yield* shown(), ["first", "First answer"]);
+    yield* projectionMessagesPreview;
+    assert.deepEqual(yield* shown(), ["first", "First answer"]);
+  }).pipe(Effect.provide(layerTest)),
 );
 
 const addOrphanedRecoveryCandidate = Effect.fn("addOrphanedRecoveryCandidate")(function* (

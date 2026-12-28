@@ -88,6 +88,39 @@ describe("fork database upgrade", () => {
     }).pipe(Effect.provide(NodeSqliteClient.layer({ filename: ":memory:" }))),
   );
 
+  it.effect("runs upstream's 70 on a fork database that recorded its message previews there", () =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      yield* seedForkDatabase(67, [
+        [68, "ProjectionThreadSideMessages"],
+        [69, "PromptStash"],
+        [70, "ProjectionMessagesPreview"],
+      ]);
+      yield* sql`ALTER TABLE orchestration_v2_projection_messages ADD COLUMN preview TEXT`;
+      yield* sql`
+        INSERT INTO orchestration_v2_projection_messages (
+          message_id, thread_id, role, streaming, created_at, updated_at, payload_json, preview
+        ) VALUES (
+          'reply', 'thread-1', 'assistant', 0, '2026-10-01', '2026-10-01',
+          '{"text":"Done"}', 'Done'
+        )
+      `;
+
+      const executed = yield* runMigrations();
+
+      assert.deepStrictEqual(
+        executed,
+        migrationManifest.filter(([id]) => id >= 68),
+      );
+      assert.deepStrictEqual(yield* sql`SELECT * FROM peer_environment_links`, []);
+      assert.deepStrictEqual(
+        yield* sql`SELECT preview FROM orchestration_v2_projection_messages`,
+        [{ preview: "Done" }],
+      );
+      yield* expectUpstreamHistoryWithForkData;
+    }).pipe(Effect.provide(NodeSqliteClient.layer({ filename: ":memory:" }))),
+  );
+
   it.effect.each([
     [
       "with the renumbered fork migrations",
@@ -153,6 +186,7 @@ describe("fork database upgrade", () => {
   it.effect.each([
     ["older", 52, [55, "ProjectionThreadSideMessages"], [58, "SomethingElse"]],
     ["newer", 67, [68, "ProjectionThreadSideMessages"], [70, "SomethingElse"]],
+    ["preview", 67, [70, "ProjectionMessagesPreview"], [71, "SomethingElse"]],
     ["112", 111, [112, "PromptStash"], [113, "SomethingElse"]],
     ["169", 168, [169, "PromptStash"], [170, "SomethingElse"]],
   ] as const)(
