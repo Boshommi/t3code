@@ -123,3 +123,33 @@ for (const { method, payload } of providerPayloads) {
 console.log(
   `${providerPayloads.length - providerFailures}/${providerPayloads.length} provider setup inputs decode`,
 );
+
+// Issue, issue tracker, scheduled task and workflow inputs, decoded with each RPC's payload schema.
+for (const [name, subcommand] of [
+  ["issue", "issue-payloads"],
+  ["scheduled task and workflow", "task-payloads"],
+]) {
+  const rpcPayloads = JSON.parse(
+    NodeChildProcess.execFileSync(
+      new URL("../.build/release/t3-parity", import.meta.url).pathname,
+      [subcommand!],
+      { encoding: "utf8" },
+    ),
+  );
+  let rpcFailures = 0;
+  for (const { method, payload } of rpcPayloads) {
+    try {
+      const rpc = WsRpcGroup.requests.get(method);
+      if (rpc === undefined) throw new Error("unknown RPC method");
+      Schema.decodeUnknownSync(Schema.toCodecJson(rpc.payloadSchema as Schema.Top), {
+        onExcessProperty: "error",
+      })(payload);
+    } catch (error: any) {
+      rpcFailures += 1;
+      console.log(
+        `FAIL ${method} ${JSON.stringify(payload).slice(0, 200)}: ${String(error.message).split("\n").slice(0, 2).join(" ")}`,
+      );
+    }
+  }
+  console.log(`${rpcPayloads.length - rpcFailures}/${rpcPayloads.length} ${name} inputs decode`);
+}

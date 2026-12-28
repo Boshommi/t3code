@@ -372,6 +372,58 @@ if arguments.first == "provider-payloads" {
   exit(0)
 }
 
+// `t3-parity issue-payloads` / `task-payloads` print every issue, tracker, scheduled task and
+// workflow RPC input, for schema checks.
+if arguments.first == "issue-payloads" || arguments.first == "task-payloads" {
+  let catalog = arguments.first == "issue-payloads" ? IssueRef.catalog : ScheduledTaskDraft.catalog
+  print(JSON.array(catalog.map { ["method": .string($0.method), "payload": $0.payload] }).serialized())
+  exit(0)
+}
+
+// `t3-parity issues <cases.json>` runs the issue list logic, for harness/check-issues.ts.
+if arguments.first == "issues", arguments.count == 2 {
+  let cases = try JSON.parse(Data(contentsOf: URL(fileURLWithPath: arguments[1])))
+  let strings = { (json: JSON?) in (json?.array ?? []).compactMap(\.string) }
+  let groups = (cases["groups"]?.array ?? []).map { input -> JSON in
+    let pages = (input["pages"]?.array ?? []).map { page -> (environment: String, page: IssueListPage) in
+      var held = IssueListPage(page["answer"] ?? .null)
+      if let more = page["more"] { held.carryOn(more, asked: strings(page["asked"])) }
+      return (page["environment"]?.string ?? "", held)
+    }
+    return .array(IssueGroup.groups(pages, query: input["query"]?.string ?? "", sort: input["sort"]?.string ?? "").map { group in
+      [
+        "tracker": group.tracker, "more": .array(group.more.map(JSON.string)),
+        "rows": .array(group.rows.map { ["environment": .string($0.environment), "entry": $0.entry] }),
+        "errors": .array(group.errors.map { .string("\($0.project): \($0.message)") }),
+      ]
+    })
+  }
+  let access = (cases["access"]?.array ?? []).map { input -> JSON in
+    let access = IssuePresentation.access(input["detail"] ?? .null, canWrite: input["canWrite"]?.bool ?? false)
+    return [
+      "blocked": access.blocked.map(JSON.string) ?? .null, "comment": .bool(access.comment), "edit": .bool(access.edit),
+      "labels": .bool(access.labels), "assignees": .bool(access.assignees), "react": .bool(access.react),
+      "states": .array(access.states.map(JSON.string)),
+    ]
+  }
+  let events = (cases["events"]?.array ?? []).map { JSON.string(IssuePresentation.eventSentence($0)) }
+  let queries = strings(cases["queries"]).map { JSON.string(IssueListFilters.searchText($0)) }
+  let grants = (cases["grants"]?.array ?? []).map {
+    JSON.bool(SessionGrant.allows($0["session"] ?? .null, scope: $0["scope"]?.string ?? ""))
+  }
+  let workflows = (cases["workflows"]?.array ?? []).map { updates -> JSON in
+    var state = Workflows()
+    for update in updates.array ?? [] { state.apply(update) }
+    return ["runs": .array(state.runs), "questions": .array(state.questions)]
+  }
+  let result: JSON = [
+    "groups": .array(groups), "access": .array(access), "events": .array(events), "queries": .array(queries),
+    "grants": .array(grants), "workflows": .array(workflows),
+  ]
+  print(result.serialized())
+  exit(0)
+}
+
 // `t3-parity settings-patches` prints every Settings `server.updateSettings` payload.
 if arguments.first == "settings-patches" {
   print(JSON.array(SettingsPatch.catalog).serialized())
@@ -476,7 +528,7 @@ if arguments.first == "commands" {
     command["commandId"] = "command-1"
     return .object(command)
   }
-  let threadCommands = ThreadCommands.catalog.map { command -> JSON in
+  let threadCommands = (ThreadCommands.catalog + IssueRef.commands).map { command -> JSON in
     var command = command
     command["commandId"] = "command-1"
     return .object(command)
