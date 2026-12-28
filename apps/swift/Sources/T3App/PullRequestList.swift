@@ -66,7 +66,7 @@ final class PullRequestListModel {
     }
   }
 
-  private var projectIds: [String] {
+  var projectIds: [String] {
     let ids = environment.sections.map(\.id)
     return preferences.projectId.map { ids.contains($0) ? [$0] : ids } ?? ids
   }
@@ -102,7 +102,8 @@ final class PullRequestListModel {
   }
 
   func load(more: Bool = false) async {
-    guard let connection = environment.viewConnection else { return }
+    let projectIds = projectIds
+    guard let connection = environment.viewConnection, !projectIds.isEmpty else { return }
     let (text, typed) = parsed
     let request = request
     loadingMore = more
@@ -113,7 +114,7 @@ final class PullRequestListModel {
         payload: PullRequestRef.list(
           projectIds: projectIds, state: request.state, involvement: request.involvement,
           filters: request.filters.combined(typed: typed), query: text, cursors: more ? cursors : nil))
-      guard !Task.isCancelled, request == self.request else { return }
+      guard !Task.isCancelled, request == self.request, projectIds == self.projectIds else { return }
       let page = result["entries"]?.array ?? []
       if more {
         let held = Set((entries ?? []).map(PullRequestRows.key))
@@ -205,6 +206,11 @@ struct PullRequestsView: View {
     var id: String { view?.id ?? "new" }
   }
 
+  private struct Listing: Equatable {
+    let request: PullRequestListPreferences
+    let projectIds: [String]
+  }
+
   init(model: AppModel, close: @escaping () -> Void) {
     self.model = model
     self.close = close
@@ -220,7 +226,7 @@ struct PullRequestsView: View {
       rows
     }
     .frame(minWidth: Zoom.px(820), minHeight: Zoom.px(560))
-    .task(id: list.request) { await list.load() }
+    .task(id: Listing(request: list.request, projectIds: list.projectIds)) { await list.load() }
     .task(id: search) {
       if let ref = list.pasted(search) {
         opened = ref
@@ -405,9 +411,9 @@ struct PullRequestsView: View {
           }
         }
       }
-      if list.entries == nil, list.error == nil {
+      if list.entries == nil, list.error == nil, !list.projectIds.isEmpty {
         ProgressView().frame(maxWidth: .infinity)
-      } else if groups.allSatisfy(\.entries.isEmpty), list.error == nil {
+      } else if groups.allSatisfy(\.entries.isEmpty), list.error == nil, list.problems.isEmpty {
         Text("No pull requests match.").foregroundStyle(.secondary)
       }
       ForEach(groups) { group in

@@ -470,7 +470,7 @@ struct IssueDetailView: View {
             PullRequestStateBadge(state: pull["state"]?.string, draft: pull["isDraft"]?.bool == true)
             Button { open(pullRequest: pull) } label: {
               Text("\(pull["title"]?.string ?? "") ").foregroundStyle(Theme.foreground)
-                + Text("\(pull["repository"]?.string ?? "")#\(pull["number"]?.int ?? 0)").foregroundStyle(Theme.mutedForeground)
+                + Text(verbatim: "\(pull["repository"]?.string ?? "")#\(pull["number"]?.int ?? 0)").foregroundStyle(Theme.mutedForeground)
             }
             .buttonStyle(.plain).lineLimit(1)
             if pull["closesIssue"]?.bool == true {

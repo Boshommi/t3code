@@ -254,7 +254,7 @@ struct SourceControlView: View {
         if let pr = model.pr {
           HStack {
             Link(destination: URL(string: pr.url) ?? URL(string: "about:blank")!) {
-              Label("#\(pr.number) \(pr.title) (\(pr.state))", systemImage: "arrow.triangle.pull")
+              Label(String("#\(pr.number) \(pr.title) (\(pr.state))"), systemImage: "arrow.triangle.pull")
             }
             review(pr.url)
           }

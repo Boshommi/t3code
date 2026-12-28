@@ -271,7 +271,7 @@ private struct PullRequestDetailsRow: View {
         VStack(alignment: .leading, spacing: Zoom.px(4)) {
           Text(link.title).lineLimit(1)
           HStack(spacing: Zoom.px(10)) {
-            Text("#\(link.number)")
+            Text(verbatim: "#\(link.number)")
             if let checks = link.checks {
               Label(checks.capitalized, systemImage: PullRequestDetailView.checkIcon(checks))
                 .foregroundStyle(PullRequestDetailView.checkColor(checks))

@@ -42,9 +42,12 @@ struct PullRequestDetailView: View {
         } else {
           ContentUnavailableView {
             Label("Could not load this pull request", systemImage: "arrow.triangle.pull")
+          } description: {
+            Text(model.error ?? "").textSelection(.enabled)
           } actions: {
             Button("Try again") { Task { await model.load() } }
           }
+          .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
       } else {
         content
@@ -111,7 +114,7 @@ struct PullRequestDetailView: View {
     return VStack(alignment: .leading, spacing: Zoom.px(8)) {
       HStack(alignment: .firstTextBaseline) {
         Text(detail?["title"]?.string ?? model.ref.repository).font(.ui(.title3).bold()).lineLimit(2).textSelection(.enabled)
-        Text("#\(model.ref.number)").foregroundStyle(.secondary)
+        Text(verbatim: "#\(model.ref.number)").foregroundStyle(.secondary)
         Spacer()
         if model.busy { ProgressView().controlSize(.small) }
         if let url = detail?["url"]?.string.flatMap(URL.init(string:)) { Link("Open on host", destination: url) }

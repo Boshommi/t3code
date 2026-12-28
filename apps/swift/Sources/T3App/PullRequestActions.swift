@@ -309,7 +309,7 @@ struct PullRequestStackStrip: View {
         ForEach(stack.layers.reversed()) { layer in
           Button { open(layer.number) } label: {
             Label(
-              "#\(layer.number)  \(layer.title ?? layer.headBranch)\(layer.isDraft ? " (draft)" : layer.state == "open" ? "" : " (\(layer.state))")",
+              String("#\(layer.number)  \(layer.title ?? layer.headBranch)\(layer.isDraft ? " (draft)" : layer.state == "open" ? "" : " (\(layer.state))")"),
               systemImage: layer.number == model.ref.number ? "checkmark" : "")
           }
         }

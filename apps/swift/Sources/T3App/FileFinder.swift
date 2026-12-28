@@ -216,7 +216,7 @@ private struct HitRow: View {
       }
       if let line = hit.line {
         HStack(alignment: .firstTextBaseline, spacing: Zoom.px(10)) {
-          Text("\(line)").foregroundStyle(Theme.mutedForeground).frame(minWidth: Zoom.px(36), alignment: .trailing)
+          Text(verbatim: "\(line)").foregroundStyle(Theme.mutedForeground).frame(minWidth: Zoom.px(36), alignment: .trailing)
           Text(content).lineLimit(1)
         }
         .font(Theme.Text.mono)
