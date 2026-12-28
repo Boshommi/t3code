@@ -20,7 +20,7 @@ func detailsCase(_ input: JSON) -> JSON {
       return [
         "key": .string(row.remote == nil ? row.key : "remote"), "depth": .number(Double(row.depth)),
         "status": .string(row.status), "startedAt": time(row.startedAt), "completedAt": time(row.completedAt),
-        "stop": stop,
+        "stop": stop, "updatedAt": time(row.updatedAt), "childCount": .number(Double(row.childCount)),
       ]
     })
   case "background":

@@ -379,6 +379,8 @@ const cases: Array<[any, unknown]> = [
         status: row.status,
         startedAt: ms(row.startedAt),
         completedAt: ms(row.completedAt),
+        updatedAt: ms(row.updatedAt),
+        childCount: row.childCount,
         stop:
           row.stopTarget === null
             ? null

@@ -17,9 +17,26 @@ public struct SubagentOverview: Equatable, Sendable {
     public let status: String
     public let model: String?
     public let phase: String?
+    public let phaseIndex: Int?
     public let childThreadId: String?
     public let result: String?
+    /// A resumed run reused this answer.
+    public let cached: Bool
+    public let startedAt: Double?
+    public let completedAt: Double?
     public var id: Int { index }
+  }
+
+  /// subagentRuntime.ts `deriveWorkflowGroups`: the members of one step of a workflow.
+  public struct Phase: Equatable, Sendable, Identifiable {
+    public let index: Int
+    public let title: String
+    public let members: [Member]
+    public var id: Int { index }
+    public var running: Bool { members.contains { active($0.status) || $0.status == "idle" } }
+    public var settled: Int { members.count { !active($0.status) && $0.status != "idle" } }
+    public var startedAt: Double? { running || completedAt != nil ? members.compactMap(\.startedAt).min() : nil }
+    public var completedAt: Double? { running ? nil : members.compactMap(\.completedAt).max() }
   }
 
   public struct Row: Equatable, Sendable, Identifiable {
@@ -40,18 +57,36 @@ public struct SubagentOverview: Equatable, Sendable {
     public let request: String?
     public let startedAt: Double?
     public let completedAt: Double?
+    /// The last change the child made, for a row that has settled.
+    public let updatedAt: Double?
+    public let branch: String?
+    public let childCount: Int
     public let members: [Member]
+    public let phaseTitles: [Int: String]
     public let stop: StopTarget?
     var subtreeActive: Bool
     let sortTime: Double
     public var id: String { key }
     public var active: Bool { SubagentOverview.active(status) }
+    public var live: Bool { subtreeActive }
+
+    public var phases: [Phase] {
+      Dictionary(grouping: members.filter { $0.phaseIndex != nil }, by: { $0.phaseIndex! })
+        .map { index, members in
+          Phase(
+            index: index, title: phaseTitles[index] ?? members.last { $0.phase != nil }?.phase ?? "Phase \(index + 1)",
+            members: members.sorted { $0.index < $1.index })
+        }
+        .sorted { $0.index < $1.index }
+    }
 
     public static func == (left: Self, right: Self) -> Bool {
       left.key == right.key && left.depth == right.depth && left.childThreadId == right.childThreadId
         && left.title == right.title && left.model == right.model && left.preview == right.preview
         && left.status == right.status && left.parked == right.parked && left.request == right.request && left.startedAt == right.startedAt
         && left.completedAt == right.completedAt && left.members == right.members && left.stop == right.stop
+        && left.updatedAt == right.updatedAt && left.branch == right.branch && left.childCount == right.childCount
+        && left.phaseTitles == right.phaseTitles && left.subtreeActive == right.subtreeActive
         && left.remote?.label == right.remote?.label && left.instanceId == right.instanceId
     }
   }
@@ -309,11 +344,21 @@ public struct SubagentOverview: Equatable, Sendable {
       }
       if active(status) { completedAt = nil }
       let members = (workflow?["agents"]?.array ?? []).enumerated().map { offset, member in
-        Member(
-          index: member["index"]?.int ?? offset, label: member["label"]?.string ?? "Agent \(offset + 1)",
-          status: member["stopped"]?.bool == true ? "interrupted" : normalize(member["state"]?.string),
-          model: member["model"]?.string, phase: member["phaseTitle"]?.string,
-          childThreadId: member["childThreadId"]?.string, result: member["result"]?.string)
+        // `workflowMembersToRuntime`: a member still open when its workflow ended ended with it.
+        let own = member["stopped"]?.bool == true ? "interrupted" : normalize(member["state"]?.string)
+        let settled = active(own) && !active(status) && status != "idle" ? status : own
+        let start = member["startedAt"]?.number
+        let end = member["completedAt"]?.number ?? member["durationMs"]?.number.flatMap { length in start.map { $0 + length } }
+        return Member(
+          index: member["index"]?.int ?? offset, label: member["label"]?.string ?? "Agent \(offset + 1)", status: settled,
+          model: member["model"]?.string, phase: member["phaseTitle"]?.string, phaseIndex: member["phaseIndex"]?.int,
+          childThreadId: member["childThreadId"]?.string, result: member["result"]?.string,
+          cached: member["cached"]?.bool == true, startedAt: start,
+          completedAt: active(settled) || settled == "idle" ? nil : end ?? completedAt)
+      }
+      var phaseTitles: [Int: String] = [:]
+      for phase in workflow?["phases"]?.array ?? [] {
+        if let index = phase["index"]?.int, let title = phase["title"]?.string { phaseTitles[index] = title }
       }
       let prompt = agent?["prompt"]?.string.map { String($0.prefix(80)) }
       let title = displayTitle(shell?["title"]?.string) ?? displayTitle(agent?["title"]?.string)
@@ -329,7 +374,9 @@ public struct SubagentOverview: Equatable, Sendable {
         instanceId: selection?["instanceId"]?.string ?? agent?["providerInstanceId"]?.string,
         preview: stale ? nil : Self.preview(agent, status: status), status: status,
         parked: status == "idle" && agent?["parked"]?.bool == true, request: Self.request(shell),
-        startedAt: startedAt, completedAt: completedAt, members: members,
+        startedAt: startedAt, completedAt: completedAt,
+        updatedAt: time(shell, "updatedAt") ?? completedAt ?? time(agent, "updatedAt") ?? startedAt,
+        branch: shell?["branch"]?.string, childCount: children.count, members: members, phaseTitles: phaseTitles,
         stop: stop(agent: agent, child: child, shell: shell, active: active(status)),
         subtreeActive: active(status) || children.contains { $0.row.subtreeActive }
           || members.contains { $0.childThreadId.flatMap { shellsById[$0] }.map { active(shellStatus($0)) } == true },
