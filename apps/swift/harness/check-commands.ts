@@ -1,18 +1,10 @@
 // Decodes every command the Swift app builds with the contract's JSON codec.
-import * as NodeChildProcess from "node:child_process";
-import { OrchestrationV2Command } from "@t3tools/contracts";
+import { runParity } from "./parity.ts";
+import { OrchestrationV2Command } from "@t3tools/contracts/orchestrationV2";
 import * as Schema from "effect/Schema";
 
 const decode = Schema.decodeUnknownSync(Schema.toCodecJson(OrchestrationV2Command));
-const commands = JSON.parse(
-  NodeChildProcess.execFileSync(
-    new URL("../.build/release/t3-parity", import.meta.url).pathname,
-    ["commands"],
-    {
-      encoding: "utf8",
-    },
-  ),
-);
+const commands = runParity("commands");
 let failed = 0;
 for (const command of commands) {
   try {
@@ -27,14 +19,7 @@ console.log(
 );
 
 // Pull request RPC inputs, by the method they are sent to.
-import {
-  PullRequestActionInput,
-  PullRequestCommentInput,
-  PullRequestDiffInput,
-  PullRequestListInput,
-  PullRequestRef,
-  PullRequestSubmitReviewInput,
-} from "@t3tools/contracts";
+import { PullRequestActionInput, PullRequestCommentInput, PullRequestDiffInput, PullRequestListInput, PullRequestRef, PullRequestSubmitReviewInput } from "@t3tools/contracts/pullRequest";
 const inputs: Record<string, Schema.Top> = {
   "pullRequests.list": PullRequestListInput,
   "pullRequests.detail": PullRequestRef,
@@ -43,15 +28,7 @@ const inputs: Record<string, Schema.Top> = {
   "pullRequests.submitReview": PullRequestSubmitReviewInput,
   "pullRequests.runAction": PullRequestActionInput,
 };
-const payloads = JSON.parse(
-  NodeChildProcess.execFileSync(
-    new URL("../.build/release/t3-parity", import.meta.url).pathname,
-    ["pr-payloads"],
-    {
-      encoding: "utf8",
-    },
-  ),
-);
+const payloads = runParity("pr-payloads");
 let payloadFailures = 0;
 for (const { method, payload } of payloads) {
   try {
@@ -64,16 +41,7 @@ for (const { method, payload } of payloads) {
 console.log(`${payloads.length - payloadFailures}/${payloads.length} pull request inputs decode`);
 
 // Preview (browser panel) RPC inputs.
-import {
-  PreviewAdjustInput,
-  PreviewClearProfileInput,
-  PreviewCloseInput,
-  PreviewListInput,
-  PreviewOpenInput,
-  PreviewReportProfilesInput,
-  PreviewReportStatusInput,
-  PreviewResizeInput,
-} from "@t3tools/contracts";
+import { PreviewAdjustInput, PreviewClearProfileInput, PreviewCloseInput, PreviewListInput, PreviewOpenInput, PreviewReportProfilesInput, PreviewReportStatusInput, PreviewResizeInput } from "@t3tools/contracts/preview";
 const previewInputs: Record<string, Schema.Top> = {
   "preview.open": PreviewOpenInput,
   "preview.close": PreviewCloseInput,
@@ -84,13 +52,7 @@ const previewInputs: Record<string, Schema.Top> = {
   "preview.reportProfiles": PreviewReportProfilesInput,
   "preview.clearProfile": PreviewClearProfileInput,
 };
-const previewPayloads = JSON.parse(
-  NodeChildProcess.execFileSync(
-    new URL("../.build/release/t3-parity", import.meta.url).pathname,
-    ["preview-payloads"],
-    { encoding: "utf8" },
-  ),
-);
+const previewPayloads = runParity("preview-payloads");
 let previewFailures = 0;
 for (const { method, payload } of previewPayloads) {
   try {
@@ -107,7 +69,8 @@ console.log(
 );
 
 // Settings window `server.updateSettings` payloads.
-import { ProviderInstanceMutation, ServerSettingsPatch } from "@t3tools/contracts";
+import { ProviderInstanceMutation } from "@t3tools/contracts/providerInstance";
+import { ServerSettingsPatch } from "@t3tools/contracts/settings";
 const decodeUpdate = Schema.decodeUnknownSync(
   Schema.toCodecJson(
     Schema.Struct({
@@ -121,19 +84,11 @@ const decodeUpdate = Schema.decodeUnknownSync(
 // The patch types `sourceControlHosts` values as unknown; the GitHub driver owns their shape.
 // Not a harness dependency, so it is imported by path.
 const { settings: GitHubSettings } =
-  await import("../../../packages/source-control-github/src/client/definition.ts");
+  await import("../../../packages/source-control-github/src/shared/definition.ts");
 const decodeGitHub = Schema.decodeUnknownSync(Schema.toCodecJson(GitHubSettings as Schema.Top), {
   onExcessProperty: "error",
 });
-const updates = JSON.parse(
-  NodeChildProcess.execFileSync(
-    new URL("../.build/release/t3-parity", import.meta.url).pathname,
-    ["settings-patches"],
-    {
-      encoding: "utf8",
-    },
-  ),
-);
+const updates = runParity("settings-patches");
 let updateFailures = 0;
 for (const update of updates) {
   try {
@@ -150,14 +105,8 @@ for (const update of updates) {
 console.log(`${updates.length - updateFailures}/${updates.length} settings updates decode`);
 
 // Provider sign-in, install and ACP Registry inputs, decoded with each RPC's payload schema.
-import { WsRpcGroup } from "@t3tools/contracts";
-const providerPayloads = JSON.parse(
-  NodeChildProcess.execFileSync(
-    new URL("../.build/release/t3-parity", import.meta.url).pathname,
-    ["provider-payloads"],
-    { encoding: "utf8" },
-  ),
-);
+import { WsRpcGroup } from "@t3tools/contracts/rpc";
+const providerPayloads = runParity("provider-payloads");
 let providerFailures = 0;
 for (const { method, payload } of providerPayloads) {
   try {

@@ -334,7 +334,9 @@ struct RootView: View {
           cwd: thread.worktreePath ?? thread.projectId.flatMap { model.project($0)?["workspaceRoot"]?.string },
           connectionIssue: model.phase == .live || model.lastFailure.isEmpty ? nil : model.lastFailure,
           threadTitle: { id in model.snapshot?["threads"]?.array?.first { $0.id == id }?["title"]?.string },
-          threadShell: { id in model.snapshot?["threads"]?.array?.first { $0.id == id } }),
+          threadShell: { id in model.snapshot?["threads"]?.array?.first { $0.id == id } },
+          sideChats: model.capabilities["sideChats"]?.bool == true
+            ? Sidebar.sideChats(model.snapshot, of: thread.threadId) : nil),
         openThread: { model.open(threadId: $0) },
         sourceControl: { model.sourceControl(projectId: thread.projectId, threadId: thread.threadId, worktreePath: thread.worktreePath) },
         terminal: { model.terminal(projectId: thread.projectId, threadId: thread.threadId, worktreePath: thread.worktreePath) },

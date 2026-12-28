@@ -7,17 +7,23 @@ public struct QueueState: Equatable, Sendable {
     public let runId: String
     public let messageId: String
     public let text: String
+    /// Stop reached the active run: a queued command can still go first, a steer cannot.
+    public var stopBlocksPromotion = false
+    /// A fresh session or a requested result needs its own turn: it may skip compaction, not steer.
+    public var startsOwnTurn = false
     public var id: String { runId }
   }
 
   public let activeRunId: String?
   public let queued: [Queued]
   public let isHeld: Bool
-  public let canReorder: Bool
   public let canPromoteToSteer: Bool
+  /// The active run is a compaction: promoting a queued message stops it instead of steering.
+  public var promoteSkipsCompaction = false
+  /// Nothing runs and the thread is open, so a queued run can start now (`queued-run.start`).
+  public var canSendNow = false
 
-  public static let empty = QueueState(
-    activeRunId: nil, queued: [], isHeld: false, canReorder: false, canPromoteToSteer: false)
+  public static let empty = QueueState(activeRunId: nil, queued: [], isHeld: false, canPromoteToSteer: false)
 
   static let activeStatuses: Set<String> = ["preparing", "starting", "running", "waiting"]
 
@@ -53,6 +59,17 @@ public struct QueueState: Equatable, Sendable {
       && (projection["providerTurns"]?.array ?? []).contains {
         $0["runAttemptId"] == activeAttempt && status($0) == "running"
       }
+    let activeMessage = active.flatMap { run in messages.first { $0["id"] == run["userMessageId"] } }
+    let skipsCompaction = activeMessage.map(isCompaction) ?? false
+    let stopRequested =
+      active != nil && !skipsCompaction
+      && (projection["turnItems"]?.array ?? []).contains {
+        $0["type"]?.string == "run_interrupt_request" && $0["runId"] == active?["id"]
+          && $0["status"]?.string != "cancelled"
+      }
+    // A steer submitted before the session attaches can wait for its provider turn.
+    let canSteer = capabilities.map(supportsSteering)
+    let isStarting = ["preparing", "starting"].contains(active.map(status) ?? "")
     let automatic = Set(
       messages.filter { $0["delegatedCompletion"] != nil || $0["notification"] != nil }.compactMap(\.id))
     let queuedRuns = runs.filter {
@@ -74,15 +91,40 @@ public struct QueueState: Equatable, Sendable {
       let messageId = run["userMessageId"]?.string ?? ""
       let message = messages.first { $0.id == messageId }
       return Queued(
-        runId: run.id ?? "", messageId: messageId, text: message?["text"]?.string ?? "Queued message")
+        runId: run.id ?? "", messageId: messageId,
+        // The agent gets a guest's message with attribution around it; people see the guest's words.
+        text: message?["context"]?["guest"]?["text"]?.string ?? message?["text"]?.string ?? "Queued message",
+        stopBlocksPromotion: stopRequested && message.map(isSlashCommand) != true,
+        startsOwnTurn: run["freshContext"]?.bool == true || run["outputSchema"] != nil)
     }
     return QueueState(
       activeRunId: active?.id,
       queued: queued,
       isHeld: runs.contains { status($0) == "queued" && $0["queueHeld"]?.bool == true },
-      canReorder: capabilities?["supportsQueuedMessages"]?.bool == true,
-      canPromoteToSteer: steerable
-        && (capabilities?["supportsActiveSteering"]?.bool == true
-          || capabilities?["supportsSteeringByInterruptRestart"]?.bool == true))
+      canPromoteToSteer: skipsCompaction || (isStarting && canSteer != false) || (steerable && canSteer == true),
+      promoteSkipsCompaction: skipsCompaction,
+      canSendNow: active == nil && (projection["thread"]?["archivedAt"] ?? .null).isNull
+        && (projection["thread"]?["deletedAt"] ?? .null).isNull)
+  }
+
+  /// `supportsSteering` over a session's `capabilities.turns`.
+  static func supportsSteering(_ turns: JSON) -> Bool {
+    turns["supportsActiveSteering"]?.bool == true
+      || (turns["supportsInterrupt"]?.bool == true && turns["supportsSteeringByInterruptRestart"]?.bool == true)
+  }
+
+  private static func plainText(_ message: JSON) -> String? {
+    guard (message["attachments"]?.array ?? []).isEmpty else { return nil }
+    return message["text"]?.string?.trimmingCharacters(in: .whitespacesAndNewlines)
+  }
+
+  /// `isCompactionCommandMessage`.
+  static func isCompaction(_ message: JSON) -> Bool {
+    message["role"]?.string == "user" && plainText(message)?.lowercased() == "/compact"
+  }
+
+  /// `isSlashCommand`: a message that only invokes a command, not a path like `/src/a.ts`.
+  static func isSlashCommand(_ message: JSON) -> Bool {
+    plainText(message)?.range(of: #"^/[A-Za-z0-9_:-]+(\s|$)"#, options: .regularExpression) != nil
   }
 }

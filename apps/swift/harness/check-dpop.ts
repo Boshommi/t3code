@@ -1,14 +1,14 @@
 // Verifies Swift DPoP proofs (DPoP.swift) with the server's own verifier, then
 // exercises a proof-bound token against the dev server.
 //
-//   node harness/check-dpop.ts [count]    (after swift build -c release --product t3-parity)
+//   node harness/check-dpop.ts [count]    (after swift build --product t3-parity)
+import { parityBinary } from "./parity.ts";
 import * as NodeChildProcess from "node:child_process";
 import * as NodeFS from "node:fs";
 import { verifyDpopProof } from "@t3tools/shared/dpop";
 
-const binary = new URL("../.build/release/t3-parity", import.meta.url).pathname;
 const cases = JSON.parse(
-  NodeChildProcess.execFileSync(binary, ["dpop", process.argv[2] ?? "200"], { encoding: "utf8" }),
+  NodeChildProcess.execFileSync(parityBinary, ["dpop", process.argv[2] ?? "200"], { encoding: "utf8" }),
 ) as Array<{
   proof: string;
   method: string;
@@ -53,7 +53,7 @@ if (!pairing.ok) {
 const { credential } = (await pairing.json()) as { credential: string };
 try {
   console.log(
-    NodeChildProcess.execFileSync(binary, ["dpop-live", server, credential], {
+    NodeChildProcess.execFileSync(parityBinary, ["dpop-live", server, credential], {
       encoding: "utf8",
     }).trimEnd(),
   );

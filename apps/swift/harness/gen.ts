@@ -8,12 +8,7 @@
 //
 //   node harness/gen.ts [cases-per-thread=4] [seed=1]
 import * as NodeFS from "node:fs";
-import {
-  OrchestrationV2ThreadHistoryPage,
-  isKnownOrchestrationV2EventType,
-  OrchestrationV2ShellStreamItem,
-  OrchestrationV2ThreadStreamItem,
-} from "@t3tools/contracts";
+import { OrchestrationV2ThreadHistoryPage, isKnownOrchestrationV2EventType, OrchestrationV2ShellStreamItem, OrchestrationV2ThreadStreamItem } from "@t3tools/contracts/orchestrationV2";
 import * as Schema from "effect/Schema";
 import {
   canonical,
@@ -23,7 +18,10 @@ import {
   sidebarShelves,
   threadStatuses,
 } from "./reference.ts";
-import { mergeOlderHistoryIntoProjection } from "../../../packages/client-runtime/src/state/threadHistoryMerge.ts";
+import {
+  mergeOlderHistoryIntoProjection,
+  mergeOlderSubagentsIntoProjection,
+} from "../../../packages/client-runtime/src/state/threadHistoryMerge.ts";
 
 const casesPerThread = Number(process.argv[2] ?? 4);
 let seed = Number(process.argv[3] ?? 1);
@@ -91,7 +89,6 @@ const ENTITY_EVENTS: ReadonlyArray<readonly [string, string]> = [
   ["checkpoints", "checkpoint.captured"],
   ["contextHandoffs", "context-handoff.updated"],
   ["contextTransfers", "context-transfer.updated"],
-  ["sideMessages", "side-message.updated"],
 ];
 const THREAD_EVENTS = [
   "thread.metadata-updated",
@@ -99,17 +96,34 @@ const THREAD_EVENTS = [
   "thread.settled",
   "thread.visited",
   "thread.marked-unread",
+  "thread.active-reordered",
+  "thread.pull-request-synced",
+  "thread.issue-synced",
+  "thread.tags-updated",
+  "thread.tool-overrides-updated",
+  "thread.guest-share-updated",
   "thread.runtime-mode-updated",
 ];
 const RUN_STATUSES = ["running", "completed", "cancelled", "rolled_back", "interrupted", "queued"];
 
 let caseCount = 0;
 let rejected = 0;
+const rejectedKinds = new Map<string, number>();
+const reject = (item: any) => {
+  rejected += 1;
+  const kind = String(item.event?.type ?? item.kind);
+  rejectedKinds.set(kind, (rejectedKinds.get(kind) ?? 0) + 1);
+};
 const clone = <T>(value: T): T => structuredClone(value);
 
-function writeCase(kind: "thread" | "shell" | "history", items: unknown[], expected: string) {
+function writeCase(
+  kind: "thread" | "shell" | "history",
+  items: unknown[],
+  expected: string,
+  extra: Record<string, unknown> = {},
+) {
   const name = String(caseCount++).padStart(5, "0");
-  NodeFS.writeFileSync(new URL(`${name}.json`, casesDir), JSON.stringify({ kind, items }));
+  NodeFS.writeFileSync(new URL(`${name}.json`, casesDir), JSON.stringify({ kind, items, ...extra }));
   NodeFS.writeFileSync(new URL(`${name}.expected`, casesDir), expected);
 }
 
@@ -156,7 +170,34 @@ function threadCase(snapshot: any) {
   }
   const items: any[] = real.turnItems ?? [];
   for (const item of items) {
-    if (typeof item.text === "string" && item.text.length > 8 && chance(0.5)) {
+    if (item.type === "assistant_message" && item.text.length > 8 && chance(0.4)) {
+      // Streaming with `acceptTextDeltas`: a running message and item grow by chunks.
+      const live = { ...item, text: "", status: "running", streaming: true, completedAt: null };
+      const message = real.messages.find((entry: any) => entry.id === item.messageId);
+      if (message) body.push(event("message.updated", { ...message, text: "", streaming: true }));
+      body.push(event("turn-item.updated", live));
+      let offset = 0;
+      while (offset < item.text.length) {
+        const chunk = item.text.slice(offset, offset + 1 + Math.floor(random() * 80));
+        const done = offset + chunk.length === item.text.length;
+        const target =
+          message && chance(0.8)
+            ? { target: "message", id: message.id, mirrorItemId: item.id }
+            : { target: "turn-item", id: item.id };
+        body.push({
+          kind: "text-delta",
+          sequence: ++sequence,
+          ...target,
+          offset: chance(0.01) ? offset + 1 : offset,
+          chunk,
+          occurredAt: new Date((clock += 1000)).toISOString(),
+          ...(chance(0.3) ? { updatedAt: item.updatedAt } : {}),
+          ...(done && chance(0.5) ? { done: true } : {}),
+        });
+        offset += chunk.length;
+        if (message && target.target === "turn-item") break;
+      }
+    } else if (typeof item.text === "string" && item.text.length > 8 && chance(0.5)) {
       // Streaming: the same item grows chunk by chunk.
       const steps = 1 + Math.floor(random() * 4);
       for (let step = 1; step <= steps; step += 1) {
@@ -170,7 +211,7 @@ function threadCase(snapshot: any) {
     }
     body.push(event("turn-item.updated", item));
   }
-  shuffleNear(body);
+  if (chance(0.6)) shuffleNear(body);
 
   const mutations: any[] = [];
   const runs = real.runs ?? [];
@@ -204,6 +245,7 @@ function threadCase(snapshot: any) {
           id: `${source.id}-${type}-${count}`,
           type,
           message: "stop",
+          ...(chance(0.2) ? { status: "cancelled" } : {}),
           ordinal: source.ordinal + (chance(0.5) ? 0 : 1),
         }),
       );
@@ -216,6 +258,7 @@ function threadCase(snapshot: any) {
       mutations.push(
         event("provider-session.detached", {
           providerSessionId: pick(real.providerSessions as any[]).id,
+          detachedAt: real.updatedAt,
           reason: "fuzz",
         }),
       );
@@ -223,7 +266,9 @@ function threadCase(snapshot: any) {
       mutations.push(
         event("run.background-work-cancelled", {
           runId: pick(runs).id,
-          restartCancelledBackgroundWork: chance(0.5),
+          restartCancelledBackgroundWork: chance(0.5)
+            ? []
+            : [{ kind: "shell", label: "server" }],
         }),
       );
     } else if (roll < 0.8) {
@@ -234,8 +279,27 @@ function threadCase(snapshot: any) {
     } else if (roll < 0.92 && body.length > 0) {
       // Duplicate (already-applied) sequence: must be ignored.
       mutations.push({ ...pick(body), sequence: Math.max(1, sequence - 3) });
+    } else if (roll < 0.95 && runs.length > 0) {
+      mutations.push(
+        event("run.output-submitted", { runId: pick(runs).id, output: { value: count, submittedAt: real.updatedAt } }),
+      );
+    } else if (roll < 0.97) {
+      mutations.push(event("thread.visit-recorded", { lastVisitedAt: real.updatedAt, opens: [] }));
+    } else if (roll < 0.98) {
+      mutations.push(event("thread.metadata-updated", real.thread, { cleanup: true }));
     } else {
-      mutations.push({ kind: "synchronized" });
+      mutations.push({ kind: "synchronized", ...(chance(0.7) ? { eventLogId: "log-1" } : {}) });
+    }
+  }
+
+  // A steer returned to the queue, then delivered: its message leaves and rejoins the timeline.
+  if (chance(0.3) && runs.length > 0) {
+    const run = pick(runs as any[]);
+    const input = items.find((item) => item.type === "user_message" && item.runId === run.id);
+    if (input) {
+      body.push(event("run.updated", { ...run, status: "queued", startedAt: null }));
+      body.push(event("turn-item.updated", { ...input, inputIntent: "queued_turn" }));
+      body.push(event("run.updated", { ...run, status: chance(0.8) ? "running" : "cancelled" }));
     }
   }
 
@@ -251,10 +315,19 @@ function threadCase(snapshot: any) {
           id: `${source.id}-queue-${q}`,
           ordinal: top + 1 + Math.floor(random() * 3),
           status: "queued",
-          queuePosition: pick([null, 1, 2, undefined]),
+          ...pick([{ queuePosition: null }, { queuePosition: 1 }, { queuePosition: 2 }, {}]),
           queueHeld: chance(0.2),
+          ...(chance(0.2) ? { freshContext: true } : {}),
         }),
       );
+    }
+    if (chance(0.3)) {
+      const message = pick(real.messages as any[]);
+      const text = pick(["/compact", "/context all", "/src/a.ts", " /COMPACT "]);
+      if (message) {
+        mutations.push(event("message.updated", { ...message, text, attachments: [] }));
+        mutations.push(event("run.updated", { ...source, status: pick(["starting", "running"]) }));
+      }
     }
     const attempt = (real.attempts ?? []).find((candidate: any) => candidate.runId === source.id);
     const turn = (real.providerTurns ?? [])[0];
@@ -278,7 +351,7 @@ function threadCase(snapshot: any) {
   const valid = stream
     .filter((item) => {
       if (isThreadItem(item)) return true;
-      rejected += 1;
+      reject(item);
       return false;
     })
     .map((item) =>
@@ -300,6 +373,30 @@ const isoNear = (hours: number) =>
   new Date(Date.parse("2026-12-04T12:00:00.000Z") + hours * 3_600_000).toISOString();
 // Moves a thread between sidebar shelves and reorders it.
 function sidebarMutation(): Record<string, unknown> {
+  if (chance(0.15)) return { group: chance(0.3) ? null : { id: pick(["g1", "g2"]), name: "G" } };
+  if (chance(0.1))
+    return {
+      latestRunPermissionDenied: chance(0.7),
+      pendingGuestMessageCount: chance(0.7) ? 0 : 2,
+      latestRunQuiet: chance(0.3),
+      lastResultAt: isoNear(-random() * 10),
+    };
+  if (chance(0.1))
+    return {
+      pendingBackgroundTasks: [
+        {
+          taskId: "task",
+          kind: pick(["command", "monitor", "subagent", "background_task"]),
+          label: "work",
+          description: "work",
+          startedAt: isoNear(-2),
+          ...(chance(0.3) ? { awaited: true } : {}),
+          ...(chance(0.4)
+            ? { needsUserAction: true, needsUserActionAt: isoNear(-random() * 60) }
+            : {}),
+        },
+      ],
+    };
   const roll = random();
   if (roll < 0.2)
     return {
@@ -314,17 +411,27 @@ function sidebarMutation(): Record<string, unknown> {
       settledAt: null,
       pinnedAt: null,
       activeOrderKey: chance(0.5) ? `k${Math.floor(random() * 30)}` : null,
+      ...(chance(0.6) ? { activeOrderAt: isoNear(-random() * 90) } : {}),
       unsettledAt: isoNear(-random() * 90),
     };
   if (roll < 0.55) return { snoozedUntil: isoNear(random() * 40 - 20), snoozedAt: isoNear(-30) };
   if (roll < 0.7)
     return { settledOverride: "settled", settledAt: chance(0.5) ? isoNear(-random() * 200) : null };
-  if (roll < 0.8) return { latestUserMessageAt: isoNear(-random() * 300) };
+  if (roll < 0.8)
+    return {
+      latestUserMessageAt: isoNear(-random() * 300),
+      ...(chance(0.5) ? { latestUserAuthoredMessageAt: isoNear(-random() * 300) } : {}),
+    };
   if (roll < 0.9) {
     const status = pick(["running", "completed", "failed", "idle", "starting", "waiting"]);
     return {
       status,
-      activityRunStatus: pick([null, undefined, "running", "waiting", "starting"]),
+      ...pick([
+        {},
+        ...[null, "running", "waiting", "starting"].map((activityRunStatus) => ({
+          activityRunStatus,
+        })),
+      ]),
       pendingRuntimeRequest: chance(0.6)
         ? null
         : {
@@ -398,8 +505,24 @@ function shellCase(shell: any) {
         kind: "snapshot",
         snapshot: { ...clone(snapshot), snapshotSequence: sequence },
       });
+    } else if (roll < 0.9 && threads.length > 0) {
+      stream.push({
+        kind: "thread.patched",
+        sequence: next,
+        location: chance(0.9) ? "active" : "archive",
+        threadId: chance(0.98) ? pick(threads).id : "thread-not-held",
+        patch: chance(0.1) ? {} : { title: `patched-${count}`, ...sidebarMutation() },
+      });
+    } else if (roll < 0.93) {
+      stream.push({ kind: "cursor", sequence: next });
+    } else if (roll < 0.935) {
+      stream.push({ kind: "snapshot-required" });
     } else {
-      stream.push({ kind: "synchronized" });
+      stream.push({
+        kind: "synchronized",
+        ...(chance(0.5) ? { throughSequence: sequence + Math.floor(random() * 3) } : {}),
+        ...(chance(0.5) ? { eventLogId: "log-1" } : {}),
+      });
     }
   }
   // Status sweep: every request kind × blocking × runtime combination lands
@@ -446,11 +569,15 @@ function shellCase(shell: any) {
   const valid = stream
     .filter((item) => {
       if (isShellItem(item)) return true;
-      rejected += 1;
+      reject(item);
       return false;
     })
     .map((item) => encodeShellItem(decodeShellItem(item)));
-  const result = foldShell(valid.map((item) => decodeShellItem(item)));
+  const resumeAt = Math.floor(random() * valid.length * 2);
+  const result = foldShell(
+    valid.map((item) => decodeShellItem(item)),
+    resumeAt,
+  );
   writeCase(
     "shell",
     valid,
@@ -461,6 +588,7 @@ function shellCase(shell: any) {
       workingShelves: result.snapshot === null ? [] : sidebarShelves(result.snapshot, true),
       statuses: result.snapshot === null ? {} : threadStatuses(result.snapshot),
     }),
+    { resumeAt },
   );
 }
 
@@ -482,7 +610,16 @@ function historyCase(snapshot: any) {
     latestLocalTurnOrdinal: null,
   };
   let older = rows.slice(Math.max(0, split - 1 - Math.floor(random() * 40)), split);
-  if (chance(0.3) && tail.length > 0) older = [...older, tail[0]]; // overlap with the window
+  // Overlap with the window, also deeper in it, as a page beside a stale cursor does.
+  if (chance(0.3) && tail.length > 0) older = [...older, ...tail.slice(0, 1 + Math.floor(random() * 4))];
+  if (chance(0.15)) older = older.filter(() => chance(0.7));
+  if (chance(0.2)) {
+    const run = pick(snapshot.projection.runs as any[]);
+    const runs = snapshot.projection.runs.map((entry: any) =>
+      entry.id === run?.id ? { ...entry, status: "rolled_back" } : entry,
+    );
+    bounded.projection = { ...bounded.projection, runs };
+  }
   if (chance(0.3) && older.length > 0) older = [...older, older[0]]; // duplicate row
   // A real bounded snapshot only carries the window's items; keep a few head
   // items anyway so the "already known" branch runs too.
@@ -515,18 +652,23 @@ function historyCase(snapshot: any) {
     items: older,
     nextCursor: chance(0.5) ? "cursor-2" : null,
     hasMoreHistory: chance(0.5),
+    ...(chance(0.5) ? { subagents: snapshot.projection.subagents } : {}),
   };
+  if (chance(0.5)) bounded.projection = { ...bounded.projection, subagents: [] };
   let decodedPage;
   try {
     decodedPage = decodePage(page);
   } catch {
-    rejected += 1;
+    reject({ kind: "history-page" });
     return;
   }
   const encodedPage = Schema.encodeSync(PageJson)(decodedPage);
   const decodedSnapshot = decodeThreadItem(bounded) as any;
   const folded = foldThread([decodedSnapshot]);
-  const merged = mergeOlderHistoryIntoProjection(folded.projection!, decodedPage.items);
+  const merged = mergeOlderSubagentsIntoProjection(
+    mergeOlderHistoryIntoProjection(folded.projection!, decodedPage.items),
+    decodedPage.subagents,
+  );
   writeCase(
     "history",
     [encodeThreadItem(decodedSnapshot), { kind: "history-page", page: encodedPage }],
@@ -543,6 +685,21 @@ function historyCase(snapshot: any) {
 }
 
 const shell = JSON.parse(NodeFS.readFileSync(new URL("shell.json", fixtures), "utf8"));
+// A small recording still has to exercise ordering: list copies of its threads.
+const recorded: any[] = shell.snapshot.threads;
+for (let index = 0; recorded.length > 0 && shell.snapshot.threads.length < 12; index += 1) {
+  const source = recorded[index % recorded.length];
+  shell.snapshot.threads = [
+    ...shell.snapshot.threads,
+    {
+      ...source,
+      id: `copy-${index % 3 === 0 ? "B" : "a"}${index}`,
+      createdAt: isoNear(-random() * 200),
+      lineage:
+        index === 5 ? { ...source.lineage, sideChat: true } : source.lineage,
+    },
+  ];
+}
 for (let index = 0; index < 150; index += 1) shellCase(shell);
 const threadFiles = NodeFS.readdirSync(new URL("threads/", fixtures));
 for (const file of threadFiles) {
@@ -561,4 +718,4 @@ for (const file of threadFiles) {
   for (let index = 0; index < casesPerThread; index += 1) threadCase(snapshot);
   for (let index = 0; index < casesPerThread; index += 1) historyCase(snapshot);
 }
-console.log(`${caseCount} cases written, ${rejected} generated items rejected by the schema`);
+console.log(`${caseCount} cases written, ${rejected} generated items rejected by the schema`, rejectedKinds);

@@ -92,12 +92,13 @@ final class SshEnvironments {
     var target = try await resolve(alias)
     if let username, !username.isEmpty { target.username = username }
     if let port { target.port = port }
-    let remotePort = try await launchRemote(target, version: version)
+    let remote = try await launchRemote(target, version: version)
     let localPort = saved.first { $0.target == target }?.localPort ?? Self.freePort()
     reconnects.removeValue(forKey: localPort)?.cancel()
-    try await startTunnel(target, localPort: localPort, remotePort: remotePort)
+    try await startTunnel(target, localPort: localPort, remote: remote)
     let output = try await withAuth(target) { auth in
-      try await self.ssh(target, remote: ["sh", "-s"], stdin: Self.pairingScript(target, version: version), timeout: 900, auth: auth)
+      try await self.ssh(
+        target, remote: Self.loginShell(), stdin: Self.pairingScript(target, version: version), timeout: 900, auth: auth)
     }
     guard let credential = Self.lastJSON(output)?["credential"]?.string, !credential.isEmpty else {
       throw SshError(description: "SSH pairing did not return a credential.")
@@ -131,9 +132,9 @@ final class SshEnvironments {
         attempt += 1
         status[localPort] = attempt == 1 ? "Connecting over SSH…" : "Reconnecting over SSH (attempt \(attempt))…"
         do {
-          let remotePort = try await launchRemote(entry.target, version: entry.version)
+          let remote = try await launchRemote(entry.target, version: entry.version)
           guard !Task.isCancelled else { return }
-          try await startTunnel(entry.target, localPort: localPort, remotePort: remotePort)
+          try await startTunnel(entry.target, localPort: localPort, remote: remote)
           status[localPort] = nil
           return
         } catch let error as SshError where error.description.hasPrefix("SSH authentication cancelled") {
@@ -156,7 +157,7 @@ final class SshEnvironments {
     status[port] = nil
     saved = saved.filter { $0.localPort != port }
     _ = try? await withAuth(entry.target) { auth in
-      try await self.ssh(entry.target, remote: ["sh", "-s"], stdin: Self.stopScript(entry.target), timeout: 60, auth: auth)
+      try await self.ssh(entry.target, remote: Self.loginShell(), stdin: Self.stopScript(entry.target), timeout: 60, auth: auth)
     }
   }
 
@@ -187,19 +188,21 @@ final class SshEnvironments {
     return target
   }
 
-  private func launchRemote(_ target: SshTarget, version: String) async throws -> Int {
+  /// The remote server's loopback address and port, as `ssh -L` takes them.
+  private func launchRemote(_ target: SshTarget, version: String) async throws -> String {
     let output = try await withAuth(target) { auth in
       try await self.ssh(
-        target, remote: ["sh", "-l", "-s", "--", target.stateKey], stdin: Self.launchScript(version: version), timeout: 900,
-        auth: auth)
+        target, remote: Self.loginShell("\(target.stateKey) \(Self.launcherId)"), stdin: Self.launchScript(version: version),
+        timeout: 1140, auth: auth)
     }
-    guard let port = Self.lastJSON(output)?["remotePort"]?.int else {
+    let launched = Self.lastJSON(output)
+    guard let port = launched?["remotePort"]?.int else {
       throw SshError(description: "SSH launch did not return a remote port.")
     }
-    return port
+    return launched?["remoteHost"]?.string == "::1" ? "[::1]:\(port)" : "127.0.0.1:\(port)"
   }
 
-  private func startTunnel(_ target: SshTarget, localPort: Int, remotePort: Int) async throws {
+  private func startTunnel(_ target: SshTarget, localPort: Int, remote: String) async throws {
     tunnels.removeValue(forKey: localPort)?.terminate()
     let process = Process()
     process.executableURL = URL(fileURLWithPath: "/usr/bin/ssh")
@@ -207,7 +210,7 @@ final class SshEnvironments {
       Self.baseArgs(target, batchMode: secrets[target.connectionKey] == nil) + [
         "-o", "ExitOnForwardFailure=yes", "-o", "ControlMaster=no", "-o", "ControlPath=none", "-o", "ControlPersist=no",
         "-o", "ServerAliveInterval=15", "-o", "ServerAliveCountMax=3", "-n", "-N",
-        "-L", "\(localPort):127.0.0.1:\(remotePort)", "--", target.hostSpec,
+        "-L", "\(localPort):\(remote)", "--", target.hostSpec,
       ]
     process.environment = ProcessInfo.processInfo.environment.merging(
       try Self.authEnvironment(secrets[target.connectionKey])) { $1 }
@@ -332,50 +335,39 @@ final class SshEnvironments {
 
   // MARK: Scripts (buildRemote*Script in tunnel.ts)
 
-  private static func fill(_ template: String, _ values: [String: String]) -> String {
-    values.reduce(template) { $0.replacingOccurrences(of: "@@\($1.key)@@", with: $1.value) }
+  /// This app's id on hosts it launches servers on, so another client with the same
+  /// connection details cannot stop them.
+  private static let launcherId: String = {
+    if let saved = UserDefaults.standard.string(forKey: "ssh.launcherId") { return saved }
+    let id = UUID().uuidString.replacingOccurrences(of: "-", with: "").lowercased()
+    UserDefaults.standard.set(id, forKey: "ssh.launcherId")
+    return id
+  }()
+
+  /// `remoteLoginShellArgs`: known shells read their own login profiles first.
+  private static func loginShell(_ args: String = "") -> [String] {
+    let tail = args.isEmpty ? "" : " -- \(args)"
+    return [
+      "sh", "-c",
+      "'case \"${SHELL##*/}\" in bash|zsh|ksh|fish|nu) exec \"$SHELL\" -l -c \"exec sh -s\(tail)\" ;; *) exec sh -l -s\(tail) ;; esac'",
+    ]
   }
 
-  private static func quote(_ value: String) -> String { "'\(value.replacingOccurrences(of: "'", with: "'\\''"))'" }
-
-  /// Only the release archive runner: a Mac app has no source checkout to run on the host.
-  private static func nodeEnvScript() -> String {
-    fill(SshScripts.remoteNodeEnvScript, ["T3_NODE_ENGINE_RANGE": "''", "T3_NODE_ENGINE_CHECK_SCRIPT": ""])
+  private static func script(_ text: String, version: String) -> String {
+    // The version names a directory the runner recreates and lands in shell source.
+    let exact = version.range(of: #"^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?$"#, options: .regularExpression)
+    return text.replacingOccurrences(of: SshScripts.version, with: exact == nil ? "0.0.0" : version)
   }
 
-  private static func runnerScript(version: String) -> String {
-    fill(
-      SshScripts.remoteRunnerScript,
-      [
-        "T3_NODE_SCRIPT_PATH": "''", "T3_ARCHIVE_VERSION": quote(version),
-        "T3_RELEASE_BASE_URL": quote("https://github.com/pingdotgg/t3code/releases/download"),
-        "T3_ARCHIVE_LOCK_WAIT_SECONDS": SshScripts.remoteArchiveLockWaitSeconds,
-        "T3_ARCHIVE_DOWNLOAD_SECONDS": SshScripts.remoteArchiveDownloadSeconds,
-        "T3_ARCHIVE_CHECKSUMS_SECONDS": SshScripts.remoteArchiveChecksumsSeconds,
-        "T3_NODE_ENV_SCRIPT": nodeEnvScript(),
-      ])
-  }
-
-  private static func launchScript(version: String) -> String {
-    fill(
-      SshScripts.remoteLaunchScript,
-      [
-        "T3_ARCHIVE_MODE": "1", "T3_NODE_ENV_SCRIPT": nodeEnvScript(), "T3_RUNNER_SCRIPT": runnerScript(version: version),
-        "T3_PICK_PORT_SCRIPT": "", "T3_WAIT_READY_SCRIPT": "",
-        "T3_DEFAULT_REMOTE_PORT": SshScripts.defaultRemotePort,
-        "T3_REMOTE_PORT_SCAN_WINDOW": SshScripts.remotePortScanWindow,
-        "T3_READY_TIMEOUT_MS": SshScripts.remoteReadyTimeoutMs,
-        "T3_REUSE_READY_TIMEOUT_MS": SshScripts.remoteReuseReadyTimeoutMs,
-        "T3_READY_PROBE_TIMEOUT_MS": SshScripts.sshReadyProbeTimeoutMs,
-      ])
-  }
+  private static func launchScript(version: String) -> String { script(SshScripts.launch, version: version) }
 
   private static func pairingScript(_ target: SshTarget, version: String) -> String {
-    fill(SshScripts.remotePairingScript, ["T3_STATE_KEY": target.stateKey, "T3_RUNNER_SCRIPT": runnerScript(version: version)])
+    script(SshScripts.pairing, version: version).replacingOccurrences(of: "@@T3_STATE_KEY@@", with: target.stateKey)
   }
 
   private static func stopScript(_ target: SshTarget) -> String {
-    fill(SshScripts.remoteStopScript, ["T3_STATE_KEY": target.stateKey])
+    SshScripts.stop.replacingOccurrences(of: "@@T3_STATE_KEY@@", with: target.stateKey)
+      .replacingOccurrences(of: "@@T3_LAUNCHER_ID@@", with: launcherId)
   }
 
   // MARK: Processes

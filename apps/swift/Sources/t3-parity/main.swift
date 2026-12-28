@@ -14,9 +14,13 @@ func queueJSON(_ projection: JSON?) -> JSON {
   return [
     "activeRunId": queue.activeRunId.map(JSON.string) ?? .null,
     "queued": .array(queue.queued.map {
-      ["runId": .string($0.runId), "messageId": .string($0.messageId), "text": .string($0.text)]
+      [
+        "runId": .string($0.runId), "messageId": .string($0.messageId), "text": .string($0.text),
+        "stopBlocksPromotion": .bool($0.stopBlocksPromotion), "startsOwnTurn": .bool($0.startsOwnTurn),
+      ]
     }),
-    "isHeld": .bool(queue.isHeld), "canReorder": .bool(queue.canReorder),
+    "isHeld": .bool(queue.isHeld), "canSendNow": .bool(queue.canSendNow),
+    "promoteSkipsCompaction": .bool(queue.promoteSkipsCompaction),
     "canPromoteToSteer": .bool(queue.canPromoteToSteer),
   ]
 }
@@ -26,6 +30,8 @@ func canonicalThread(_ state: ThreadState, queue: Bool = true) -> String {
     "projection": state.projection ?? .null,
     "status": .string(state.status.rawValue),
     "lastSequence": .number(state.lastSequence),
+    "eventLogId": state.eventLogId.map(JSON.string) ?? .null,
+    "needsSnapshot": .bool(state.needsSnapshot),
     "history": .object([
       "historyCursor": state.history.historyCursor.map(JSON.string) ?? .null,
       "hasMoreHistory": .bool(state.history.hasMoreHistory),
@@ -54,6 +60,7 @@ func canonicalShell(_ state: ShellState) -> String {
   return JSON.object([
     "snapshot": state.snapshot ?? .null,
     "status": .string(state.status.rawValue),
+    "needsSnapshot": .bool(state.needsSnapshot),
     "statuses": .object(Dictionary(
       (state.snapshot?["threads"]?.array ?? []).map {
         ($0.id ?? "", JSON.object(["status": .string(Sidebar.status($0)), "unread": .bool(Sidebar.isUnread($0))]))
@@ -67,7 +74,13 @@ func fold(_ testCase: JSON) -> String {
   let items = testCase["items"]?.array ?? []
   if testCase["kind"]?.string == "shell" {
     var state = ShellState()
-    state.apply(items: items)
+    // `resumeAt`: the item index a second subscription starts at.
+    let split = min(items.count, testCase["resumeAt"]?.int ?? items.count)
+    state.apply(items: Array(items[..<split]))
+    if split < items.count {
+      _ = state.resume()
+      state.apply(items: Array(items[split...]))
+    }
     return canonicalShell(state)
   }
   var state = ThreadState()
@@ -121,12 +134,9 @@ if arguments.first == "terminal" {
       let units = (chunk.array ?? []).compactMap { $0.number.map { UInt16($0) } }
       state = TerminalOutput.append(state, units: units, maxChars: maxChars)
     }
-    let (row, col, pen, saved) = state.debugCursor
     let actual: JSON = [
       "text": .array(state.text.map { .number(Double($0)) }), "truncated": .bool(state.truncated),
-      "pending": .array(state.pending.map { .number(Double($0)) }),
-      "row": .number(Double(row)), "col": .number(Double(col)), "pen": .string(pen),
-      "saved": saved.map { ["row": .number(Double($0.row)), "col": .number(Double($0.col))] } ?? .null,
+      "pending": .array(state.pending.map { .number(Double($0)) }), "linePen": state.debugPen,
     ]
     if actual != expected {
       failed += 1
@@ -150,7 +160,8 @@ if arguments.first == "order" {
     let plan = ThreadOrder.plan(
       orderedIds: (input["orderedIds"]?.array ?? []).compactMap(\.string),
       keysById: (input["keysById"]?.array ?? []).map { ($0.array?[0].string ?? "", $0.array?[1].string) },
-      movedId: input["movedId"]?.string ?? "")
+      movedId: input["movedId"]?.string ?? "",
+      writableIds: input["writableIds"]?.array.map { Set($0.compactMap(\.string)) }, topKey: input["topKey"]?.string)
     let actual = JSON.array(plan.map { ["id": .string($0.id), "orderKey": .string($0.orderKey)] })
     if actual != expected {
       failed += 1
@@ -174,6 +185,7 @@ if arguments.first == "grouping" {
     let actual = JSON.array(groups.map { group in
       [
         "key": .string(group.key), "label": .string(group.label),
+        "pinned": .bool(group.pinned), "archived": .bool(group.archived),
         "representative": .string("\(group.representative.environment)/\(group.representative.projectId)"),
         "members": .array(group.members.map { .string("\($0.environment)/\($0.projectId)") }),
       ]

@@ -229,8 +229,8 @@ struct ThreadRow: Identifiable, Equatable {
   /// The shell's `latestVisibleMessage`: the latest finished agent message, cut short by the server.
   let preview: String?
 
-  var needsAttention: Bool { status == "approval" || status == "input" }
-  var running: Bool { status == "working" }
+  var needsAttention: Bool { ["approval", "input", "action", "request"].contains(status) }
+  var running: Bool { status == "working" || status == "preparing" }
 
   init(_ thread: JSON, environment: String, subagents: Int = 0) {
     self.subagents = subagents
@@ -378,25 +378,33 @@ final class AppModel {
       if let config = try? await connection.call("server.getConfig", payload: [:]) {
         self?.capabilities = config["environment"]?["capabilities"] ?? .null
         self?.providers = ProviderOption.catalog(config)
-        self?.config = config
+        self?.replaceConfig(config)
       }
       // New-thread defaults and the environment's default theme read these.
       if let settings = try? await connection.call("server.getSettings", payload: [:]) { self?.serverSettings = settings }
       guard !Task.isCancelled else { return }
       let failure: String
       do {
-        var input: [String: JSON] = ["requestCompletionMarker": true]
-        if let sequence = self?.shell.snapshot?["snapshotSequence"] { input["afterSequence"] = sequence }
         self?.streamAlive = true
-        for try await items in connection.stream("orchestration.subscribeShell", payload: .object(input)) {
-          guard let self else { return }
-          self.shell.apply(items: items)
-          self.shellPublisher.request()
-          // Lets scripted measurements open a thread without clicking.
-          if self.thread == nil, let id = ProcessInfo.processInfo.environment["T3_OPEN_THREAD"] {
-            self.open(threadId: id)
+        // Subscribes again, without a cursor, when the held rows cannot be brought up to date.
+        var resync = true
+        while resync {
+          resync = false
+          let input = (self?.shell.resume() ?? [:]).merging(["requestCompletionMarker": true, "acceptShellDeltas": true]) { $1 }
+          for try await items in connection.stream("orchestration.subscribeShell", payload: .object(input)) {
+            guard let self else { return }
+            self.shell.apply(items: items)
+            self.shellPublisher.request()
+            if self.shell.needsSnapshot {
+              resync = true
+              break
+            }
+            // Lets scripted measurements open a thread without clicking.
+            if self.thread == nil, let id = ProcessInfo.processInfo.environment["T3_OPEN_THREAD"] {
+              self.open(threadId: id)
+            }
+            self.scriptedDraft()
           }
-          self.scriptedDraft()
         }
         failure = "The server ended the shell subscription."
       } catch {
@@ -613,7 +621,7 @@ final class AppModel {
   private func followServerConfig(_ connection: RpcConnection) -> Task<Void, Never> {
     Task { [weak self] in
       do {
-        for try await events in connection.stream("subscribeServerConfig", payload: [:]) {
+        for try await events in connection.stream("subscribeServerConfig", payload: ["usageLimitSources": true]) {
           guard let self else { return }
           for event in events { self.apply(configEvent: event) }
         }
@@ -625,15 +633,23 @@ final class AppModel {
     switch event["type"]?.string {
     case "snapshot":
       if let config = event["config"] {
-        self.config = config
+        replaceConfig(config)
         providers = ProviderOption.catalog(config)
       }
     case "providerStatuses": if let list = event["payload"]?["providers"] { applyProviders(list) }
     case "settingsUpdated": if let settings = event["payload"]?["settings"] { serverSettings = settings }
     case "keybindingsUpdated":
       if let list = event["payload"]?["keybindings"] { config = config.setting("keybindings", list) }
+    case "usageLimitSourcesUpdated":
+      if let list = event["payload"]?["sources"] { config = config.setting("usageLimitSources", list) }
     default: break
     }
+  }
+
+  /// Hub limits only come over the config stream; a fetched config must not drop them.
+  private func replaceConfig(_ next: JSON) {
+    let sources = next["usageLimitSources"] ?? config["usageLimitSources"]
+    config = sources.map { next.setting("usageLimitSources", $0) } ?? next
   }
 
   private func applyProviders(_ list: JSON) {
@@ -827,12 +843,21 @@ final class AppModel {
   func reorder(projectIds: Set<String>, pinned: Bool, orderedIds: [String], movedId: String) async {
     let field = pinned ? "pinOrderKey" : "activeOrderKey"
     let threads = (shell.snapshot?["threads"]?.array ?? []).filter { projectIds.contains($0["projectId"]?.string ?? "") }
+    let moving = Set(orderedIds)
+    let placed = pinned
+      ? [:]
+      : Sidebar.activeSortKeys(
+        threads.filter { moving.contains($0.id ?? "") }, context: threads.filter(Sidebar.isVisible),
+        inbox: ClientSettings.workingShelf)
     let keys = threads.compactMap { thread -> (id: String, key: String?)? in
       guard let id = thread.id else { return nil }
-      let key = thread[field]?.string
+      let key = placed[id] ?? thread[field]?.string
       return orderedIds.contains(id) || key != nil ? (id, key) : nil
     }
-    for write in ThreadOrder.plan(orderedIds: orderedIds, keysById: keys, movedId: movedId) {
+    let plan = ThreadOrder.plan(
+      orderedIds: orderedIds, keysById: keys, movedId: movedId, writableIds: moving,
+      topKey: pinned ? nil : Sidebar.orderKey(at: Date().timeIntervalSince1970 * 1000))
+    for write in plan {
       await perform(pinned ? .reorderPinned(orderKey: write.orderKey) : .reorderActive(orderKey: write.orderKey), threadId: write.id)
     }
   }
@@ -994,7 +1019,7 @@ final class AppModel {
           "threadId": .string(id), "requestCompletionMarker": true,
           "acceptBoundedSnapshot": true, "acceptCompactTurnItems": true,
         ]
-        if state.projection != nil { fields["afterSequence"] = .number(state.lastSequence) }
+        fields.merge(state.resumeFields) { $1 }
         do {
           for try await items in connection.stream("orchestration.subscribeThread", payload: .object(fields)) {
             state.apply(items: items)
@@ -1063,8 +1088,6 @@ final class ThreadModel {
   var subagents: [SubagentSummary] = []
   /// `rows` with each finished turn's work folded behind one "Worked for" row.
   var timeline: [TimelineItem] = []
-  /// Side questions by side thread, oldest first (`sideMessages`).
-  var sideThreads: [(id: String, messages: [(role: String, text: String)])] = []
   /// Rewind targets, resume and subagent state (ThreadExtras.swift).
   var extras = ThreadExtras()
   @ObservationIgnored private var loadingHistory = false
@@ -1100,19 +1123,30 @@ final class ThreadModel {
 
   func start() {
     task = Task { [weak self, connection, threadId] in
-      var fields: [String: JSON] = [
-        "threadId": .string(threadId),
-        "requestCompletionMarker": true,
-        "acceptBoundedSnapshot": true,
-        "acceptCompactTurnItems": true,
-      ]
-      if let self, self.state.projection != nil { fields["afterSequence"] = .number(self.state.lastSequence) }
-      let input = JSON.object(fields)
       do {
-        for try await items in connection.stream("orchestration.subscribeThread", payload: input) {
-          guard let self else { return }
-          self.state.apply(items: items)
-          self.publisher.request()
+        // A delta that does not fit subscribes again for a snapshot; the second time without deltas.
+        var resyncs = 0
+        var subscribe = true
+        while subscribe {
+          subscribe = false
+          var fields: [String: JSON] = [
+            "threadId": .string(threadId),
+            "requestCompletionMarker": true,
+            "acceptBoundedSnapshot": true,
+            "acceptCompactTurnItems": true,
+          ]
+          if resyncs < 2 { fields["acceptTextDeltas"] = true }
+          if let self { fields.merge(self.state.resumeFields) { $1 } }
+          for try await items in connection.stream("orchestration.subscribeThread", payload: .object(fields)) {
+            guard let self else { return }
+            self.state.apply(items: items)
+            self.publisher.request()
+            if self.state.needsSnapshot {
+              resyncs += 1
+              subscribe = true
+              break
+            }
+          }
         }
       } catch {
         // A dropped connection shows once, in the environment's reconnecting banner.
@@ -1199,19 +1233,6 @@ final class ThreadModel {
     if nextSubagents != subagents { subagents = nextSubagents }
     let nextParent = projection["thread"]?["lineage"]?["parentThreadId"]?.string
     if nextParent != parentThreadId { parentThreadId = nextParent }
-    var grouped: [String: [(String, String)]] = [:]
-    var order: [String] = []
-    for message in projection["sideMessages"]?.array ?? [] {
-      let side = message["sideThreadId"]?.string ?? ""
-      if grouped[side] == nil { order.append(side) }
-      grouped[side, default: []].append((message["role"]?.string ?? "", message["text"]?.string ?? ""))
-    }
-    let nextSide = order.map { (id: $0, messages: grouped[$0]!.map { (role: $0.0, text: $0.1) }) }
-    if nextSide.map(\.id) != sideThreads.map(\.id) || nextSide.map(\.messages.count) != sideThreads.map(\.messages.count)
-      || nextSide.last?.messages.last?.text != sideThreads.last?.messages.last?.text
-    {
-      sideThreads = nextSide
-    }
     if worktree != hasWorktree { hasWorktree = worktree }
     let nextCheckpoints = CheckpointSummary.byId(projection)
     if nextCheckpoints != checkpoints { checkpoints = nextCheckpoints }
@@ -1255,7 +1276,7 @@ final class ThreadModel {
     scriptedQueueStarted = true
     Task {
       let show = { (label: String) in
-        Debug.trace("queue \(label): \(self.queue.queued.map(\.text)) held=\(self.queue.isHeld) reorder=\(self.queue.canReorder)")
+        Debug.trace("queue \(label): \(self.queue.queued.map(\.text)) held=\(self.queue.isHeld)")
       }
       let settle = { try? await Task.sleep(for: .milliseconds(800)) }
       await send("first queued", delivery: .queue)
@@ -1445,9 +1466,7 @@ final class ThreadModel {
           for try await chunk in frames {
             var running = true
             for frame in chunk {
-              var base = frame["kind"]?.string == "replace" ? TerminalOutputState.empty : output
-              base.truncated = base.truncated || frame["truncated"]?.bool == true
-              output = TerminalOutput.append(base, frame["text"]?.string ?? "")
+              output = TerminalOutput.apply(frame: frame, to: output)
               running = frame["running"]?.bool ?? false
             }
             continuation.yield((TerminalOutput.plainText(output.string), running))
@@ -1539,16 +1558,23 @@ final class ThreadModel {
     }
   }
 
-  func askSide(_ text: String, sideThreadId: String?) async {
-    let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
-    guard !trimmed.isEmpty else { return }
-    let messageId = UUID().uuidString.lowercased()
-    await dispatch(ThreadCommands.askSide(threadId: threadId, sideThreadId: sideThreadId, messageId: messageId, text: trimmed))
+  /// useSideChat.ts: forks a side chat and sends its first message; returns the new thread's id.
+  func startSideChat(_ text: String) async -> String? {
+    let target = UUID().uuidString.lowercased()
+    do {
+      try await call(ThreadCommands.forkSideChat(sourceThreadId: threadId, targetThreadId: target))
+      try await call(
+        ThreadCommands.send(
+          threadId: target, messageId: UUID().uuidString.lowercased(), text: text, attachments: [],
+          serverResolved: capabilities["serverResolvedCommandContext"]?.bool == true, activeRunId: nil))
+      return target
+    } catch {
+      self.error = "\(error)"
+      return nil
+    }
   }
 
-  func deleteSide(_ sideThreadId: String) async {
-    await dispatch(ThreadCommands.deleteSide(threadId: threadId, sideThreadId: sideThreadId))
-  }
+  func deleteSideChat(_ id: String) async { await dispatch(ThreadAction.delete.command(threadId: id)) }
 
   /// A `!command` from the composer runs in the thread's directory, not the agent.
   func runShell(_ command: String) async {

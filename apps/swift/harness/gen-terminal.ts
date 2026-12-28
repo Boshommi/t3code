@@ -23,6 +23,11 @@ const pieces: Array<() => string> = [
   () => `${E}[${int(5)};${int(20)}H`,
   () => `${E}[${pick(["", "0", "1", "2"])}K`,
   () => `${E}[${pick(["", "0", "1", "2", "3"])}J`,
+  () => pick([`${E}[4:3m`, `${E}[58;5;9m`, `${E}[38;2;1;2m`, `${E}[012m`, `${E}[${int(400)}C\t`]),
+  () => `${E}_${pick(["x", "a\nb", ""])}${pick([`${E}\\`, E, `${E}[1m`, "\u0007"])}`,
+  () => `${E}[${pick([" ", "?", "0"]).repeat(int(90))}${pick(["", "é", "J"])}`,
+  () => `${E}${pick([" ", "#", "("]).repeat(int(4))}${pick(["", "8", "\n", "日"])}`,
+  () => "\r\n",
   () => pick([`${E}[s`, `${E}[u`, `${E}7`, `${E}8`, `${E}M`, `${E}(B`, `${E}[?25l`, `${E}[>1c`]),
   () => `${E}]0;title${pick(["\u0007", `${E}\\`, "\n", ""])}`,
   () => `${E}P${"z".repeat(int(80))}`,
@@ -59,10 +64,7 @@ for (let index = 0; index < count; index += 1) {
     text: units(state.text),
     truncated: state.truncated,
     pending: units(state.pending),
-    row: state.screen.row,
-    col: state.screen.col,
-    pen: state.screen.pen,
-    saved: state.screen.saved,
+    linePen: Object.fromEntries(Object.entries(state.linePen).filter(([, value]) => value)),
   };
   const name = String(index).padStart(5, "0");
   NodeFS.writeFileSync(

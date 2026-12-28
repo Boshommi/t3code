@@ -67,12 +67,12 @@ import T3Core
 
   /// The binding a menu shows: what the command's rules give outside any focus.
   func menuShortcut(_ command: String) -> KeyboardShortcut? {
-    Keybindings.shortcut(for: command, in: rules) { $0 == "isDesktop" }?.keyboardShortcut
+    Keybindings.shortcut(for: command, in: rules) { Keybindings.isPlatform($0) }?.keyboardShortcut
   }
 
   /// `shortcutLabelForCommand` with the named context identifiers on, for tooltips.
   func label(_ command: String, when focus: [String] = []) -> String? {
-    Keybindings.shortcut(for: command, in: rules) { $0 == "isDesktop" || focus.contains($0) }?.label
+    Keybindings.shortcut(for: command, in: rules) { Keybindings.isPlatform($0) || focus.contains($0) }?.label
   }
 
   func anchor(_ name: String, in window: NSWindow) -> NSView? {
@@ -119,7 +119,8 @@ import T3Core
     case "usagePageOpen": return Shortcuts.shared.anchor("usage", in: window) != nil
     case "turnRunning": return state?.current?.thread?.running == true
     case "draftThreadRoute": return state?.current.map { $0.thread == nil && $0.draftProjectId != nil } == true
-    case "isDesktop": return true
+    case "composerEmpty": return (responder as? NSTextView)?.string.isEmpty == true
+    case "isDesktop", "isMac": return true
     // modelPickerOpen: the model menu is an NSMenu, which takes every key while open.
     default: return false
     }

@@ -1036,7 +1036,7 @@ struct QueueView: View {
             Button("Cancel") { editing = nil }
           } else {
             Text(AssistantCitation.plain(entry.text)).lineLimit(2).frame(maxWidth: .infinity, alignment: .leading)
-            if queue.canReorder {
+            if queue.queued.count > 1 {
               Button { Task { await thread.moveQueued(entry.runId, before: index > 0 ? queue.queued[index - 1].runId : nil) } } label: {
                 Image(systemName: "arrow.up")
               }

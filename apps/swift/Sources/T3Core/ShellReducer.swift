@@ -65,11 +65,13 @@ public enum ShellReducer {
     let sequenceValue = JSON.number(sequence)
 
     switch event["kind"]?.string {
+    case "cursor": return snapshot.setting("snapshotSequence", sequenceValue)
     case "project.updated":
       guard let incoming = event["project"] else { return snapshot }
       let projects = snapshot["projects"]?.array ?? []
       let previous = projects.first { $0.id == incoming.id }
       let project = retainRepositoryIdentity(previous: previous, next: incoming)
+      if previous == project { return snapshot.setting("snapshotSequence", sequenceValue) }
       return snapshot
         .setting("projects", .array(upsertById(projects, project)))
         .setting("snapshotSequence", sequenceValue)
@@ -94,7 +96,21 @@ public enum ShellReducer {
         )
         .setting("archivedThreads", .array(archived))
         .setting("snapshotSequence", sequenceValue)
-    case "thread.removed":
+    case "thread.patched" where event["location"]?.string == "active":
+      // Only changed fields; `ShellState` checks that the thread is held.
+      var threads = snapshot["threads"]?.array ?? []
+      guard let index = threads.firstIndex(where: { $0.id == event["threadId"]?.string }) else { return snapshot }
+      var thread = threads[index]
+      for (key, value) in event["patch"]?.object ?? [:] { thread = thread.setting(key, value) }
+      if thread == threads[index] { return snapshot.setting("snapshotSequence", sequenceValue) }
+      threads[index] = thread
+      let archived = (snapshot["archivedThreads"]?.array ?? []).filter { $0.id != thread.id }
+      return
+        snapshot
+        .setting("threads", .array(threads))
+        .setting("archivedThreads", .array(archived))
+        .setting("snapshotSequence", sequenceValue)
+    case "thread.removed", "thread.patched":
       let threadId = event["threadId"]?.string
       return
         snapshot
@@ -123,21 +139,62 @@ public struct ShellState: Sendable {
     status = snapshot == nil ? .empty : .cached
   }
 
-  /// Folds one batch of `orchestration.subscribeShell` items (state/shell.ts).
+  /// The held rows cannot be brought up to date: subscribe again without `resumeFields`.
+  public private(set) var needsSnapshot = false
+  /// Set by `resume()`: the caught-up marker may move the cursor past events that touched no row.
+  private var resuming = false
+
+  /// The subscription input that continues this state, empty when it needs a snapshot.
+  public mutating func resume() -> [String: JSON] {
+    resuming = false
+    guard let snapshot, !needsSnapshot, let sequence = snapshot["snapshotSequence"] else {
+      needsSnapshot = false
+      return [:]
+    }
+    resuming = true
+    var fields: [String: JSON] = ["afterSequence": sequence]
+    if let eventLogId = snapshot["eventLogId"], !eventLogId.isNull { fields["eventLogId"] = eventLogId }
+    return fields
+  }
+
+  /// Folds one batch of `orchestration.subscribeShell` items (state/environmentShells.ts).
   public mutating func apply(items: [JSON]) {
-    for item in items {
+    for item in items where !needsSnapshot {
       switch item["kind"]?.string {
+      case "snapshot-required":
+        needsSnapshot = true
+        continue
       case "synchronized":
+        guard var current = snapshot else {
+          needsSnapshot = true
+          continue
+        }
+        if resuming, let through = item["throughSequence"]?.number,
+          through > current["snapshotSequence"]?.number ?? 0
+        {
+          current = current.setting("snapshotSequence", .number(through))
+        }
+        if let eventLogId = item["eventLogId"] { current = current.setting("eventLogId", eventLogId) }
+        snapshot = current
         awaitingCompletion = false
-        if snapshot != nil { status = .live }
+        resuming = false
+        status = .live
         continue
       case "snapshot":
         guard let incoming = item["snapshot"] else { continue }
         let roots = item["resolvedRepositoryIdentityRoots"]?.array?.compactMap(\.string)
+        if roots == nil { resuming = false }
         snapshot = ShellReducer.mergeProjects(
           previous: snapshot, next: incoming, resolvedRepositoryIdentityRoots: roots)
       default:
         guard let current = snapshot else { continue }
+        if item["kind"]?.string == "thread.patched", item["location"]?.string == "active",
+          (item["sequence"]?.number ?? 0) > (current["snapshotSequence"]?.number ?? 0),
+          current["threads"]?.array?.contains(where: { $0.id == item["threadId"]?.string }) != true
+        {
+          needsSnapshot = true
+          continue
+        }
         snapshot = ShellReducer.apply(current, event: item)
       }
       status = awaitingCompletion ? .synchronizing : .live

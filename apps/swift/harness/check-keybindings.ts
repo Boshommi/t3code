@@ -1,12 +1,12 @@
 // Checks T3Core `Keybindings` (Sources/T3Core/Keybindings.swift) against the
 // TS parser, defaults, merge and resolution the web client uses.
 //   swift build --product t3-parity && node harness/check-keybindings.ts [cases=4000] [seed=1]
-import * as NodeChildProcess from "node:child_process";
+import { runParity } from "./parity.ts";
 import * as NodeModule from "node:module";
 import * as NodeFS from "node:fs";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
-import type { KeybindingRule, KeybindingCommand } from "@t3tools/contracts";
+import type { KeybindingRule, KeybindingCommand } from "@t3tools/contracts/keybindings";
 import {
   DEFAULT_RESOLVED_KEYBINDINGS,
   compileResolvedKeybindingsConfig,
@@ -48,6 +48,8 @@ const identifiers = [
   "usagePageOpen",
   "isDesktop",
   "isWeb",
+  "isMac",
+  "composerEmpty",
   "unknownFlag",
   "true",
   "false",
@@ -90,6 +92,19 @@ const keys: ReadonlyArray<[string, string]> = [
   ["ArrowDown", "ArrowDown"],
   ["ArrowLeft", "ArrowLeft"],
   ["F5", "F5"],
+  ["F6", "F6"],
+  ["<", "KeyW"],
+  [">", "KeyE"],
+  [",", "KeyW"],
+  [".", "Comma"],
+  ["[", "BracketRight"],
+  ["+", "BracketRight"],
+  ["+", "Digit1"],
+  ["\u00a0", "Space"],
+  ["Dead", "KeyE"],
+  ["İ", "KeyI"],
+  ["π", "KeyP"],
+  ["ArrowLeft", "KeyA"],
 ];
 const keyTokens = [
   ..."abcdeklmnprstwz0123456789[]=-+,./`;'\\",
@@ -168,13 +183,7 @@ const file = NodePath.join(
   "cases.json",
 );
 NodeFS.writeFileSync(file, JSON.stringify(cases.map((entry) => entry.input)));
-const parity = new URL("../.build/debug/t3-parity", import.meta.url).pathname;
-const actual = JSON.parse(
-  NodeChildProcess.execFileSync(parity, ["keybindings", file], {
-    encoding: "utf8",
-    maxBuffer: 1 << 28,
-  }),
-);
+const actual = runParity("keybindings", file);
 
 // Swift writes object keys in its own order.
 const canonical = (value: unknown): string =>

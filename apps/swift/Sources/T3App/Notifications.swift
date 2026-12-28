@@ -32,12 +32,12 @@ final class ThreadNotifier: NSObject, UNUserNotificationCenterDelegate {
     var next: [String: Seen] = [:]
     var pending = 0
     for thread in threads {
-      guard let id = thread.id, thread["lineage"]?["relationshipToParent"]?.string != "subagent" else { continue }
+      guard let id = thread.id, Sidebar.isListed(thread) else { continue }
       var status = Sidebar.status(thread)
       let runStatus = Sidebar.latestRunStatus(thread)
       if status == "ready", runStatus == "failed" { status = "failed" }
       let attention =
-        ["input", "approval", "failed", "limited"].contains(status)
+        ["input", "action", "request", "approval", "failed", "limited"].contains(status)
         ? "\(thread["latestRunId"]?.string ?? ""):\(status)" : nil
       if attention != nil { pending += 1 }
       let prior = previous?[id]
@@ -61,6 +61,8 @@ final class ThreadNotifier: NSObject, UNUserNotificationCenterDelegate {
       let title =
         kind == "completion" ? "Thread completed"
         : status == "approval" ? "Approval needed"
+        : status == "action" ? "Action needed"
+        : status == "request" ? "Guest message waiting"
         : status == "limited" ? "Usage limit reached"
         : status == "failed" ? "Thread failed" : "Input needed"
       post(title: title, body: thread["title"]?.string ?? "", threadId: id, kind: kind)

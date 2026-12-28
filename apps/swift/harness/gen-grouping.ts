@@ -1,4 +1,5 @@
 // Fuzz cases for ProjectGrouping.swift vs projectGrouping.ts `buildProjectGroups`.
+import "./gt.ts";
 import * as NodeFS from "node:fs";
 import { buildProjectGroups } from "@t3tools/client-runtime/state/project-grouping";
 
@@ -20,8 +21,14 @@ const roots = [
   "/other/app",
   "C:\\Work\\App\\",
   "/w/app//",
+  "/",
+  "\\\\host\\share\\app",
+  "//host/share",
+  "d:\\",
+  "D:\\code",
+  "C:",
 ];
-const titles = ["app", "App", "core", "lib", "acme/app", "app ", ""];
+const titles = ["No project", "app", "App", "core", "lib", "acme/app", "app ", ""];
 const stamps = [
   "2026-01-01T00:00:00.000Z",
   "2026-02-01T00:00:00.000Z",
@@ -61,7 +68,10 @@ for (let index = 0; index < count; index += 1) {
       repositoryIdentity: identity(root),
       createdAt: pick(stamps),
       updatedAt: pick(stamps),
-      isScratch: false,
+      isScratch: random() < 0.08,
+      ...(random() < 0.25 ? { hasCustomTitle: random() < 0.8 } : {}),
+      ...(random() < 0.2 ? { pinnedAt: stamps[0] } : {}),
+      ...(random() < 0.2 ? { archivedAt: random() < 0.8 ? stamps[0] : null } : {}),
     };
   });
   const mode = pick(["repository", "repository_path", "separate"] as const);
@@ -74,6 +84,8 @@ for (let index = 0; index < count; index += 1) {
   const expected = groups.map((group) => ({
     key: group.key,
     label: group.label,
+    pinned: group.pinned,
+    archived: group.archived,
     representative: `${group.representative.environmentId}/${group.representative.id}`,
     members: group.memberProjectRefs.map((ref) => `${ref.environmentId}/${ref.projectId}`),
   }));

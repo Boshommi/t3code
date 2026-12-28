@@ -82,6 +82,9 @@ enum RowStatus {
   static func glyph(_ thread: ThreadRow) -> (icon: String, color: Color, label: String)? {
     switch thread.status {
     case "working": ("circle.dashed", Theme.info, "Working")
+    case "preparing": ("circle.dashed", Theme.info, "Preparing")
+    case "action": ("exclamationmark.bubble", Theme.warning, "Needs your action")
+    case "request": ("person.crop.circle.badge.questionmark", Theme.adaptive(light: 0x4F46E5, dark: 0xA5B4FC), "Guest message waiting")
     case "waiting": ("circle.dotted", Theme.mutedForeground, "Waiting")
     case "approval": ("exclamationmark.shield", Theme.warning, "Needs approval")
     case "input": ("questionmark.bubble", Theme.adaptive(light: 0x4F46E5, dark: 0xA5B4FC), "Needs your answer")
@@ -93,8 +96,8 @@ enum RowStatus {
 
   /// Sidebar.logic.ts `shouldRecedeSidebarThread`.
   static func recedes(_ thread: ThreadRow, active: Bool) -> Bool {
-    if active || thread.status == "input" { return false }
-    if thread.status == "working" || thread.status == "waiting" { return true }
+    if active || ["input", "action", "request"].contains(thread.status) { return false }
+    if thread.running || thread.status == "waiting" { return true }
     if thread.status == "ready" || thread.status == "approval" { return !thread.unread }
     return false
   }

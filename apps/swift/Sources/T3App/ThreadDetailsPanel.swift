@@ -18,6 +18,8 @@ struct ThreadContext {
   var threadTitle: (String) -> String? = { _ in nil }
   /// Another thread's shell from the server snapshot, for a subagent's live status.
   var threadShell: (String) -> JSON? = { _ in nil }
+  /// Shells of the thread's side chats, oldest first; `nil` where it can have none.
+  var sideChats: [JSON]?
 }
 
 /// The web's thread details card (ThreadDetailsPanel.tsx): workspace, version
@@ -84,10 +86,12 @@ struct ThreadDetailsPanel: View {
           }
         })
         .disabled(thread.checkpoints.isEmpty)
-        DetailsRow(icon: "bubble.left.and.bubble.right", title: "Side questions") { showingSide = true } trailing: {
-          if !thread.sideThreads.isEmpty { Text("\(thread.sideThreads.count)").foregroundStyle(Theme.mutedForeground) }
+        if let chats = context.sideChats {
+          DetailsRow(icon: "bubble.left.and.bubble.right", title: "Side chats") { showingSide = true } trailing: {
+            if !chats.isEmpty { Text("\(chats.count)").foregroundStyle(Theme.mutedForeground) }
+          }
+          .popover(isPresented: $showingSide) { SideChatsView(thread: thread, chats: chats, openThread: openThread) }
         }
-        .popover(isPresented: $showingSide) { SideQuestionsView(thread: thread) }
       }
       if thread.parentThreadId != nil || !thread.subagents.isEmpty {
         lineage

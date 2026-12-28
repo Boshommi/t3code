@@ -117,17 +117,14 @@ public enum ThreadCommands {
     ])
   }
 
-  public static func askSide(threadId: String, sideThreadId: String?, messageId: String, text: String)
-    -> [String: JSON]
-  {
-    command("thread.side-question.ask", threadId, [
-      "sideThreadId": .string(sideThreadId ?? messageId), "messageId": .string(messageId), "text": .string(text),
-      "anchorMessageId": .null,
-    ])
-  }
-
-  public static func deleteSide(threadId: String, sideThreadId: String) -> [String: JSON] {
-    command("thread.side-thread.delete", threadId, ["sideThreadId": .string(sideThreadId)])
+  /// commands.ts `forkSideChat`: a hidden fork that works while the thread runs. Only for servers
+  /// with `capabilities.sideChats`; older ones would make an ordinary fork.
+  public static func forkSideChat(sourceThreadId: String, targetThreadId: String) -> [String: JSON] {
+    [
+      "type": "thread.fork", "createdBy": "user", "creationSource": "web",
+      "sourceThreadId": .string(sourceThreadId), "targetThreadId": .string(targetThreadId),
+      "sourcePoint": ["type": "latest_stable"], "sideChat": true,
+    ]
   }
 
   public static func runShell(threadId: String, command shell: String) -> [String: JSON] {
@@ -218,9 +215,7 @@ public enum ThreadCommands {
       promoteQueued(threadId: t, runId: "run-2", targetRunId: "run-1"), resumeQueue(threadId: t),
       resume(threadId: t, runId: "run-1"),
       rollback(threadId: t, scopeId: "s1", checkpointId: "c1", restoreFiles: true),
-      askSide(threadId: t, sideThreadId: nil, messageId: "m2", text: "why?"),
-      askSide(threadId: t, sideThreadId: "m2", messageId: "m3", text: "and?"),
-      deleteSide(threadId: t, sideThreadId: "m2"), runShell(threadId: t, command: "ls"),
+      forkSideChat(sourceThreadId: t, targetThreadId: "t2"), runShell(threadId: t, command: "ls"),
       setModel(threadId: t, selection: selection), setRuntimeMode(threadId: t, mode: "approval-required"),
       setInteractionMode(threadId: t, mode: "plan"),
       approve(threadId: t, requestId: "r1", decision: "acceptForSession"),

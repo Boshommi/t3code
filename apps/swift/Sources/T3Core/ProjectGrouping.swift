@@ -20,6 +20,9 @@ public struct ProjectGroup: Equatable, Sendable {
   public let representativeProject: JSON
   /// Every project in the group, including duplicates of one folder.
   public let members: [ProjectRef]
+  /// Any member is pinned; every member is archived.
+  public var pinned = false
+  public var archived = false
 }
 
 /// Port of packages/client-runtime/src/state/projectGrouping.ts
@@ -39,7 +42,7 @@ public enum ProjectGrouping {
 
     var logicalByPhysical: [String: String] = [:]
     var groupOrder: [String] = []
-    var winners: [String: [(environment: String, project: JSON)]] = [:]
+    var winners: [String: [Member]] = [:]
     for physical in physicalOrder {
       let candidates = byPhysical[physical]!
       let winner = candidates.dropFirst().reduce(candidates[0]) { current, candidate in
@@ -49,7 +52,8 @@ public enum ProjectGrouping {
       let logical = logicalKey(identity, environment: winner.environment, mode: mode)
       logicalByPhysical[physical] = logical
       if winners[logical] == nil { groupOrder.append(logical) }
-      winners[logical, default: []].append(winner)
+      winners[logical, default: []].append(
+        Member(environment: winner.environment, project: winner.project, identity: present(identity["repositoryIdentity"])))
     }
 
     var membersByLogical: [String: [ProjectRef]] = [:]
@@ -62,16 +66,45 @@ public enum ProjectGrouping {
 
     return groupOrder.map { key in
       let members = winners[key]!
-      let representative =
-        members.first { preferredEnvironment != nil && $0.environment == preferredEnvironment } ?? members[0]
-      let title = representative.project["title"]?.string ?? ""
+      let open = members.filter { present($0.project["archivedAt"]) == nil }
+      let candidates = open.isEmpty ? members : open
+      let preferred = candidates.filter { preferredEnvironment != nil && $0.environment == preferredEnvironment }
+      let representative = groupDefault(preferred) ?? groupDefault(candidates)!
+      let title = representative.title
       return ProjectGroup(
         key: key,
-        label: members.count > 1 ? label(representativeTitle: title, members: members.map(\.project)) : title,
+        label: scratchLabel(representative.project)
+          ?? (members.count > 1 ? label(key: key, representative: representative, members: members) : title),
         representative: ProjectRef(environment: representative.environment, projectId: representative.project.id ?? ""),
         representativeProject: representative.project,
-        members: membersByLogical[key] ?? [])
+        members: membersByLogical[key] ?? [],
+        pinned: members.contains { present($0.project["pinnedAt"]) != nil }, archived: open.isEmpty)
     }
+  }
+
+  /// One folder's freshest project, with the repository identity its duplicates resolved to.
+  struct Member {
+    let environment: String
+    let project: JSON
+    let identity: JSON?
+    var title: String { project["title"]?.string ?? "" }
+    var renamed: Bool { project["hasCustomTitle"]?.bool == true }
+  }
+
+  static func present(_ value: JSON?) -> JSON? { value?.isNull == false ? value : nil }
+
+  /// `selectGroupDefaultProject`: the repository root, else the first member.
+  static func groupDefault(_ members: [Member]) -> Member? {
+    if members.count < 2 { return members.first }
+    return members.first { member in
+      present(member.project["repositoryIdentity"]).flatMap { relativePath(member.project, identity: $0) } == ""
+    } ?? members.first
+  }
+
+  /// `scratchProjectDefaultLabel`.
+  static func scratchLabel(_ project: JSON) -> String? {
+    guard project["isScratch"]?.bool == true else { return nil }
+    return project["hasCustomTitle"]?.bool != true || project["title"]?.string == "No project" ? "No project" : nil
   }
 
   static func physicalKey(_ environment: String, _ project: JSON) -> String {
@@ -107,25 +140,33 @@ public enum ProjectGrouping {
     guard let root = identity["rootPath"]?.string?.trimmingCharacters(in: .whitespacesAndNewlines), !root.isEmpty
     else { return nil }
     let path = normalizePath(project["workspaceRoot"]?.string ?? "")
-    let rootPath = normalizePath(root)
+    // Git for Windows reports UNC roots as `//server/share`.
+    let isShare = path.hasPrefix("\\\\") && root.range(of: #"^//[^/\\]+/[^/\\]+"#, options: .regularExpression) != nil
+    let rootPath = normalizePath(isShare ? "\\\\" + root.dropFirst(2) : root)
     if path.isEmpty || rootPath.isEmpty { return nil }
     if path == rootPath { return "" }
-    let prefix = rootPath + (rootPath.contains("\\") ? "\\" : "/")
+    let isWindows = rootPath.hasPrefix("\\\\") || isDrivePath(rootPath)
+    let separator = isWindows || (!rootPath.hasPrefix("/") && rootPath.contains("\\")) ? "\\" : "/"
+    let prefix = rootPath.hasSuffix(separator) ? rootPath : rootPath + separator
     guard path.hasPrefix(prefix) else { return nil }
-    return String(path.dropFirst(prefix.count)).replacingOccurrences(of: "\\", with: "/")
+    let relative = String(path.dropFirst(prefix.count))
+    return separator == "\\" ? relative.replacingOccurrences(of: "\\", with: "/") : relative
+  }
+
+  static func isDrivePath(_ value: String) -> Bool {
+    value.range(of: #"^[a-zA-Z]:([/\\]|$)"#, options: .regularExpression) != nil
   }
 
   /// packages/shared/src/path.ts `normalizeProjectPathForComparison`.
   static func normalizePath(_ value: String) -> String {
     let trimmed = trimTrailingSeparators(value.trimmingCharacters(in: .whitespacesAndNewlines))
-    let isDrive = trimmed.range(of: #"^[a-zA-Z]:([/\\]|$)"#, options: .regularExpression) != nil
-    if isDrive || trimmed.hasPrefix("\\\\") { return trimmed.replacingOccurrences(of: "/", with: "\\").lowercased() }
+    if isDrivePath(trimmed) || trimmed.hasPrefix("\\\\") { return trimmed.replacingOccurrences(of: "/", with: "\\").lowercased() }
     return trimmed
   }
 
   static func trimTrailingSeparators(_ value: String) -> String {
     if value.isEmpty || value == "/" || value == "\\"
-      || value.range(of: #"^[a-zA-Z]:[/\\]$"#, options: .regularExpression) != nil
+      || value.range(of: #"^[a-zA-Z]:[/\\]?$"#, options: .regularExpression) != nil
     {
       return value
     }
@@ -164,15 +205,33 @@ public enum ProjectGrouping {
     }
   }
 
+  /// `isSubfolderOfRepositoryGroup`.
+  static func isSubfolder(_ member: Member, ofGroup key: String) -> Bool {
+    guard let identity = member.identity, groupingKey(identity) == key else { return false }
+    return relativePath(member.project, identity: identity)?.isEmpty == false
+  }
+
   /// `deriveProjectGroupLabel`.
-  static func label(representativeTitle: String, members: [JSON]) -> String {
-    let titles = unique(members.map { $0["title"]?.string })
-    let identities = members.map { $0["repositoryIdentity"] }.map { $0?.isNull == false ? $0 : nil }
+  static func label(key: String, representative: Member, members: [Member]) -> String {
+    let renamed = unique(members.filter { $0.renamed && !isSubfolder($0, ofGroup: key) }.map(\.title))
+    if renamed.count == 1 { return renamed[0] }
+    let identities = members.map(\.identity)
+    if identities.contains(where: { $0.flatMap(groupingKey).map { key.hasPrefix("\($0)::") } == true }) {
+      return representative.title
+    }
+    let titles = unique(members.map(\.title))
     let displayNames = unique(identities.map { $0.flatMap(displayName) })
     let names = unique(identities.map { $0?["name"]?.string })
-    if titles.count == 1, !displayNames.contains(titles[0]), !names.contains(titles[0]) { return titles[0] }
+    if titles.count == 1,
+      members.contains(where: \.renamed) || (!displayNames.contains(titles[0]) && !names.contains(titles[0]))
+    {
+      return titles[0]
+    }
     if displayNames.count == 1 { return displayNames[0] }
     if names.count == 1 { return names[0] }
-    return representativeTitle
+    if let identity = present(representative.project["repositoryIdentity"]), groupingKey(identity) == key {
+      return displayName(identity) ?? identity["name"]?.string ?? representative.title
+    }
+    return representative.title
   }
 }

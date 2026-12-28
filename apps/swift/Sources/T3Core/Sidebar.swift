@@ -61,9 +61,10 @@ public enum Sidebar {
       for member in group.members where groupOf[member] == nil { groupOf[member] = group.key }
     }
     var byGroup: [String: [SidebarThread]] = [:]
+    let moved = movedCopies(environments.flatMap { $0.snapshot["threads"]?.array ?? [] })
     for environment in environments {
-      // Sidebar.logic.ts `filterSidebarV2VisibleThreads`: subagents have no row.
-      for thread in environment.snapshot["threads"]?.array ?? [] where isVisible(thread) {
+      // threadList.ts `filterVisibleThreadListThreads`: subagents and side chats have no row.
+      for thread in environment.snapshot["threads"]?.array ?? [] where isVisible(thread) && !moved.contains(thread.id ?? "") {
         let ref = ProjectRef(environment: environment.key, projectId: thread["projectId"]?.string ?? "")
         if let key = groupOf[ref] { byGroup[key, default: []].append(SidebarThread(environment: environment.key, json: thread)) }
       }
@@ -100,23 +101,31 @@ public enum Sidebar {
           settled.append(entry)
         } else if present(thread["pinnedAt"]) {
           pinned.append(entry)
-        } else if workingShelf, isWorking(thread) {
+        } else if workingShelf, groupId(entry) == nil, isWorking(thread) {
           working.append(entry)
         } else {
           active.append(entry)
         }
       }
+      // `placePinnedGroups`: a pinned member keeps its whole group in Pinned.
+      let pinnedGroups = Set(pinned.compactMap(groupId))
+      let isPinnedGroup = { (entry: SidebarThread) in groupId(entry).map(pinnedGroups.contains) ?? false }
+      pinned += active.filter(isPinnedGroup)
+      active.removeAll(where: isPinnedGroup)
       var shelves = ProjectShelves(
         projectId: group.key,
         title: group.label,
         representative: group.representative,
         members: group.members,
-        pinned: sortPinned(pinned),
-        active: workingShelf ? sortByReturn(active) : sortActive(active),
-        snoozed: snoozed.sorted {
-          (ms($0.json["snoozedUntil"]) ?? .nan) < (ms($1.json["snoozedUntil"]) ?? .nan)
-        },
-        settled: sortSettled(settled))
+        pinned: adjacent(sortPinned(pinned)),
+        active: adjacent(
+          sortActive(active, context: byGroup[group.key] ?? [], inbox: workingShelf), groupsFirst: true),
+        snoozed: adjacent(
+          snoozed.enumerated().sorted {
+            let (left, right) = (ms($0.element.json["snoozedUntil"]) ?? 0, ms($1.element.json["snoozedUntil"]) ?? 0)
+            return left != right ? left < right : $0.offset < $1.offset
+          }.map(\.element), groupsFirst: true),
+        settled: adjacent(sortSettled(settled)))
       shelves.working = sortBySend(working)
       return shelves
     }
@@ -131,38 +140,49 @@ public enum Sidebar {
 
   static func raisedHandWhileSnoozed(_ thread: JSON) -> Bool {
     let request = thread["pendingRuntimeRequest"] ?? .null
-    if !request.isNull {
-      let kind = request["kind"]?.string
-      if kind != "user_input", kind != "auth_refresh" { return true }  // hasPendingApprovals
-      let status = runtimeStatus(thread)
-      let working = status == "preparing" || status == "starting" || status == "running"
-      if request["blocking"]?.bool != false || !working { return true }  // hasPendingUserInput
+    if !request.isNull, request["kind"]?.string != "user_input" { return true }
+    if hasPendingUserInput(thread) {
+      // Snoozing a question means "ask me later"; only a newer one wakes the thread.
+      guard let snoozedAt = ms(thread["snoozedAt"]), let asked = pendingUserInputAt(thread), asked <= snoozedAt
+      else { return true }
     }
+    if hasGuestMessages(thread) { return true }
     guard let failedAt = failureEdge(thread) else { return false }
     guard let snoozedAt = ms(thread["snoozedAt"]) else { return true }
     guard let failed = failedAt, let failedMs = parse(failed) else { return false }
     return failedMs > snoozedAt
   }
 
+  /// presentThreadShell `pendingUserInputAt`: the newest open question or wait on the user.
+  static func pendingUserInputAt(_ thread: JSON) -> Double? {
+    var times = tasks(thread).filter { $0["needsUserAction"]?.bool == true }.map { ms($0["needsUserActionAt"]) }
+    if thread["pendingRuntimeRequest"]?["kind"]?.string == "user_input" {
+      times.append(ms(thread["pendingRuntimeRequest"]?["createdAt"]))
+    }
+    return times.compactMap { $0 }.max()
+  }
+
+  static func tasks(_ thread: JSON) -> [JSON] { thread["pendingBackgroundTasks"]?.array ?? [] }
+
+  static func hasGuestMessages(_ thread: JSON) -> Bool { (thread["pendingGuestMessageCount"]?.number ?? 0) > 0 }
+
   /// `nil` when the runtime has not failed; `.some(nil)` when it failed at an unknown time.
   static func failureEdge(_ thread: JSON) -> String?? {
     let status = runtimeStatus(thread)
     guard status == "error" || status == "failed" else { return nil }
-    if latestRunStatus(thread) == "failed", let completed = latestRunCompletedAt(thread) {
-      return .some(completed)
-    }
+    if latestRunStatus(thread) == "failed" { return .some(latestRunCompletedAt(thread)) }
     return .some(thread["updatedAt"]?.string)
   }
 
   /// `shellRuntime(thread)?.status` in models.ts.
   static func runtimeStatus(_ thread: JSON) -> String? {
-    let tasks = thread["pendingBackgroundTasks"]?.array ?? []
+    // Commands and monitors left running, such as a dev server, hold only when marked awaited.
     let parkAtIdle =
-      tasks.contains { ["subagent", "monitor", "background_task"].contains($0["kind"]?.string ?? "") }
-      && thread["status"]?.string != "failed"
-    if !present(thread["latestRunId"]), !present(thread["activeProviderThreadId"]), !parkAtIdle {
-      return nil
-    }
+      tasks(thread).contains {
+        $0["awaited"]?.bool == true || ["subagent", "background_task"].contains($0["kind"]?.string ?? "")
+      }
+      && thread["status"]?.string != "failed" && !hasUnseenPermissionDenial(thread)
+    if !present(thread["latestRunId"]), !parkAtIdle, !present(thread["activityRunStatus"]) { return nil }
     if parkAtIdle { return "idle" }
     return thread["activityRunStatus"]?.string ?? thread["status"]?.string
   }
@@ -185,7 +205,32 @@ public enum Sidebar {
   }
 
   public static func isVisible(_ thread: JSON) -> Bool {
-    (thread["archivedAt"] ?? .null).isNull && thread["lineage"]?["relationshipToParent"]?.string != "subagent"
+    (thread["archivedAt"] ?? .null).isNull && isListed(thread)
+  }
+
+  /// `isListedThreadLineage`: subagents and side chats show under their parent instead.
+  public static func isListed(_ thread: JSON) -> Bool {
+    let lineage = thread["lineage"]
+    return lineage?["relationshipToParent"]?.string != "subagent" && lineage?["sideChat"]?.bool != true
+  }
+
+  /// A thread's side chats, oldest first; `nil` for threads that cannot start one: side chats,
+  /// subagents and threads without a run.
+  public static func sideChats(_ snapshot: JSON?, of threadId: String) -> [JSON]? {
+    let threads = snapshot?["threads"]?.array ?? []
+    guard let own = threads.first(where: { $0.id == threadId }), isListed(own), present(own["latestRunId"]) else { return nil }
+    return threads.filter {
+      $0["lineage"]?["sideChat"]?.bool == true && $0["lineage"]?["parentThreadId"]?.string == threadId
+        && ($0["archivedAt"] ?? .null).isNull
+    }.sorted { (ms($0["createdAt"]) ?? 0) < (ms($1["createdAt"]) ?? 0) }
+  }
+
+  /// `movedThreadCopyKeys`: copies left behind by threads that continue as another listed one.
+  static func movedCopies(_ threads: [JSON]) -> Set<String> {
+    let departed = threads.filter { $0["handoff"]?["state"]?.string == "departed" && isVisible($0) }
+    if departed.isEmpty { return [] }
+    let listed = Set(threads.filter(isVisible).compactMap(\.id))
+    return Set(departed.filter { listed.contains($0["handoff"]?["threadId"]?.string ?? "") }.compactMap(\.id))
   }
 
   /// Subagent threads under each parent, for the parent row's badge.
@@ -210,18 +255,15 @@ public enum Sidebar {
     return kind != "user_input" && kind != "auth_refresh"
   }
 
-  /// presentThreadShell `hasPendingUserInput`.
+  /// presentThreadShell `hasPendingUserInput`: a question, or work only the user can finish.
   static func hasPendingUserInput(_ thread: JSON) -> Bool {
-    let request = thread["pendingRuntimeRequest"] ?? .null
-    guard !request.isNull, request["kind"]?.string == "user_input" else { return false }
-    let runtime = runtimeStatus(thread)
-    let working = runtime == "preparing" || runtime == "starting" || runtime == "running"
-    return request["blocking"]?.bool != false || !working
+    thread["pendingRuntimeRequest"]?["kind"]?.string == "user_input"
+      || tasks(thread).contains { $0["needsUserAction"]?.bool == true }
   }
 
   /// threadInbox.ts `isThreadWorking`.
   public static func isWorking(_ thread: JSON) -> Bool {
-    if hasPendingApprovals(thread) || hasPendingUserInput(thread) { return false }
+    if hasGuestMessages(thread) || hasPendingApprovals(thread) || hasPendingUserInput(thread) { return false }
     let runtime = runtimeStatus(thread)
     if !(runtime.map(activeRunStatuses.contains) ?? false), runtime != "idle" { return false }
     let runSettled =
@@ -248,38 +290,53 @@ public enum Sidebar {
     }
   }
 
-  /// threadInbox.ts `sortInboxThreadsByReturn` (no locally observed returns).
-  static func sortByReturn(_ threads: [SidebarThread]) -> [SidebarThread] {
-    newestFirst(threads) { thread in
-      let run = present(thread["latestRunId"])
-      return [
-        ms(thread["createdAt"]), ms(thread["unsettledAt"]),
-        run ? ms(thread["latestRunRequestedAt"]) : nil,
-        latestRunCompletedAt(thread).flatMap(parse),
-      ].map { $0 ?? 0 }.max() ?? 0
-    }
+  /// threadStatus.ts `resolveThreadListRowStatus` on `presentThreadShell(thread)`: approval, input,
+  /// action, request, preparing, working, waiting, failed, limited or ready.
+  public static func status(_ thread: JSON) -> String {
+    let status = listStatus(thread)
+    if status == "ready", hasUnseenPermissionDenial(thread) { return "action" }
+    // A failure the user has already opened settles, like Done.
+    if status == "failed", latestRunStatus(thread) == "failed", !hasUnseenRunFailure(thread) { return "ready" }
+    return status
   }
 
-  /// `resolveSidebarThreadStatus` on `presentThreadShell(thread)`.
-  public static func status(_ thread: JSON) -> String {
-    let request = thread["pendingRuntimeRequest"] ?? .null
-    let runtime = runtimeStatus(thread)
-    if !request.isNull {
-      let kind = request["kind"]?.string
-      if kind != "user_input", kind != "auth_refresh" { return "approval" }
-      let working = runtime == "preparing" || runtime == "starting" || runtime == "running"
-      if kind == "user_input", request["blocking"]?.bool != false || !working { return "input" }
+  private static func listStatus(_ thread: JSON) -> String {
+    if hasPendingApprovals(thread) { return "approval" }
+    if hasPendingUserInput(thread) {
+      return thread["pendingRuntimeRequest"]?["kind"]?.string == "user_input" ? "input" : "action"
     }
+    if hasGuestMessages(thread) { return "request" }
+    let runtime = runtimeStatus(thread)
     if runtime == "running", thread["blockedOnThreadWait"]?.bool == true { return "waiting" }
-    if let runtime, ["preparing", "queued", "starting", "running", "waiting"].contains(runtime) { return "working" }
+    if runtime == "preparing" { return "preparing" }
+    if let runtime, ["queued", "starting", "running", "waiting"].contains(runtime) { return "working" }
     if runtime == "idle" { return "waiting" }
     if runtime == "failed" { return thread["lastErrorClass"]?.string == "usage_limit" ? "limited" : "failed" }
     return "ready"
   }
 
+  /// The latest run ended on tool calls the provider blocked, and nobody opened the thread since.
+  static func hasUnseenPermissionDenial(_ thread: JSON) -> Bool {
+    guard thread["latestRunPermissionDenied"]?.bool == true else { return false }
+    guard let visited = ms(thread["lastVisitedAt"]), let ended = latestRunCompletedAt(thread).flatMap(parse)
+    else { return true }
+    return visited < ended
+  }
+
+  static func hasUnseenRunFailure(_ thread: JSON) -> Bool {
+    let failed = latestRunCompletedAt(thread) ?? thread["latestRunStartedAt"]?.string
+      ?? thread["latestRunRequestedAt"]?.string
+    guard let visited = ms(thread["lastVisitedAt"]), let failedMs = failed.flatMap(parse) else { return true }
+    return failedMs > visited
+  }
+
   /// `hasUnseenCompletion`: the latest run finished after the last visit.
   public static func isUnread(_ thread: JSON) -> Bool {
-    guard let completed = latestRunCompletedAt(thread), let completedMs = parse(completed) else { return false }
+    // A scheduled check that said nothing has no result to mark Done, but the one before it may.
+    let quiet = thread["latestRunQuiet"]?.bool == true
+    let completed = quiet ? thread["lastResultAt"]?.string : latestRunCompletedAt(thread)
+    guard let completedMs = completed.flatMap(parse) else { return false }
+    if ["interrupted", "cancelled"].contains(latestRunStatus(thread) ?? "") { return false }
     guard let visited = thread["lastVisitedAt"]?.string, !visited.isEmpty else { return false }
     guard let visitedMs = parse(visited) else { return true }
     return completedMs > visitedMs
@@ -288,40 +345,12 @@ public enum Sidebar {
   // MARK: - Sorting (threadSort.ts)
 
   static func latestUserMessageTimestamp(_ thread: JSON) -> Double {
+    // Agents also post in the user role; only what the user wrote counts. Older servers omit the field.
+    if let authored = thread["latestUserAuthoredMessageAt"] {
+      return ms(authored) ?? ms(thread["createdAt"]) ?? ms(thread["updatedAt"]) ?? -.infinity
+    }
     if let value = ms(thread["latestUserMessageAt"]) { return value }
     return ms(thread["updatedAt"]) ?? ms(thread["createdAt"]) ?? -.infinity
-  }
-
-  static func sortPinned(_ threads: [SidebarThread]) -> [SidebarThread] {
-    let keyed = threads.filter { present($0.json["pinOrderKey"]) }.sorted { left, right in
-      let (a, b) = (left.json["pinOrderKey"]!.string!, right.json["pinOrderKey"]!.string!)
-      if a != b { return a.utf16.lexicographicallyPrecedes(b.utf16) }
-      return compare(left.id, right.id) == .orderedAscending
-    }
-    let keyless = threads.filter { !present($0.json["pinOrderKey"]) }.sorted { left, right in
-      let (a, b) = (ms(left.json["createdAt"]) ?? 0, ms(right.json["createdAt"]) ?? 0)
-      if a != b { return a > b }
-      return compare(left.id, right.id) == .orderedAscending
-    }
-    return keyed + keyless
-  }
-
-  static func sortActive(_ threads: [SidebarThread]) -> [SidebarThread] {
-    func anchor(_ thread: JSON) -> Double {
-      max(ms(thread["createdAt"]) ?? 0, ms(thread["unsettledAt"]) ?? 0)
-    }
-    return threads.sorted { left, right in
-      let leftKey = present(left.json["activeOrderKey"]) ? left.json["activeOrderKey"]?.string : nil
-      let rightKey = present(right.json["activeOrderKey"]) ? right.json["activeOrderKey"]?.string : nil
-      if leftKey == nil, rightKey != nil { return true }
-      if leftKey != nil, rightKey == nil { return false }
-      if let a = leftKey, let b = rightKey, a != b { return a.utf16.lexicographicallyPrecedes(b.utf16) }
-      if leftKey == nil {
-        let (a, b) = (anchor(left.json), anchor(right.json))
-        if a != b { return a > b }
-      }
-      return compare(left.id, right.id) == .orderedAscending
-    }
   }
 
   static func sortSettled(_ threads: [SidebarThread]) -> [SidebarThread] {
@@ -341,7 +370,7 @@ public enum Sidebar {
     }
     return threads.map { ($0, timestamp($0.json)) }.sorted { left, right in
       if left.1 != right.1 { return left.1 > right.1 }
-      return compare(left.0.id, right.0.id) == .orderedAscending
+      return (left.0.id ?? "").utf16.lexicographicallyPrecedes((right.0.id ?? "").utf16)
     }.map(\.0)
   }
 

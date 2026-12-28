@@ -1,10 +1,11 @@
 // Checks T3Core `NewThreadDefaults` against the TS resolution a new thread uses
 // (`resolveProjectSettings` + `resolveNewThreadEnvMode`, no t3.json).
-import * as NodeChildProcess from "node:child_process";
+import { runParity } from "./parity.ts";
 import * as NodeFS from "node:fs";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
-import { ProjectId, ServerSettings } from "@t3tools/contracts";
+import { ProjectId } from "@t3tools/contracts/baseSchemas";
+import { ServerSettings } from "@t3tools/contracts/settings";
 import { resolveNewThreadEnvMode, resolveProjectSettings } from "@t3tools/shared/projectSettings";
 import * as Schema from "effect/Schema";
 
@@ -92,13 +93,7 @@ const file = NodePath.join(
   "cases.json",
 );
 NodeFS.writeFileSync(file, JSON.stringify(cases.map((entry) => entry.input)));
-const actual = JSON.parse(
-  NodeChildProcess.execFileSync(
-    new URL("../.build/debug/t3-parity", import.meta.url).pathname,
-    ["new-thread-defaults", file],
-    { encoding: "utf8" },
-  ),
-);
+const actual = runParity("new-thread-defaults", file);
 let failed = 0;
 cases.forEach((entry, index) => {
   const got = actual[index];

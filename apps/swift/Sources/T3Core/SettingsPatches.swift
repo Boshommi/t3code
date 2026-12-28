@@ -271,7 +271,6 @@ extension SettingsPatch {
       ]),
       providerInstance("create", instanceId: "acpRegistry_local_acp", instance: acp.setting(
         "config", ["source": "local", "commandPath": "dsh", "commandArgs": ["--profile", "acp"]])),
-      set("cursorKeychainUsageEnabled", true),
       usageLimitSource(url: " https://hub.example.ts.net:8318 ", managementKey: "secret", label: ""),
       usageLimitSource(url: "https://hub.example.ts.net", managementKey: "secret", label: "Team hub"),
       removeUsageLimitSource("cliproxy-hub.example.ts.net-8318"),

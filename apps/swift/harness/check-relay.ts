@@ -1,7 +1,7 @@
 // A local stand-in for the T3 Connect relay (infra/relay), so the Swift relay
 // client (T3Net/Relay.swift) runs end to end against the dev server.
 //
-//   node harness/check-relay.ts          (after swift build -c release --product t3-parity)
+//   node harness/check-relay.ts          (after swift build --product t3-parity)
 //   node harness/check-relay.ts --serve  (keeps the relay up; prints its URL for
 //                                         T3_RELAY_URL + T3_CONNECT_CLERK_TOKEN app runs)
 //
@@ -9,6 +9,7 @@
 // proofs with the shared verifier. Where the real relay asks the environment to
 // mint a thumbprint-bound credential, this one takes a pairing credential from the
 // dev server's admin API, which the environment then binds at `/oauth/token`.
+import { parityBinary } from "./parity.ts";
 import * as NodeChildProcess from "node:child_process";
 import * as NodeFS from "node:fs";
 import * as NodeHttp from "node:http";
@@ -215,12 +216,11 @@ if (process.argv.includes("--serve")) {
     `relay ${relayUrl} clerk-token ${CLERK_TOKEN} environment ${descriptor.environmentId}`,
   );
 } else {
-  const binary = new URL("../.build/release/t3-parity", import.meta.url).pathname;
-  let failed = false;
+    let failed = false;
   try {
     const output = await new Promise<string>((resolve, reject) =>
       NodeChildProcess.execFile(
-        binary,
+        parityBinary,
         ["relay-live", relayUrl, CLERK_TOKEN, descriptor.environmentId],
         (error, stdout) => (error ? reject(Object.assign(error, { stdout })) : resolve(stdout)),
       ),

@@ -36,7 +36,7 @@ public struct KeyShortcut: Equatable, Hashable, Sendable {
       trailingEmpty += 1
       tokens.removeLast()
     }
-    if trailingEmpty > 0 { tokens.append("+") }
+    if trailingEmpty == 2 { tokens.append("+") } else if trailingEmpty != 0 { return nil }
     guard !tokens.isEmpty, !tokens.contains("") else { return nil }
     var key: String?
     self.init(key: "")
@@ -48,7 +48,7 @@ public struct KeyShortcut: Equatable, Hashable, Sendable {
       case "alt", "option": alt = true
       case "mod": mod = true
       default:
-        guard key == nil else { return nil }
+        guard key == nil, !token.contains(where: \.isWhitespace) else { return nil }
         key = token == "space" ? " " : token == "esc" ? "escape" : token
       }
     }
@@ -73,6 +73,8 @@ public struct KeyShortcut: Equatable, Hashable, Sendable {
     case "arrowdown": return "Down"
     case "arrowleft": return "Left"
     case "arrowright": return "Right"
+    case "pageup": return "PageUp"
+    case "pagedown": return "PageDown"
     default: return key.count == 1 ? key.uppercased() : key.prefix(1).uppercased() + key.dropFirst()
     }
   }
@@ -298,25 +300,51 @@ public struct KeyStroke: Sendable {
     key.utf8.count == 1 && (key.utf8.first.map { $0 >= 0x61 && $0 <= 0x7A } ?? false)
   }
 
-  /// `resolveEventKeys(event).has(key)`, without building the set.
-  public func produces(_ shortcutKey: String) -> Bool {
-    var layout = key.lowercased()
-    if layout == "esc" { layout = "escape" }
-    if layout == shortcutKey { return true }
-    let letter = Self.isLowerLetter(layout)
-    if !letter, code.count == 4, code.hasPrefix("Key"), let last = code.last, last.isASCII, last.isUppercase,
-      shortcutKey.count == 1, shortcutKey == last.lowercased()
-    {
-      return true
-    }
-    // shortcutKeyFromEvent: letters keep the layout key, others prefer the physical key.
-    return !letter && Self.physicalKey(code) == shortcutKey
+  /// `normalizeEventKey`: macOS types a non-breaking space for ⌥Space.
+  var layoutKey: String {
+    let lowered = key.lowercased()
+    return lowered == "esc" ? "escape" : lowered == "\u{A0}" ? " " : lowered
   }
 
-  /// `matchesKeybindingShortcut` on macOS.
-  public func matches(_ shortcut: KeyShortcut) -> Bool {
+  /// `shiftedBracketKey`: ⇧[ types "{".
+  var bracketKey: String? {
+    guard shift, !alt else { return nil }
+    return key == "{" ? "[" : key == "}" ? "]" : nil
+  }
+
+  /// `ctrlShiftPunctuationKey`.
+  private var punctuationKey: String? {
+    guard ctrl, shift, !alt, !meta else { return nil }
+    if code == "Comma", key == "." { return "," }
+    guard code.hasPrefix("Key") else { return nil }
+    return key == "<" ? "," : key == ">" ? "." : nil
+  }
+
+  /// Symbols Latin layouts (Dvorak, AZERTY) type on a letter key: Dvorak's ","
+  /// on KeyW is ⌘, and not ⌘W.
+  private static let letterKeySymbols = ["KeyQ": "'", "KeyW": ",", "KeyE": ".", "KeyZ": ";", "KeyM": ","]
+
+  /// `resolveEventKeys`: every shortcut key this press can stand for. The web's
+  /// Option-glyph table is not needed: a letter key's own letter is always one of them.
+  public func keys(dottedI: Bool = false) -> Set<String> {
+    if let punctuation = punctuationKey { return key == "." ? [punctuation] : [punctuation, key] }
+    let layout = layoutKey
+    var keys: Set<String> = [layout]
+    if dottedI, layout == "i\u{307}" { keys.insert("i") }
+    if let bracketKey { keys.insert(bracketKey) }
+    if Self.isLowerLetter(layout) { return keys }
+    let typesCharacter = (key.utf16.count == 1 && Self.letterKeySymbols[code] != layout) || key == "Dead"
+    if typesCharacter, code.count == 4, code.hasPrefix("Key"), let last = code.last, last.isASCII, last.isUppercase {
+      keys.insert(last.lowercased())
+    }
+    // An unshifted "+" is a dedicated zoom key; Czech types it on Digit1.
+    let isZoomPlus = layout == "+" && !shift && !alt && !code.hasPrefix("Digit")
+    if !isZoomPlus, let physical = Self.physicalKey(code) { keys.insert(physical) }
+    return keys
+  }
+
+  func hasModifiers(of shortcut: KeyShortcut) -> Bool {
     meta == shortcut.needsMeta && ctrl == shortcut.ctrl && shift == shortcut.shift && alt == shortcut.alt
-      && produces(shortcut.key)
   }
 }
 
@@ -327,16 +355,24 @@ public enum Keybindings {
   public static let defaultSource: [(key: String, command: String, when: String?)] = {
     var rules: [(String, String, String?)] = [
       ("mod+b", "sidebar.toggle", nil),
+      ("f6", "workspace.focusNext", nil),
+      ("shift+f6", "workspace.focusPrevious", nil),
+      ("mod+f6", "workspace.focusNext", nil),
+      ("mod+shift+f6", "workspace.focusPrevious", nil),
       ("mod+[", "navigation.back", "!terminalFocus"),
       ("mod+]", "navigation.forward", "!terminalFocus"),
       ("mod+j", "terminal.toggle", nil),
       ("mod+alt+b", "rightPanel.toggle", nil),
+      ("mod+alt+e", "rightPanel.toggleMaximized", nil),
       ("mod+shift+b", "threadPanel.toggle", "!terminalFocus"),
       ("mod+t", "rightPanel.new", "rightPanelOpen && !terminalFocus"),
       ("mod+d", "terminal.split", "terminalFocus"),
       ("mod+shift+d", "terminal.splitVertical", "terminalFocus"),
+      ("mod+shift+d", "composer.dictation", "!terminalFocus"),
       ("mod+n", "terminal.new", "terminalFocus"),
       ("mod+w", "terminal.close", "terminalFocus"),
+      ("ctrl+alt+[", "terminal.previous", "terminalFocus && !isMac"),
+      ("ctrl+alt+]", "terminal.next", "terminalFocus && !isMac"),
       ("mod+w", "rightPanel.close", "!terminalFocus"),
       ("mod+shift+t", "view.reopenClosed", nil),
       ("mod+d", "diff.toggle", "!terminalFocus"),
@@ -347,6 +383,7 @@ public enum Keybindings {
       ("mod++", "preview.zoomIn", "previewFocus"),
       ("mod+-", "preview.zoomOut", "previewFocus"),
       ("mod+0", "preview.resetZoom", "previewFocus"),
+      ("mod+f", "preview.find", "previewFocus"),
       ("mod+k", "commandPalette.toggle", "!terminalFocus"),
       ("mod+p", "filePicker.toggle", "!terminalFocus"),
       ("mod+shift+f", "projectSearch.toggle", "!terminalFocus"),
@@ -355,6 +392,10 @@ public enum Keybindings {
       ("mod+alt+shift+a", "appearance.cycle", "!terminalFocus"),
       ("mod+alt+shift+t", "themeEditor.toggle", nil),
       ("mod+s", "composer.stash", "!terminalFocus"),
+      (
+        "escape", "thread.stop",
+        "!terminalFocus && !previewFocus && (!editableFocus || (composerFocus && composerEmpty))"
+      ),
       ("ctrl+r", "composer.searchPromptHistory", "composerFocus"),
       ("mod+shift+enter", "thread.steerQueuedMessage", "!terminalFocus"),
       ("alt+arrowup", "thread.editQueuedMessage", "composerFocus"),
@@ -362,6 +403,11 @@ public enum Keybindings {
       ("mod+enter", "composer.sendBackground", "composerFocus && draftThreadRoute"),
       ("mod+alt+enter", "composer.sendBackground", "composerFocus && draftThreadRoute"),
       ("mod+alt+enter", "composer.sendAndNewThread", "composerFocus && !draftThreadRoute"),
+      ("mod+enter", "composer.sendAndNextThread", "composerFocus && !draftThreadRoute && !turnRunning"),
+      (
+        "ctrl+enter", "thread.steerQueuedMessage",
+        "!terminalFocus && (!editableFocus || composerFocus) && (isMac || !composerFocus || composerEmpty)"
+      ),
       ("mod+n", "chat.new", "!terminalFocus"),
       ("mod+shift+o", "chat.new", "!terminalFocus"),
       ("mod+shift+n", "chat.newLocal", "!terminalFocus"),
@@ -370,6 +416,14 @@ public enum Keybindings {
       ("mod+shift+m", "modelPicker.toggle", "!terminalFocus"),
       ("mod+shift+h", "composer.host", "!terminalFocus"),
       ("mod+shift+e", "composer.effort", "!terminalFocus"),
+      (
+        "ctrl+shift+,", "composer.decreaseEffort",
+        "!terminalFocus && !previewFocus && (!editableFocus || composerFocus)"
+      ),
+      (
+        "ctrl+shift+.", "composer.increaseEffort",
+        "!terminalFocus && !previewFocus && (!editableFocus || composerFocus)"
+      ),
       ("mod+shift+a", "composer.mode", "!terminalFocus"),
       ("mod+shift+x", "composer.workspace", "!terminalFocus"),
       ("mod+shift+g", "composer.branch", "!terminalFocus"),
@@ -380,6 +434,10 @@ public enum Keybindings {
       ("mod+o", "editor.openFavorite", nil),
       ("mod+shift+[", "thread.previous", nil),
       ("mod+shift+]", "thread.next", nil),
+      ("cmd+shift+[", "terminal.previous", "terminalFocus && isMac"),
+      ("cmd+shift+]", "terminal.next", "terminalFocus && isMac"),
+      ("ctrl+tab", "thread.next", "isDesktop"),
+      ("ctrl+shift+tab", "thread.previous", "isDesktop"),
       ("mod+shift+c", "thread.copyReference", "!terminalFocus"),
       ("mod+shift+s", "thread.settle", "!terminalFocus"),
       ("mod+shift+p", "thread.pin", "!terminalFocus"),
@@ -393,8 +451,10 @@ public enum Keybindings {
       ("l", "usage.limits", "usagePageOpen"),
       ("mod+shift+1", "usage.period.day", "usagePageOpen"),
       ("mod+shift+2", "usage.period.week", "usagePageOpen"),
-      ("mod+shift+3", "usage.period.month", "usagePageOpen"),
-      ("mod+shift+4", "usage.period.quarter", "usagePageOpen"),
+      ("mod+shift+3", "usage.period.month", "usagePageOpen && !isMac"),
+      ("mod+shift+4", "usage.period.quarter", "usagePageOpen && !isMac"),
+      ("mod+alt+3", "usage.period.month", "usagePageOpen && isMac"),
+      ("mod+alt+4", "usage.period.quarter", "usagePageOpen && isMac"),
     ]
     return rules.map { (key: $0.0, command: $0.1, when: $0.2) }
   }()
@@ -416,12 +476,16 @@ public enum Keybindings {
   /// The context identifiers a `when` clause can name, beyond `true` / `false`.
   public typealias Context = (String) -> Bool
 
-  /// `shortcutForContext`: an unmodified Mod+Enter alternate send gains Shift
-  /// when the send setting already needs a modifier.
+  /// The identifiers that always hold in this client.
+  public static func isPlatform(_ name: String) -> Bool { name == "isDesktop" || name == "isMac" }
+
+  /// `resolveShortcutForComposerModifier`: an unmodified Mod+Enter send variant
+  /// gains Shift when the send setting already needs a modifier.
   static func shortcut(for rule: KeybindingRule, _ context: Context) -> KeyShortcut {
     let shortcut = rule.shortcut
-    if rule.command == "composer.sendAlternate", shortcut.key == "enter", shortcut.mod, !shortcut.meta, !shortcut.ctrl,
-      !shortcut.alt, !shortcut.shift, context("composerRequiresModifier")
+    let variants = ["composer.sendAlternate", "composer.sendBackground", "composer.sendAndNextThread"]
+    if shortcut.key == "enter", shortcut.mod, !shortcut.meta, !shortcut.ctrl, !shortcut.alt, !shortcut.shift,
+      variants.contains(rule.command), context("composerRequiresModifier")
     {
       var shifted = shortcut
       shifted.shift = true
@@ -430,15 +494,31 @@ public enum Keybindings {
     return shortcut
   }
 
-  /// `resolveShortcutCommand`: the last rule whose key and `when` match wins.
+  private static let symbolKeys = Set("`\\[],0123456789=-.';/".map(String.init))
+
+  /// `resolveShortcutCommand`: the last rule whose key and `when` match wins,
+  /// rules for the typed symbol ahead of ones for the key's US position.
   public static func resolve(_ press: KeyStroke, in rules: [KeybindingRule], context: Context) -> String? {
-    for rule in rules.reversed() {
-      // Key first: it is cheaper than the clause and both must hold.
-      guard press.produces(rule.shortcut.key) else { continue }
-      if let when = rule.when, !when.evaluate(context) { continue }
-      if press.matches(shortcut(for: rule, context)) { return rule.command }
+    if let command = resolve(press, keys: press.keys(), in: rules, context: context) { return command }
+    guard press.layoutKey == "i\u{307}" else { return nil }
+    return resolve(press, keys: press.keys(dottedI: true), in: rules, context: context)
+  }
+
+  private static func resolve(
+    _ press: KeyStroke, keys: Set<String>, in rules: [KeybindingRule], context: Context
+  ) -> String? {
+    let (typed, bracket) = (press.layoutKey, press.bracketKey)
+    let ranksTyped = bracket != nil || symbolKeys.contains(typed)
+    var best: (rank: Int, command: String)?
+    for rule in rules.reversed() where keys.contains(rule.shortcut.key) {
+      let key = rule.shortcut.key
+      let rank = ranksTyped && key == typed ? 2 : key == bracket ? 1 : 0
+      if let best, best.rank >= rank { continue }
+      guard press.hasModifiers(of: shortcut(for: rule, context)), rule.when?.evaluate(context) != false else { continue }
+      if rank == 2 || (rank == 0 && !ranksTyped) { return rule.command }
+      best = (rank, rule.command)
     }
-    return nil
+    return best?.command
   }
 
   /// `effectiveShortcutsForCommand(...)[0]`: the binding a label shows, skipping

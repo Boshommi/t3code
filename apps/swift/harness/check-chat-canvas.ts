@@ -1,7 +1,7 @@
 // Checks T3Core `ChatCanvasLayout` against the web's `resolveChatCanvasLayout`
 // (no preview) and `resolveThreadDetailsCardLayout`, imported from apps/web
 // source. A resolve hook maps the web's `~/` alias and extensionless imports.
-import * as NodeChildProcess from "node:child_process";
+import { runParity } from "./parity.ts";
 import * as NodeFS from "node:fs";
 import * as NodeModule from "node:module";
 import * as NodeOS from "node:os";
@@ -39,6 +39,8 @@ const expected = cases.map((input) => {
   const container = { width: input.width, height: input.height };
   const card = resolveThreadDetailsCardLayout({
     container,
+    // --thread-details-panel-width at the default interface font size.
+    width: 280,
     lane: { padding: input.padding, minChatWidth: input.minChatWidth },
     frame: null,
   });
@@ -64,13 +66,7 @@ const file = NodePath.join(
   "cases.json",
 );
 NodeFS.writeFileSync(file, JSON.stringify(cases));
-const actual = JSON.parse(
-  NodeChildProcess.execFileSync(
-    new URL("../.build/debug/t3-parity", import.meta.url).pathname,
-    ["chat-canvas", file],
-    { encoding: "utf8", maxBuffer: 64 * 1024 * 1024 },
-  ),
-);
+const actual = runParity("chat-canvas", file);
 const canonical = (value: unknown): string =>
   JSON.stringify(value, (_, inner) =>
     inner && typeof inner === "object" && !Array.isArray(inner)

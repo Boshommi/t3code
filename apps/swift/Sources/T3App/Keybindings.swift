@@ -33,29 +33,33 @@ struct Keybinding: Identifiable, Equatable {
   static func when(_ node: JSON) -> String? {
     switch node["type"]?.string {
     case "identifier": return node["name"]?.string
-    case "not": return node["node"].flatMap(when).map { "!\(wrap($0))" }
+    case "not": return node["node"].flatMap(when).map { "!\(wrap($0, node["node"]))" }
     case "and", "or":
       guard let left = node["left"].flatMap(when), let right = node["right"].flatMap(when) else { return nil }
-      return "\(left) \(node["type"]?.string == "and" ? "&&" : "||") \(right)"
+      return "\(wrap(left, node["left"])) \(node["type"]?.string == "and" ? "&&" : "||") \(wrap(right, node["right"]))"
     default: return nil
     }
   }
 
-  private static func wrap(_ text: String) -> String { text.contains(" ") ? "(\(text))" : text }
+  /// `wrapWhenExpression`: the server compares this text with its own when it replaces a rule.
+  private static func wrap(_ text: String, _ node: JSON?) -> String {
+    node?["type"]?.string == "and" || node?["type"]?.string == "or" ? "(\(text))" : text
+  }
 
   /// The stored string form (`mod+shift+k`).
   var value: String {
     var parts: [String] = []
-    if command_ { parts.append("mod") }
+    if rule?.shortcut.mod ?? command_ { parts.append("mod") }
+    if rule?.shortcut.meta == true { parts.append("meta") }
     if control { parts.append("ctrl") }
     if option { parts.append("alt") }
     if shift { parts.append("shift") }
-    parts.append(key)
+    parts.append(key == " " ? "space" : key == "escape" ? "esc" : key)
     return parts.joined(separator: "+")
   }
 
   var label: String {
-    (control ? "⌃" : "") + (option ? "⌥" : "") + (shift ? "⇧" : "") + (command_ ? "⌘" : "") + key.uppercased()
+    KeyShortcut(key: key, meta: command_, ctrl: control, shift: shift, alt: option).label
   }
 
   static func from(_ config: JSON) -> [Keybinding] { (config["keybindings"]?.array ?? []).compactMap(Keybinding.init) }
