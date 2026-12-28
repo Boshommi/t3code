@@ -128,7 +128,7 @@ public enum TerminalPayloads {
   }
 
   /// `chunkTerminalWrite`: never between a surrogate pair.
-  static func chunk(_ data: String) -> [String] {
+  public static func chunk(_ data: String) -> [String] {
     let units = Array(data.utf16)
     guard units.count > writeLimit else { return units.isEmpty ? [] : [data] }
     var chunks: [String] = []

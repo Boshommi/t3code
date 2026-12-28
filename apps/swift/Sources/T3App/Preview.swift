@@ -100,10 +100,11 @@ final class PreviewModel {
       if selected == tabId { selected = tabs.last?["tabId"]?.string }
     case "failed":
       guard let index else { return }
-      tabs[index] = tabs[index].setting("navStatus", [
+      let status: JSON = [
         "_tag": "LoadFailed", "url": event["url"] ?? "", "title": event["title"] ?? "",
         "code": event["code"] ?? 0, "description": event["description"] ?? "",
-      ])
+      ]
+      tabs[index] = tabs[index].setting("navStatus", status.setting("download", event["download"]))
     default:
       guard let snapshot = event["snapshot"] else { return }
       if let index { tabs[index] = snapshot } else { tabs.append(snapshot) }
@@ -184,6 +185,12 @@ final class PreviewModel {
     }
     browser.resolve = { [weak self] url in await self?.resolve(url) ?? url }
     browser.viewport = LocalBrowser.size(of: tab["viewport"])
+    browser.onDownload = { [weak self] result in
+      switch result {
+      case .success(let file): self?.artifact = file
+      case .failure(let error): self?.error = "The download failed: \(error.localizedDescription)"
+      }
+    }
     if let url = tab["navStatus"]?["url"]?.string { Task { browser.load(await resolve(url)) } }
     browsers[tabId] = browser
     return browser
@@ -369,6 +376,9 @@ final class LocalBrowser: NSObject, WKNavigationDelegate, WKUIDelegate {
   @ObservationIgnored private var last: PreviewNavStatus?
   @ObservationIgnored private var observations: [NSKeyValueObservation] = []
   @ObservationIgnored var onPick: ((JSON) -> Void)?
+  /// A finished download's file, or why it failed.
+  @ObservationIgnored var onDownload: ((Result<URL, Error>) -> Void)?
+  @ObservationIgnored var downloads: [ObjectIdentifier: URL] = [:]
 
   init(dataStore: WKWebsiteDataStore, report: @escaping (PreviewNavStatus, Bool, Bool) -> Void) {
     let configuration = WKWebViewConfiguration()
@@ -477,6 +487,8 @@ final class LocalBrowser: NSObject, WKNavigationDelegate, WKUIDelegate {
     let error = error as NSError
     // A newer navigation replaced this one.
     if error.domain == NSURLErrorDomain, error.code == NSURLErrorCancelled { return }
+    // WebKit's "frame load interrupted": the address became a download.
+    if error.domain == "WebKitErrorDomain", error.code == 102 { return }
     let url = (error.userInfo[NSURLErrorFailingURLStringErrorKey] as? String) ?? webView.url?.absoluteString ?? url
     guard !url.isEmpty else { return }
     send(.failed(url: url, title: webView.title ?? "", code: error.code, description: error.localizedDescription))
@@ -539,6 +551,7 @@ struct PreviewPanel: View {
               .font(.caption)
               .padding(.horizontal, 8).padding(.vertical, 4)
               .background(tabId == model.selected ? AnyShapeStyle(.quaternary) : AnyShapeStyle(.clear), in: .rect(cornerRadius: 5))
+              .contextMenu { PreviewTabMenu(model: model, tab: tab) }
             }
           }
         }
@@ -714,6 +727,7 @@ private struct LocalTabView: View {
   let tab: JSON
   let browser: LocalBrowser
   @State private var address = ""
+  @State private var finding = false
   @FocusState private var addressFocused: Bool
 
   private var tabId: String { tab["tabId"]?.string ?? "" }
@@ -763,6 +777,7 @@ private struct LocalTabView: View {
       } else {
         WebViewHost(webView: browser.webView)
       }
+      if finding { PageFindBar(webView: browser.webView) { finding = false } }
     }
     .onAppear {
       address = model.display(browser.url)
@@ -775,7 +790,13 @@ private struct LocalTabView: View {
     .shortcutHandlers(
       PreviewViewMenu.handlers(
         zoom: browser.zoom, setZoom: { browser.zoom = $0 }, reload: { browser.webView.reload() },
-        focusURL: { addressFocused = true }))
+        focusURL: { addressFocused = true }
+      ).merging([
+        "preview.find": {
+          finding = true
+          return true
+        }
+      ]) { $1 })
   }
 
   private func pick() {
@@ -825,6 +846,8 @@ struct PreviewHost: ViewModifier {
   @AppStorage("rightPanelWidth") var storedWidth: Double = 0
   @State var liveWidth: Double?
   @State var dragStart: Double?
+  @State var maximized = false
+  @State private var total: CGFloat = 0
 
   /// Reading a file needs more room than the tree or a phone-sized page.
   var width: Double { liveWidth ?? (storedWidth > 0 ? storedWidth : surface == .files && files?.current != nil ? 520 : 360) }
@@ -832,15 +855,25 @@ struct PreviewHost: ViewModifier {
   func body(content: Content) -> some View {
     // Not `.inspector`: even hidden, it widens the window's minimum and clips the sidebar.
     // A fixed width: the page frames' and tab strip's ideal widths would otherwise push the chat and sidebar out of the window.
+    // The panel lies over room kept for it, so maximizing it leaves the chat's layout alone.
     HStack(spacing: 0) {
-      content.background(anchor)
+      content.background(anchor).accessibilityHidden(maximized && shown)
+      if shown { Color.clear.frame(width: width) }
+    }
+    .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { total = $0 }
+    .overlay(alignment: .trailing) {
       if shown {
-        Divider()
         panel
-          .frame(width: width)
+          .frame(width: maximized ? max(total, 1) : width)
+          .background(Theme.background)
           .clipped()
           .shortcutAnchor("rightPanel")
-          .overlay(alignment: .leading) { resizeEdge }
+          .overlay(alignment: .leading) {
+            ZStack(alignment: .leading) {
+              Divider()
+              if !maximized { resizeEdge }
+            }
+          }
       }
     }
     .overlay {
@@ -876,6 +909,7 @@ struct PreviewHost: ViewModifier {
     }
     // The chat keeps its minimum width, so a narrow window grows to fit the panel instead of clipping the sidebar.
     .onChange(of: shown) { _, shown in
+      if !shown { maximized = false }
       guard shown, let window = anchor.window, let screen = window.screen?.visibleFrame, window.frame.width < 1260
       else { return }
       var frame = window.frame
@@ -900,6 +934,11 @@ extension PreviewHost {
       "projectSearch.toggle": { find(.contents) },
       "rightPanel.toggle": {
         if shown { shown = false } else { show(surface) }
+        return true
+      },
+      "rightPanel.toggleMaximized": {
+        if !shown { show(surface) }
+        maximized.toggle()
         return true
       },
       "rightPanel.new": {

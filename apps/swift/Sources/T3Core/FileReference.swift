@@ -78,7 +78,7 @@ public struct FileReference: Equatable, Sendable {
   }
 
   /// `splitFilePathPosition`: `:12`, `:12:4`, `:12-20`, `#L12`, `#L12C5-L14C2`.
-  static func position(of path: String, fragment: String) -> FileReference {
+  public static func position(of path: String, fragment: String) -> FileReference {
     if let match = path.wholeMatch(of: #/(.*?):(\d+)(?::(\d+)|-(\d+))?/#.dotMatchesNewlines()) {
       return numbered(String(match.1), String(match.2), match.4.map(String.init))
     }
@@ -102,7 +102,7 @@ public struct FileReference: Equatable, Sendable {
   /// `resolveMarkdownLinkPath` on a POSIX host: `~/` from the home the folder sits in.
   public static func resolve(_ path: String, cwd: String) -> String {
     if path.hasPrefix("~/") {
-      let home = cwd.range(of: "^/(Users|home)/[^/]+", options: .regularExpression).map { String(cwd[$0]) }
+      let home = cwd.range(of: "^/((Users|home)/[^/]+|root(?=/|$))", options: .regularExpression).map { String(cwd[$0]) }
       return home.map { $0 + path.dropFirst() } ?? path
     }
     if path.hasPrefix("/") { return path }

@@ -17,6 +17,10 @@ final class ServerTabStream {
   var page: CGSize?
   var dialog: JSON?
   var popup: String?
+  /// The page's open file picker, a pressed `<select>`, and finished downloads.
+  var chooser: JSON?
+  var selectMenu: JSON?
+  var downloads: [Download] = []
 
   /// Why the server has no browser to show, sent just before it closes the socket.
   @ObservationIgnored private var unavailable: String?
@@ -74,6 +78,9 @@ final class ServerTabStream {
       } catch {
         socket = nil
         controller = nil
+        // The server offers a picker still open again, under a new id.
+        chooser = nil
+        selectMenu = nil
         if Task.isCancelled { return }
         if closeCode == 4404 {
           status = "This tab closed."
@@ -100,6 +107,14 @@ final class ServerTabStream {
         NSPasteboard.general.setString(text, forType: .string)
       }
     case "unavailable": unavailable = value["message"]?.string
+    case "fileChooser": chooser = value
+    case "fileChooserClosed": if chooser?["id"] == value["id"] { chooser = nil }
+    case "selectMenu": selectMenu = value
+    case "selectMenuClosed": if selectMenu?["id"] == value["id"] { selectMenu = nil }
+    case "download":
+      if let id = value["id"]?.string, let name = value["fileName"]?.string {
+        downloads.append(Download(id: id, name: name, bytes: value["sizeBytes"]?.int))
+      }
     case "popup": popup = value["tabId"]?.string
     default: break
     }
@@ -119,6 +134,9 @@ struct ServerTabView: View {
   @State private var stream = ServerTabStream()
   @State private var address = ""
   @State private var promptText = ""
+  @State private var username = ""
+  @State private var password = ""
+  @State private var picker = FilePicker()
   @FocusState private var addressFocused: Bool
 
   private var tabId: String { tab["tabId"]?.string ?? "" }
@@ -153,6 +171,14 @@ struct ServerTabView: View {
       .buttonStyle(.borderless)
       .padding(6)
       if let dialog = stream.dialog { dialogBar(dialog) }
+      ForEach(stream.downloads + failedDownload) { download in
+        DownloadBar(download: download) {
+          let id = tabId
+          Task { await model.save(download, tabId: id) }
+        } dismiss: {
+          stream.downloads.removeAll { $0.id == download.id }
+        }
+      }
       ZStack {
         Color(nsColor: .windowBackgroundColor)
         StreamCanvas(stream: stream)
@@ -164,6 +190,13 @@ struct ServerTabView: View {
     .onAppear { address = tab["navStatus"]?["url"]?.string ?? "" }
     .onChange(of: tab["navStatus"]?["url"]?.string) { _, url in address = url ?? "" }
     .onChange(of: stream.popup) { _, popup in if let popup { model.selected = popup } }
+    .onChange(of: stream.chooser) { _, chooser in
+      picker.show(chooser) { files, id in
+        let tab = tabId
+        Task { await model.upload(files, chooser: id, tabId: tab) }
+      }
+    }
+    .onDisappear { picker.close() }
     .task { await stream.run(connection: model.connection, threadId: model.threadId, tabId: tabId) }
     .shortcutHandlers(
       PreviewViewMenu.handlers(
@@ -197,20 +230,35 @@ struct ServerTabView: View {
       if dialog["type"]?.string == "prompt" {
         TextField(dialog["defaultValue"]?.string ?? "", text: $promptText).textFieldStyle(.roundedBorder)
       }
+      if dialog["authChallengeId"] != nil {
+        TextField("Username", text: $username).textFieldStyle(.roundedBorder)
+        SecureField("Password", text: $password).textFieldStyle(.roundedBorder)
+      }
       Spacer()
       if dialog["type"]?.string != "alert" {
-        Button("Cancel") { stream.send(["type": "dialog", "accept": false]) }
+        Button("Cancel") { answer(dialog, accept: false) }
       }
       Button("OK") {
-        var answer: [String: JSON] = ["type": "dialog", "accept": true]
-        if dialog["type"]?.string == "prompt" { answer["promptText"] = .string(promptText) }
-        stream.send(.object(answer))
-        promptText = ""
+        answer(dialog, accept: true)
       }
     }
     .controlSize(.small)
     .padding(6)
     .background(.bar)
+  }
+
+  private func answer(_ dialog: JSON, accept: Bool) {
+    stream.send(
+      Preview.dialogAnswer(dialog, accept: accept, promptText: promptText, username: username, password: password))
+    (promptText, username, password) = ("", "", "")
+  }
+
+  /// A page address that turned out to be a download has no page to show.
+  private var failedDownload: [ServerTabStream.Download] {
+    guard let download = tab["navStatus"]?["download"], let id = download["id"]?.string,
+      !stream.downloads.contains(where: { $0.id == id })
+    else { return [] }
+    return [.init(id: id, name: download["fileName"]?.string ?? "download", bytes: nil)]
   }
 
   private func adjust(_ payload: JSON) {
@@ -233,6 +281,7 @@ private struct StreamCanvas: NSViewRepresentable {
     view.layer?.contents = stream.frame
     view.page = stream.page
     view.controlling = stream.controlling
+    view.show(stream.selectMenu)
   }
 
   final class CanvasView: NSView {
@@ -255,6 +304,42 @@ private struct StreamCanvas: NSViewRepresentable {
     }
 
     required init?(coder: NSCoder) { fatalError() }
+
+    private var offered: (id: String, menu: NSMenu)?
+
+    /// The page's `<select>`, which the server cannot draw, as a native menu over it.
+    func show(_ offer: JSON?) {
+      let id = offer?["id"]?.string
+      guard id != offered?.id else { return }
+      offered?.menu.cancelTracking()
+      offered = nil
+      guard let offer, let id, let page, page.width > 0, page.height > 0 else { return }
+      let list = NSMenu()
+      list.autoenablesItems = false
+      for (index, option) in (offer["options"]?.array ?? []).enumerated() {
+        let item = NSMenuItem(title: option["label"]?.string ?? "", action: #selector(choose), keyEquivalent: "")
+        item.target = self
+        item.tag = index
+        item.isEnabled = option["disabled"]?.bool != true
+        item.state = index == offer["selectedIndex"]?.int ? .on : .off
+        list.addItem(item)
+      }
+      offered = (id, list)
+      let scale = min(bounds.width / page.width, bounds.height / page.height)
+      let point = NSPoint(
+        x: (bounds.width - page.width * scale) / 2 + (offer["x"]?.number ?? 0) * scale,
+        y: (bounds.height - page.height * scale) / 2 + ((offer["y"]?.number ?? 0) + (offer["height"]?.number ?? 0)) * scale)
+      // Menu tracking runs its own event loop, so it starts after this view update.
+      DispatchQueue.main.async { [weak self] in
+        guard let self, offered?.id == id else { return }
+        list.popUp(positioning: nil, at: point, in: self)
+      }
+    }
+
+    @objc private func choose(_ item: NSMenuItem) {
+      guard let offered else { return }
+      send(["type": "selectMenu", "id": .string(offered.id), "index": .number(Double(item.tag))])
+    }
 
     override var isFlipped: Bool { true }
     override var acceptsFirstResponder: Bool { controlling }

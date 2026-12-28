@@ -457,6 +457,27 @@ if arguments.first == "settings-patches" {
   exit(0)
 }
 
+// `t3-parity files <cases.json>` splits link positions, resolves link paths and
+// cuts terminal writes, for harness/check-files.ts.
+if arguments.first == "files", arguments.count == 2 {
+  let cases = try JSON.parse(Data(contentsOf: URL(fileURLWithPath: arguments[1])))
+  let positions = (cases["positions"]?.array ?? []).map { input -> JSON in
+    let position = FileReference.position(of: input["path"]?.string ?? "", fragment: input["hash"]?.string ?? "")
+    return [
+      "path": .string(position.path), "line": position.line.map { .number(Double($0)) } ?? .null,
+      "endLine": position.endLine.map { .number(Double($0)) } ?? .null,
+    ]
+  }
+  let paths = (cases["paths"]?.array ?? []).map { input -> JSON in
+    .string(FileReference.resolve(input["path"]?.string ?? "", cwd: input["cwd"]?.string ?? ""))
+  }
+  let writes = (cases["writes"]?.array ?? []).map { data -> JSON in
+    .array(TerminalPayloads.chunk(data.string ?? "").map { .number(Double($0.utf16.count)) })
+  }
+  print(JSON.object(["positions": .array(positions), "paths": .array(paths), "writes": .array(writes)]).serialized())
+  exit(0)
+}
+
 // `t3-parity new-thread-defaults <cases.json>` resolves each case, for
 // harness/check-new-thread-defaults.ts.
 if arguments.first == "new-thread-defaults", arguments.count == 2 {

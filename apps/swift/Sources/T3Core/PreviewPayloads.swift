@@ -54,6 +54,20 @@ public enum Preview {
     return .object(input)
   }
 
+  /// The preview stream's answer to a page dialog, naming the one the person saw.
+  public static func dialogAnswer(_ dialog: JSON, accept: Bool, promptText: String, username: String, password: String) -> JSON {
+    var answer: [String: JSON] = ["type": "dialog", "accept": .bool(accept)]
+    if let id = dialog["dialogId"]?.string { answer["dialogId"] = .string(id) }
+    if let id = dialog["authChallengeId"]?.string { answer["authChallengeId"] = .string(id) }
+    guard accept else { return .object(answer) }
+    if dialog["type"]?.string == "prompt" { answer["promptText"] = .string(promptText) }
+    if dialog["authChallengeId"]?.string != nil {
+      answer["username"] = .string(username)
+      answer["password"] = .string(password)
+    }
+    return .object(answer)
+  }
+
   /// `PREVIEW_ZOOM_LEVELS`.
   public static let zoomLevels: [Double] = [
     0.25, 0.33, 0.5, 0.67, 0.75, 0.8, 0.9, 1, 1.1, 1.25, 1.5, 1.75, 2, 2.5, 3, 4, 5,

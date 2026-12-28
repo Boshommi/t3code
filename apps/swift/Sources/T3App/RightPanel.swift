@@ -74,6 +74,16 @@ extension PreviewHost {
         Text("Files").tag(PanelSurface.files)
       }
       .pickerStyle(.segmented).labelsHidden().controlSize(.small).fixedSize()
+      .frame(maxWidth: .infinity)
+      .overlay(alignment: .trailing) {
+        Button(
+          maximized ? "Restore panel" : "Maximize panel",
+          systemImage: maximized ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right"
+        ) { maximized.toggle() }
+        .labelStyle(.iconOnly).buttonStyle(.borderless)
+        .help("\(maximized ? "Restore panel" : "Maximize panel") (\(Shortcuts.shared.label("rightPanel.toggleMaximized") ?? ""))")
+        .padding(.trailing, 10)
+      }
       .padding(.vertical, 6)
       Divider()
       Group {
