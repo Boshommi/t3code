@@ -75,6 +75,7 @@ struct SettingsRow<Status: View, Control: View>: View {
   private var field: String?
   private var accessory: AnyView?
   private var children: AnyView?
+  private var lines: Int?
   @Environment(\.settingsScope) private var scope
   @State private var hovering = false
 
@@ -110,6 +111,13 @@ struct SettingsRow<Status: View, Control: View>: View {
     return row
   }
 
+  /// The description as it is, cut after this many lines: someone's own text.
+  func quoting(lines: Int) -> Self {
+    var row = self
+    row.lines = lines
+    return row
+  }
+
   var body: some View {
     VStack(alignment: .leading, spacing: 0) {
       main
@@ -141,7 +149,7 @@ struct SettingsRow<Status: View, Control: View>: View {
         }
         .frame(minHeight: Zoom.px(20))
         if let description {
-          Text(.init(description)).textStyle(.xs.leading(18)).foregroundStyle(Theme.mutedForeground).webLineBreaks(pretty: true)
+          (lines == nil ? Text(.init(description)) : Text(description)).lineLimit(lines).textStyle(.xs.leading(18)).foregroundStyle(Theme.mutedForeground).webLineBreaks(pretty: true)
             .frame(maxWidth: Zoom.px(672), alignment: .leading)
         }
         if Status.self != EmptyView.self {

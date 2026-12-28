@@ -493,7 +493,7 @@ private struct SettingsPageView: View {
     case .threads: ThreadsSettingsView(scope: scope)
     case .browser: BrowserSettingsView(scope: scope)
     case .scheduledTasks:
-      ScheduledTasksView(model: model)
+      ScheduledTasksView(scope: scope)
       WorkflowRunsSection(model: model)
     case .projects: ProjectsSettingsView(model: model)
     case .sourceControl:

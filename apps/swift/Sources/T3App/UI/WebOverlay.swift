@@ -28,6 +28,8 @@ extension EnvironmentValues {
   fileprivate(set) var nested = 0
   @ObservationIgnored var hasDefaultAction = false
   @ObservationIgnored var focusesField = false
+  /// `disablePointerDismissal`.
+  @ObservationIgnored var ignoresOutsideClicks = false
   /// Takes Escape first; false lets it close the overlay.
   @ObservationIgnored var onEscape: (() -> Bool)?
   /// The box itself, from the window's top left; a click beside it is one outside.
@@ -77,7 +79,7 @@ extension EnvironmentValues {
     view.dim(role)
     view.model = model
     view.onClickOutside = { [weak self] in
-      if let self, self.closable, self.role != .alert { self.onClose() }
+      if let self, self.closable, !self.model.ignoresOutsideClicks, self.role != .alert { self.onClose() }
     }
     update(content: content, width: width, environment: environment)
     // Toasts stay on top of dialogs.
@@ -687,7 +689,15 @@ struct WebDialogClose: View {
   var body: some View { WebButton(title, variant: variant) { dismiss() } }
 }
 
+private struct WebIgnoresOutsideClicks: ViewModifier {
+  @Environment(\.webOverlayModel) private var model
+  func body(content: Content) -> some View { content.onAppear { model?.ignoresOutsideClicks = true } }
+}
+
 extension View {
+  /// `disablePointerDismissal`, inside a dialog: a stray click beside it would lose what was typed.
+  func webIgnoresOutsideClicks() -> some View { modifier(WebIgnoresOutsideClicks()) }
+
   /// `autoFocus` on a dialog's first text field, also when it has a `WebDialogAction`.
   func webAutoFocus() -> some View { modifier(WebAutoFocus()) }
 }

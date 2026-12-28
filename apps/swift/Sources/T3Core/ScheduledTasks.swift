@@ -154,7 +154,8 @@ public struct ScheduledTaskDraft: Equatable, Sendable {
   public var enabled = true
   /// fixed_time, once, interval or webhook.
   public var trigger = "fixed_time"
-  public var intervalMinutes = 15
+  /// Minutes, as typed.
+  public var interval = "15"
   public var timeOfDay = "09:00"
   public var runAt: Date
   public var weekdays: Set<Int> = [1, 2, 3, 4, 5]
@@ -226,7 +227,9 @@ public struct ScheduledTaskDraft: Equatable, Sendable {
   private mutating func apply(schedule: JSON) {
     trigger = schedule["type"]?.string ?? trigger
     switch trigger {
-    case "interval": intervalMinutes = max(1, Int(((schedule["everyMs"]?.number ?? 900_000) / 60_000).rounded()))
+    case "interval":
+      let minutes = max(1, (schedule["everyMs"]?.number ?? 900_000) / 60_000)
+      interval = minutes == minutes.rounded() ? String(Int(minutes)) : String(minutes)
     case "fixed_time":
       // An agent may save an unpadded hour such as 9:05.
       let time = schedule["timeOfDay"]?.string ?? timeOfDay
@@ -276,6 +279,13 @@ public struct ScheduledTaskDraft: Equatable, Sendable {
     if next == "webhook", prompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { prompt = ScheduledTasks.defaultWebhookPrompt }
   }
 
+  /// Another environment knows neither the thread, the project, nor the model.
+  public mutating func moveEnvironment(projectId: String, modelSelection: JSON) {
+    unbindThread()
+    (self.projectId, self.modelSelection) = (projectId, modelSelection)
+    (baseRef, startFromOrigin, worktreePath) = ("", true, "")
+  }
+
   /// `changeDraftProject`: back in the task's own project its saved thread and workspace return.
   public mutating func setProject(_ id: String) {
     guard id != projectId else { return }
@@ -308,39 +318,72 @@ public struct ScheduledTaskDraft: Equatable, Sendable {
       }
   }
 
-  /// Why this cannot be saved yet, in the web form's words.
-  public func problem(hasSecret: Bool = false) -> String? {
+  /// Why this cannot be saved yet, in the web form's words and order: only the first kind of problem is told.
+  public func problems(hasSecret: Bool = false, liveType: String? = nil, offersOnce: Bool = true) -> [(title: String, detail: String)] {
     func blank(_ text: String) -> Bool { text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
-    if blank(title) { return "Give the task a name." }
-    if blank(prompt) { return "Write a prompt." }
-    if projectId.isEmpty { return "Pick a project." }
-    if modelSelection["model"]?.string?.isEmpty != false { return "Pick a model." }
-    if workspace == "existing_worktree", blank(worktreePath) { return "Enter the checkout path." }
+    if blank(title) || blank(prompt) || projectId.isEmpty || modelSelection["model"]?.string?.isEmpty != false {
+      return [("Scheduled task is incomplete", "Add a title, prompt, project, and model.")]
+    }
     switch trigger {
-    case "interval": return intervalMinutes < 1 ? "The interval must be at least one minute." : nil
-    case "fixed_time": return timeOfDay.wholeMatch(of: /([01]\d|2[0-3]):[0-5]\d/) == nil ? "Pick a time." : nil
-    case "webhook": break
-    default: return nil
+    case "webhook":
+      let found = webhookProblems(hasSecret: hasSecret, liveType: liveType)
+      if !found.isEmpty { return found }
+    case "interval":
+      if everyMs < 60_000 { return [("Invalid interval", "Enter an interval of at least one minute.")] }
+    case "once":
+      if !offersOnce {
+        return [(
+          "Once is not available here",
+          "This environment runs an older T3 Code. Update it to schedule a one-time task, or pick another schedule."
+        )]
+      }
+    default:
+      if timeOfDay.wholeMatch(of: /([01]\d|2[0-3]):[0-5]\d/) == nil { return [("Invalid run time", "Pick a time.")] }
     }
-    if !blank(maxAgeMinutes), !(1...1440).contains(Int(maxAgeMinutes.trimmingCharacters(in: .whitespaces)) ?? 0) {
-      return "Enter whole minutes from 1 to 1440, or leave it blank."
+    if workspace == "existing_worktree", blank(worktreePath) {
+      return [("Checkout path is required", "Enter the path of the checkout to run in.")]
     }
-    if !blank(replayKey), !Self.isTemplate(replayKey.trimmingCharacters(in: .whitespaces)) {
-      return "Duplicate request key must contain a valid request placeholder."
+    return []
+  }
+
+  private func webhookProblems(hasSecret: Bool, liveType: String?) -> [(title: String, detail: String)] {
+    func trimmed(_ text: String) -> String { text.trimmingCharacters(in: .whitespacesAndNewlines) }
+    if sendsWebhookSettings(liveType) || filtersChanged {
+      if filters.count > 16 { return [("Invalid filter", "Use at most 16 filters.")] }
+      if let index = filters.firstIndex(where: { $0.payload == nil }) {
+        let needs = ["exists": "", "in": ", and at least one value"][filters[index].op] ?? ", and a value"
+        return [("Invalid filter", "Filter \(index + 1) needs a path under body, headers or query\(needs).")]
+      }
     }
-    if !blank(coalesceKey), !Self.isTemplate(coalesceKey.trimmingCharacters(in: .whitespaces)) {
-      return "Coalesce key must contain a valid request placeholder."
+    if !trimmed(maxAgeMinutes).isEmpty, !(1...1440).contains(Int(trimmed(maxAgeMinutes)) ?? 0) {
+      return [("Invalid age limit", "Enter whole minutes from 1 to 1440, or leave it blank.")]
     }
-    if !blank(coalesceWindow), !(10...3600).contains(Int(coalesceWindow.trimmingCharacters(in: .whitespaces)) ?? 0) {
-      return "Coalesce window must be whole seconds from 10 to 3600."
+    var found: [(title: String, detail: String)] = []
+    for (name, key) in [("Duplicate request key", replayKey), ("Coalesce key", coalesceKey)]
+    where !trimmed(key).isEmpty && !Self.isTemplate(trimmed(key)) {
+      found.append(("Invalid webhook settings", "\(name) must contain a valid request placeholder."))
     }
-    if filters.count > 16 { return "Use at most 16 filters." }
-    if let index = filters.firstIndex(where: { $0.payload == nil }) {
-      return "Filter \(index + 1) needs a path under body, headers or query\(filters[index].op == "in" ? ", and at least one value" : "")."
+    if !trimmed(coalesceWindow).isEmpty, !(10...3600).contains(Int(trimmed(coalesceWindow)) ?? 0) {
+      found.append(("Invalid webhook settings", "Coalesce window must be whole seconds from 10 to 3600."))
     }
-    if signed, blank(signatureHeader) { return "Name the header that holds the signature." }
-    if signed, blank(signatureSecret), !hasSecret { return "Enter the shared secret." }
-    return nil
+    if found.isEmpty, signed, trimmed(signatureHeader).isEmpty || (trimmed(signatureSecret).isEmpty && !hasSecret) {
+      return [("Signing secret is required", "Enter the signature header and secret.")]
+    }
+    return found
+  }
+
+  private var everyMs: Double {
+    let minutes = Double(interval.trimmingCharacters(in: .whitespaces)) ?? 0
+    return minutes.isFinite ? (minutes * 60_000).rounded() : 0
+  }
+
+  private var filtersChanged: Bool {
+    filters.count != savedFilters.count || !zip(filters, savedFilters).allSatisfy { $0.same($1) }
+  }
+
+  /// `cannotInheritWebhookSettings`: the server has none to keep for the settings left out.
+  private func sendsWebhookSettings(_ liveType: String?) -> Bool {
+    liveType != nil && !(saved?["schedule"]?["type"]?.string == "webhook" && liveType == "webhook")
   }
 
   /// `scheduleFromDraft`. Filters and dedupe are left out while unchanged, so the server keeps the
@@ -348,7 +391,7 @@ public struct ScheduledTaskDraft: Equatable, Sendable {
   public func schedule(sendWebhookSettings: Bool = false) -> JSON {
     let trimmed = { (text: String) in text.trimmingCharacters(in: .whitespacesAndNewlines) }
     switch trigger {
-    case "interval": return ["type": "interval", "everyMs": .number(Double(intervalMinutes) * 60_000)]
+    case "interval": return ["type": "interval", "everyMs": .number(everyMs)]
     case "once":
       // The saved text goes back unchanged when the time was not edited.
       if let stored = saved?["schedule"], stored["type"]?.string == "once", let text = stored["runAt"]?.string,
@@ -374,7 +417,7 @@ public struct ScheduledTaskDraft: Equatable, Sendable {
         if let window = Int(trimmed(coalesceWindow)) { fields["coalesceWindowSeconds"] = .number(Double(window)) }
         schedule["dedupe"] = .object(fields)
       }
-      if sendWebhookSettings || filters.count != savedFilters.count || !zip(filters, savedFilters).allSatisfy({ $0.same($1) }) {
+      if sendWebhookSettings || filtersChanged {
         schedule["filters"] = .array(filters.compactMap(\.payload))
       }
       return .object(schedule)
@@ -402,11 +445,9 @@ public struct ScheduledTaskDraft: Equatable, Sendable {
   /// may have changed since the form opened.
   public func input(capabilities: JSON, liveType: String?) -> JSON {
     let trimmed = { (text: String) in text.trimmingCharacters(in: .whitespacesAndNewlines) }
-    let openedType = saved?["schedule"]?["type"]?.string
-    let sendWebhookSettings = liveType != nil && !(openedType == "webhook" && liveType == "webhook")
     var input: [String: JSON] = [
       "title": .string(trimmed(title)), "prompt": .string(trimmed(prompt)), "enabled": .bool(enabled),
-      "schedule": schedule(sendWebhookSettings: sendWebhookSettings), "projectId": .string(projectId),
+      "schedule": schedule(sendWebhookSettings: sendsWebhookSettings(liveType)), "projectId": .string(projectId),
       "threadId": threadId.map(JSON.string) ?? .null, "workspaceStrategy": workspaceStrategy,
       "modelSelection": modelSelection, "runtimeMode": .string(runtimeMode),
       "interactionMode": saved?["interactionMode"] ?? "default", "creationSource": "web",

@@ -1,246 +1,251 @@
+import AppKit
 import SwiftUI
 import T3Core
 import T3Net
 
-/// The task editor (ScheduledTasksSettings.tsx `ScheduledTaskEditor`).
+/// The task editor (ScheduledTasksSettings.tsx `ScheduledTaskEditorForm`), inside a dialog.
 struct ScheduledTaskForm: View {
-  let model: AppModel
-  /// The task as the stream has it now, which another device may have changed since this opened.
-  let live: JSON?
-  let timeZone: String?
-  let done: () -> Void
+  let scope: SettingsScope
+  let environments: [AppModel]
+  /// An environment's tasks as the stream has them now, which another device may have changed since this opened.
+  let feed: (AppModel) -> ScheduledTaskFeed?
+  @State private var environment: AppModel
   @State private var draft: ScheduledTaskDraft
-  @State private var refs: [JSON] = []
+  @State private var refs: [JSON]?
   @State private var saving = false
-  @State private var error: String?
-  @State private var choosingThread = false
+  @State private var rotating = false
+  @State private var askingRotation = false
+  @State private var copied = false
+  @State private var threadQuery = ""
+  @State private var branchQuery = ""
+  @State private var branches: [JSON] = []
+  @Environment(\.webDismiss) private var dismiss
 
-  init(model: AppModel, task: JSON?, template: ScheduledTasks.Template?, live: JSON?, timeZone: String?, done: @escaping () -> Void) {
-    self.model = model
-    self.live = live
-    self.timeZone = timeZone
-    self.done = done
-    let projects = (model.snapshot?["projects"]?.array ?? []).filter { $0["archivedAt"]?.string == nil }
-    let projectId = (projects.first { $0["pinnedAt"]?.string != nil } ?? projects.first)?.id ?? ""
+  init(
+    scope: SettingsScope, environments: [AppModel], environment: AppModel, task: JSON?, template: ScheduledTasks.Template?,
+    feed: @escaping (AppModel) -> ScheduledTaskFeed?
+  ) {
+    (self.scope, self.environments, self.feed) = (scope, environments, feed)
+    _environment = State(initialValue: environment)
     var draft: ScheduledTaskDraft
     if let task {
       draft = ScheduledTaskDraft(task: task, now: .now)
     } else {
-      let settings = ComposerSettings.defaults(model.newThreadDefaults(projectId: projectId), providers: model.providers)
-      draft = ScheduledTaskDraft(projectId: projectId, modelSelection: settings.modelSelection, now: .now)
+      let project = Self.defaultProject(environment, scope)
+      draft = ScheduledTaskDraft(projectId: project, modelSelection: Self.defaultModel(environment, project), now: .now)
     }
     if let template { draft.apply(template) }
     _draft = State(initialValue: draft)
   }
 
-  private var capabilities: JSON { model.capabilities }
-  private func offers(_ capability: String) -> Bool { capabilities[capability]?.bool == true }
-  private var isNew: Bool { draft.saved == nil }
+  private var task: JSON? { draft.saved }
+  private var live: JSON? { feed(environment)?.tasks == nil ? task : feed(environment)?.tasks?.first { $0.id == task?.id } }
+  private var isMissing: Bool { task != nil && live == nil }
+  private var connected: Bool { environment.phase == .live && !environment.serverSettings.isNull }
+  private func offers(_ capability: String) -> Bool { environment.capabilities[capability]?.bool == true }
+  private var offersOnce: Bool { offers("oneTimeSchedules") || task?["schedule"]?["type"]?.string == "once" }
+  private var canOperate: Bool { environment.viewConnection.map { SessionScopes.shared.allows("orchestration:operate", on: $0) } ?? false }
   private var hasSecret: Bool { live?["schedule"]?["type"]?.string == "webhook" && live?["webhook"]?["hasSecret"]?.bool == true }
+  /// Until the project's branches load, the automatic base would be saved as `main`.
+  private var baseLoading: Bool { draft.workspace == "worktree" && draft.baseRef.isEmpty && !draft.projectId.isEmpty && refs == nil }
 
   var body: some View {
-    VStack(spacing: 0) {
-      Form {
-        Section {
-          TextField("Name", text: $draft.title, prompt: Text("e.g. Check for Sentry issues"))
-          Picker("Project", selection: Binding(get: { draft.projectId }, set: { draft.setProject($0) })) {
-            ForEach(model.snapshot?["projects"]?.array ?? [], id: \.id) { project in
-              if project["archivedAt"]?.string == nil || project.id == draft.projectId {
-                Text(project["title"]?.string ?? "Untitled").tag(project.id ?? "")
-              }
+    WebDialog(
+      task == nil ? "New task" : "Edit task",
+      description: "Run a prompt automatically on an interval, at a fixed time, once at a set date, or when a webhook is called."
+    ) {
+      VStack(alignment: .leading, spacing: Zoom.px(20)) {
+        if !connected { Text("Reconnect this environment before saving.").textStyle(.sm).foregroundStyle(Theme.destructive) }
+        ScheduledField("Runs on") { environmentPicker }
+        if let error = feed(environment)?.error { Text(error).textStyle(.sm).foregroundStyle(Theme.destructive) }
+        if isMissing { Text("This scheduled task no longer exists.").textStyle(.xs).foregroundStyle(Theme.destructive) }
+        ScheduledField("Name") { WebInput("e.g. Check for Sentry issues", text: $draft.title).accessibilityLabel("Name") }
+        destination
+        if draft.threadMode == "continue", offers("scheduledTaskSendMode") { delivery }
+        workspace
+        ScheduledField("Prompt") {
+          WebTextArea("What should the agent do each time this runs?", text: $draft.prompt).accessibilityLabel("Prompt")
+        }
+        ScheduledField("Model") { model }
+        schedule
+        if offers("scheduledTaskGateScripts"), draft.trigger != "webhook" {
+          VStack(alignment: .leading, spacing: Zoom.px(8)) {
+            ScheduledField("Gate script", hint: "optional") {
+              WebInput("test -n \"$(git status --porcelain)\"", text: $draft.gateScript).accessibilityLabel("Gate script")
             }
-          }
-          LabeledContent("Prompt") {
-            TextEditor(text: $draft.prompt).font(Theme.Text.sm).frame(height: 110)
-              .accessibilityLabel("Prompt")
-          }
-        }
-        Section("Schedule") { schedule }
-        Section("Where it runs") {
-          destination
-          workspace
-        }
-        Section {
-          if draft.threadId == nil { modelRows } else { LabeledContent("Model", value: "The thread's own") }
-          if offers("scheduledTaskGateScripts"), draft.trigger != "webhook" {
-            TextField("Gate script", text: $draft.gateScript, prompt: Text(verbatim: "Optional, e.g. test -n \"$(git status --porcelain)\""), axis: .vertical).font(Theme.Text.mono)
             caption("Runs before each scheduled run. The agent starts only if it exits 0.")
           }
-          Toggle("Enabled", isOn: $draft.enabled)
         }
+        ScheduledSwitch("Enabled", detail: "Disabled tasks stay saved but do not run.", isOn: $draft.enabled)
       }
-      .formStyle(.grouped)
-      Divider()
-      HStack {
-        if let problem = error ?? (live == nil && !isNew ? "This scheduled task no longer exists." : nil) {
-          Text(problem).font(Theme.Text.xs).foregroundStyle(Theme.error).textSelection(.enabled)
-        } else if let problem = draft.problem(hasSecret: hasSecret) {
-          caption(problem)
-        }
-        Spacer()
-        Button("Cancel", action: done).keyboardShortcut(.cancelAction)
-        Button(isNew ? "Create Task" : "Save") { Task { await save() } }
-          .keyboardShortcut(.defaultAction)
-          .disabled(saving || draft.problem(hasSecret: hasSecret) != nil || (live == nil && !isNew))
-      }
-      .padding(12)
+      .disabled(saving)
+    } footer: {
+      WebButton("Cancel", variant: .outline, size: .sm) { dismiss() }.disabled(saving)
+      WebButton(task == nil ? "Create task" : "Save task", size: .sm) { Task { await save() } }
+        .disabled(!canOperate || saving || isMissing || !connected || feed(environment)?.tasks == nil || baseLoading)
     }
-    .frame(width: 600, height: 680)
-    .task(id: draft.projectId) { await loadBranches() }
+    .webIgnoresOutsideClicks()
+    .webAlert("Rotate this webhook URL?", isPresented: $askingRotation, message: "The current URL stops working.") {
+      WebButton("Confirm", variant: .destructive) {
+        askingRotation = false
+        Task { await rotate() }
+      }
+    }
+    .task(id: "\(environment.key)|\(draft.projectId)") {
+      refs = nil
+      let found = await listRefs("")
+      if !Task.isCancelled { refs = found ?? [] }
+    }
+    .task(id: "\(environment.key)|\(draft.projectId)|\(branchQuery)") {
+      if !branchQuery.isEmpty { try? await Task.sleep(for: .milliseconds(150)) }
+      guard !Task.isCancelled, let found = await listRefs(branchQuery), !Task.isCancelled else { return }
+      branches = found
+    }
   }
 
-  private func caption(_ text: String) -> some View {
-    Text(text).font(Theme.Text.xs).foregroundStyle(Theme.mutedForeground).fixedSize(horizontal: false, vertical: true)
+  private func caption(_ text: String) -> some View { Text(verbatim: text).textStyle(.xs).foregroundStyle(Theme.mutedForeground) }
+  private func detail(_ text: String) -> some View { Text(text).textStyle(.sm).foregroundStyle(Theme.mutedForeground) }
+
+  // MARK: Environment and project
+
+  private static func projects(_ model: AppModel, _ scope: SettingsScope) -> [JSON] {
+    (model.snapshot?["projects"]?.array ?? []).filter { project in
+      scope.project?.members.contains { $0.environment == model.key && $0.projectId == project.id } ?? true
+    }
   }
 
-  // MARK: Schedule
+  /// `defaultScheduledTaskProjectId`.
+  private static func defaultProject(_ model: AppModel, _ scope: SettingsScope) -> String {
+    let all = projects(model, scope)
+    let open = all.filter { $0["archivedAt"]?.string == nil }
+    return (open.first { $0["pinnedAt"]?.string != nil } ?? open.first ?? (scope.project == nil ? nil : all.first))?.id ?? ""
+  }
 
-  @ViewBuilder private var schedule: some View {
-    Picker("Runs", selection: Binding(get: { draft.trigger }, set: { draft.setTrigger($0) })) {
-      Text("At a time").tag("fixed_time")
-      if offers("oneTimeSchedules") || draft.trigger == "once" { Text("Once").tag("once") }
-      Text("Every interval").tag("interval")
-      Text("On webhook").tag("webhook")
-    }
-    .pickerStyle(.segmented)
-    switch draft.trigger {
-    case "once":
-      DatePicker("Run on", selection: $draft.runAt, displayedComponents: [.date, .hourAndMinute])
-      if draft.runAt < .now { caption("This time has passed.") }
-    case "interval":
-      Stepper(value: $draft.intervalMinutes, in: 1...10_080) {
-        HStack {
-          Text("Every")
-          TextField("Minutes", value: $draft.intervalMinutes, format: .number).labelsHidden().frame(width: 70)
-          Text("minutes")
-        }
-      }
-    case "webhook": webhook
-    default:
-      DatePicker("Run at", selection: timeOfDay, displayedComponents: .hourAndMinute)
-      if let zone = ScheduledTasks.zoneLabel(timeZone, at: nil) { caption("In the server's time zone, \(zone).") }
-      LabeledContent("On") {
-        HStack(spacing: 4) {
-          ForEach(0..<7, id: \.self) { day in
-            Toggle(Calendar.current.shortWeekdaySymbols[day], isOn: Binding(
-              get: { draft.weekdays.contains(day) },
-              // At least one day stays: none would read as every day.
-              set: { if $0 { draft.weekdays.insert(day) } else if draft.weekdays.count > 1 { draft.weekdays.remove(day) } }))
-            .toggleStyle(.button)
+  private static func defaultModel(_ model: AppModel, _ project: String) -> JSON {
+    ComposerSettings.defaults(model.newThreadDefaults(projectId: project), providers: model.providers).modelSelection
+  }
+
+  private var environmentPicker: some View {
+    WebMenu(
+      placement: WebPopupPlacement(align: .start), options: WebMenuOptions(minWidth: 0, matchesAnchor: true),
+      content: {
+        environments.map { model in
+          var entry = WebMenuEntry(title: model.label, mark: .selected(model === environment)) {
+            guard model !== environment else { return }
+            environment = model
+            let project = Self.defaultProject(model, scope)
+            draft.moveEnvironment(projectId: project, modelSelection: Self.defaultModel(model, project))
           }
+          entry.image = AnyView(MachineIcon(kind: model.machineKind, size: 16))
+          if environments.contains(where: { $0 !== model && $0.label == model.label }) { entry.description = scope.state.address(model) }
+          return entry
         }
       }
+    ) {
+      HStack(spacing: Zoom.px(8)) {
+        MachineIcon(kind: environment.machineKind, size: 16)
+        Text(environment.label)
+      }
     }
+    .buttonStyle(.webSelect(size: .sm, fill: true)).disabled(task != nil).accessibilityLabel("Runs on")
   }
 
-  /// The picker edits a clock time on a fixed day, so no daylight saving change skips an hour.
-  private var timeOfDay: Binding<Date> {
-    Binding(
-      get: {
-        let parts = draft.timeOfDay.split(separator: ":").compactMap { Int($0) }
-        return Calendar.current.date(from: DateComponents(year: 2001, month: 1, day: 1, hour: parts.first ?? 9, minute: parts.last ?? 0)) ?? .now
-      },
-      set: {
-        let parts = Calendar.current.dateComponents([.hour, .minute], from: $0)
-        draft.timeOfDay = String(format: "%02d:%02d", parts.hour ?? 9, parts.minute ?? 0)
-      })
-  }
-
-  @ViewBuilder private var webhook: some View {
-    if live?["webhook"] == nil || live?["schedule"]?["type"]?.string != "webhook" {
-      caption("The URL appears after you save.")
-    }
-    caption(
-      "Each request runs the prompt. Use {{body.path}}, {{headers.name}}, {{query.name}}, {{body}} or {{request}} in the prompt; only what it names reaches the agent.")
-    TextField("Skip requests older than (minutes)", text: $draft.maxAgeMinutes, prompt: Text("Run every request"))
-    ForEach($draft.filters) { $filter in
-      HStack {
-        TextField("Path", text: $filter.path, prompt: Text("body.action")).labelsHidden()
-        Picker("Comparison", selection: $filter.op) {
-          Text("equals").tag("equals")
-          Text("does not equal").tag("notEquals")
-          Text("is one of").tag("in")
-          Text("starts with").tag("startsWith")
-          Text("exists").tag("exists")
-        }
-        .labelsHidden().fixedSize()
-        if filter.op != "exists" {
-          TextField("Value", text: $filter.value, prompt: Text(filter.op == "in" ? "opened, reopened" : "opened")).labelsHidden()
-        }
-        SettingsIconButton(icon: Lucide("circle-minus"), label: "Remove filter") { draft.filters.removeAll { $0.id == filter.id } }
+  @ViewBuilder private var workspace: some View {
+    let all = environment.snapshot?["projects"]?.array ?? []
+    let listed = Self.projects(environment, scope)
+      .filter { $0["archivedAt"]?.string == nil || $0.id == draft.projectId || $0.id == task?["projectId"]?.string }
+    let sorted = listed.filter { $0["pinnedAt"]?.string != nil } + listed.filter { $0["pinnedAt"]?.string == nil }
+    HStack(alignment: .top, spacing: Zoom.px(12)) {
+      ScheduledField("Project") {
+        WebSelect(
+          "Project", selection: Binding { draft.projectId } set: { draft.setProject($0) },
+          options: sorted.map { project in
+            let title = project["title"]?.string ?? ""
+            let twin = all.contains { $0.id != project.id && $0["title"]?.string == title }
+            return WebOption(project.id ?? "", title, description: twin ? project["workspaceRoot"]?.string : nil)
+          }, placeholder: "Select a project", size: .sm, fill: true)
+      }
+      ScheduledField("Workspace") {
+        WebSelect(
+          "Workspace", selection: $draft.workspace,
+          options: [
+            WebOption("worktree", "Create a new worktree"), WebOption("root", "Use the project checkout"),
+            WebOption("existing_worktree", "Use a specific checkout"),
+          ], size: .sm, fill: true)
       }
     }
-    HStack {
-      caption(draft.filters.isEmpty ? "Without filters every request runs." : "Only requests that match every filter run.")
-      Spacer()
-      Button("Add Filter") { draft.filters.append(.init()) }.controlSize(.small).disabled(draft.filters.count >= 16)
-    }
-    TextField("Duplicate request key", text: $draft.replayKey, prompt: Text(verbatim: "{{headers.delivery-id}}"))
-    caption("Requests with the same key run only once within 7 days.")
-    TextField("Coalesce key", text: $draft.coalesceKey, prompt: Text(verbatim: "{{body.id}}"))
-    TextField("Coalesce window (seconds, 10–3600)", text: $draft.coalesceWindow, prompt: Text("120"))
-    caption("Coalescing runs the latest payload once when the window from the first delivery closes. Empty keys run normally.")
-    Toggle("Require signature", isOn: $draft.signed)
-    caption("Reject requests without a valid HMAC-SHA256 signature of the body.")
-    if draft.signed {
-      TextField("Header", text: $draft.signatureHeader)
-      TextField("Prefix", text: $draft.signaturePrefix, prompt: Text("None"))
-      Picker("Encoding", selection: $draft.signatureEncoding) {
-        Text("hex").tag("hex")
-        Text("base64").tag("base64")
-      }
-      SecureField("Secret", text: $draft.signatureSecret, prompt: Text(hasSecret ? "Unchanged" : "Shared secret"))
+    if draft.workspace == "worktree" { ScheduledField("Base branch") { baseBranch } }
+    if draft.workspace == "existing_worktree" {
+      ScheduledField("Checkout path") { WebInput("/path/to/checkout", text: $draft.worktreePath).accessibilityLabel("Checkout path") }
     }
   }
 
   // MARK: Destination
 
   private static let modes = [
-    ("new_thread", "New thread each run"), ("continue", "One thread, continuing the conversation"),
-    ("fresh_session", "One thread, fresh session each run"),
+    WebOption("new_thread", "New thread each run"), WebOption("continue", "One thread, continuing the conversation"),
+    WebOption("fresh_session", "One thread, fresh session each run"),
   ]
 
-  /// Threads of the task's project, newest first.
-  private var threads: [JSON] {
-    (model.snapshot?["threads"]?.array ?? [])
-      .filter { $0["projectId"]?.string == draft.projectId && $0["archivedAt"]?.string == nil && $0["lineage"]?["parentThreadId"]?.string == nil }
-      .sorted { ($0["updatedAt"]?.string ?? "") > ($1["updatedAt"]?.string ?? "") }
-  }
-
-  private func title(_ id: String) -> String {
-    model.snapshot?["threads"]?.array?.first { $0.id == id }?["title"]?.string ?? "A thread not listed here"
-  }
-
-  @ViewBuilder private var destination: some View {
-    if offers("scheduledTaskThreadModes") {
-      Picker("Threads", selection: Binding(get: { draft.threadMode }, set: { draft.setThreadMode($0) })) {
-        ForEach(Self.modes, id: \.0) { Text($0.1).tag($0.0) }
-        if !Self.modes.contains(where: { $0.0 == draft.threadMode }) { Text(draft.threadMode).tag(draft.threadMode) }
+  private var destination: some View {
+    ScheduledField("Destination") {
+      if offers("scheduledTaskThreadModes") {
+        WebSelect(
+          "Destination", selection: Binding { draft.threadMode } set: { draft.setThreadMode($0) }, options: Self.modes,
+          placeholder: draft.threadMode, size: .sm, fill: true)
       }
-      if draft.threadMode != "new_thread" {
-        LabeledContent("Thread") {
-          HStack {
-            Text(draft.threadId.map(title) ?? "Started by the first run").lineLimit(1)
-            Button(draft.threadId == nil ? "Choose…" : "Move…") { choosingThread = true }
-              .popover(isPresented: $choosingThread, arrowEdge: .bottom) { threadPicker }
-            if draft.threadId != nil { Button("Clear") { draft.unbindThread() } }
-          }
-          .controlSize(.small)
-        }
-        caption(
-          draft.threadMode == "continue"
-            ? "Every run is another message in the same conversation. Deleting the thread also deletes this task."
-            : "Every run starts without the earlier conversation, in the same thread. Deleting the thread also deletes this task.")
+      if draft.threadMode != "new_thread" { threadPicker }
+      VStack(alignment: .leading, spacing: Zoom.px(4)) {
+        detail(destinationDetail)
+        if draft.threadMode != "new_thread" { detail("Deleting the thread also deletes this task.") }
       }
-    } else if let thread = draft.threadId {
-      LabeledContent("Thread", value: title(thread))
-      caption("Update this environment's T3 Code server to move the task to another thread.")
     }
-    if draft.threadMode == "continue", offers("scheduledTaskSendMode") {
-      Picker("Delivery", selection: $draft.sendMode) {
-        Text("Queue").tag("queue")
-        Text("Steer or start").tag("auto")
+  }
+
+  private var destinationDetail: String {
+    let continues = draft.threadMode == "continue"
+    if draft.threadMode == "new_thread" { return "Each run starts a new thread with the workspace and model below." }
+    if draft.threadId == nil {
+      return "The first run starts a thread with the workspace and model below. Later runs "
+        + (continues ? "continue that conversation." : "post there, each in a fresh session without earlier runs' context.")
+    }
+    return continues
+      ? "Each run continues this conversation, in its workspace and with its current model."
+      : "Each run starts a fresh session in this thread, without earlier runs' context."
+  }
+
+  private func title(_ thread: JSON?) -> String? {
+    thread.map { ($0["title"]?.string ?? "").trimmingCharacters(in: .whitespacesAndNewlines) }.map { $0.isEmpty ? "Untitled thread" : $0 }
+  }
+
+  private var threadPicker: some View {
+    let all = environment.snapshot?["threads"]?.array ?? []
+    let current = draft.threadId.map { id in title(all.first { $0.id == id }) ?? "Thread \(id)" } ?? "Started by the first run"
+    return WebCombobox(search: "Search all threads...", empty: "No threads found.", query: $threadQuery, width: 320) {
+      // The current thread, then the project's others, newest first.
+      let matches = { (title: String) in threadQuery.isEmpty || title.localizedCaseInsensitiveContains(threadQuery) }
+      let others = all.filter {
+        $0["projectId"]?.string == draft.projectId && $0.id != draft.threadId && $0["archivedAt"]?.string == nil
+          && $0["lineage"]?["parentThreadId"]?.string == nil
       }
+      .sorted { ($0["updatedAt"]?.string ?? "") > ($1["updatedAt"]?.string ?? "") }
+      let rows = (draft.threadId.map { [($0, current)] } ?? []) + others.compactMap { thread in thread.id.map { ($0, title(thread) ?? "") } }
+      rows.filter { matches($0.1) }.map { id, title in
+        WebMenuEntry(title: title, mark: .selected(id == draft.threadId)) { draft.threadId = id }
+      }
+    } label: {
+      ScheduledPickerLabel(icon: .messageSquare, title: current)
+    }
+    .buttonStyle(.web(.outline, size: .sm, fill: true))
+    // Without thread modes there is no way back to a new thread each run.
+    .disabled(!connected || !offers("scheduledTaskThreadModes"))
+    .accessibilityLabel("Destination thread").accessibilityValue(current)
+  }
+
+  private var delivery: some View {
+    ScheduledField("Delivery") {
+      WebSelect(
+        "Delivery", selection: $draft.sendMode, options: [WebOption("queue", "Queue"), WebOption("auto", "Steer or start")], size: .sm, fill: true)
       caption(
         draft.sendMode == "auto"
           ? "Steers the current turn when it can take new input. Otherwise works like Queue, which starts a new turn when the thread is idle."
@@ -248,188 +253,495 @@ struct ScheduledTaskForm: View {
     }
   }
 
-  private var threadPicker: some View { EmptyView() }
+  // MARK: Base branch (WorktreeBaseBranchPicker.tsx)
 
-  // A bound thread already has its folder.
-  @ViewBuilder private var workspace: some View {
-    if draft.threadId == nil {
-      Picker("Workspace", selection: $draft.workspace) {
-        Text("Create a new worktree").tag("worktree")
-        Text("Use the project checkout").tag("root")
-        Text("Use a specific checkout").tag("existing_worktree")
+  private var baseBranch: some View {
+    let base = baseLoading ? "" : ScheduledTaskDraft.worktreeBase(draft.baseRef, refs: refs ?? [])
+    let root = environment.project(draft.projectId)?["workspaceRoot"]?.string
+    let isLocal = ((refs ?? []) + branches).first { $0["name"]?.string == base }.map { $0["isRemote"]?.bool != true } ?? false
+    let label = base.isEmpty ? "Select ref" : draft.startFromOrigin && isLocal ? "From \(base) (remote)" : "From \(base)"
+    return WebCombobox(search: "Search refs...", empty: "No refs found.", query: $branchQuery, width: 320) {
+      WebMenuCustom { ScheduledOriginSwitch(isOn: $draft.startFromOrigin) }
+      for ref in branches {
+        let name = ref["name"]?.string ?? ""
+        [branchEntry(ref, name: name, selected: name == base, root: root)]
       }
-      if draft.workspace == "worktree" {
-        let base = ScheduledTaskDraft.worktreeBase(draft.baseRef, refs: refs)
-        let names = refs.filter { $0["isRemote"]?.bool != true }.compactMap { $0["name"]?.string }
-        Picker("Base branch", selection: Binding(get: { base }, set: { draft.baseRef = $0 })) {
-          ForEach(names.contains(base) ? names : [base] + names, id: \.self) { Text($0).tag($0) }
-        }
-        Toggle("Start from the latest on origin", isOn: $draft.startFromOrigin)
-      } else if draft.workspace == "existing_worktree" {
-        TextField("Checkout path", text: $draft.worktreePath, prompt: Text("/path/to/checkout"))
-      }
+    } label: {
+      ScheduledPickerLabel(icon: .gitBranch, title: label)
     }
+    .buttonStyle(.web(.outline, size: .sm, fill: true)).disabled(!connected || root == nil)
+    .accessibilityLabel("Base branch").accessibilityValue(label)
+  }
+
+  private func branchEntry(_ ref: JSON, name: String, selected: Bool, root: String?) -> WebMenuEntry {
+    var entry = WebMenuEntry(title: name, mark: .selected(selected)) { draft.baseRef = name }
+    let elsewhere = ref["worktreePath"]?.string.map { $0 != root } ?? false
+    entry.detail = ref["current"]?.bool == true ? "current" : elsewhere ? "worktree" : ref["isRemote"]?.bool == true ? "remote"
+      : ref["isDefault"]?.bool == true ? "default" : nil
+    entry.smallDetail = true
+    return entry
+  }
+
+  private func listRefs(_ query: String) async -> [JSON]? {
+    guard let connection = environment.viewConnection, let root = environment.project(draft.projectId)?["workspaceRoot"]?.string
+    else { return [] }
+    var payload: JSON = ["cwd": .string(root), "limit": 100]
+    if !query.isEmpty { payload = payload.setting("query", .string(query)) }
+    return try? await connection.call("vcs.listRefs", payload: payload)["refs"]?.array ?? []
   }
 
   // MARK: Model
 
-  @ViewBuilder private var modelRows: some View {
-    let settings = ComposerSettings(modelSelection: draft.modelSelection, runtimeMode: draft.runtimeMode, interactionMode: "default")
-    LabeledContent("Model") {
-      Menu(settings.label(in: model.providers)) {
-        ForEach(model.providers.filter(\.available)) { provider in
-          Menu(provider.name) {
-            ForEach(provider.models) { option in
-              Button(option.name) {
-                if settings.instanceId != provider.id || settings.model != option.id {
-                  draft.modelSelection = ["instanceId": .string(provider.id), "model": .string(option.id)]
-                }
+  private var model: some View {
+    let bound = draft.threadId.flatMap { id in environment.snapshot?["threads"]?.array?.first { $0.id == id }?["modelSelection"] }
+    let settings = ComposerSettings(
+      modelSelection: draft.threadId == nil ? draft.modelSelection : bound ?? .null, runtimeMode: draft.runtimeMode, interactionMode: "default")
+    let providers = environment.providers
+    let descriptors = settings.descriptors(in: providers)
+    return IssueFlow(spacing: Zoom.px(6)) {
+      WebMenu(align: .start) {
+        for provider in providers where provider.available {
+          WebMenuSub(provider.name) {
+            for option in provider.models {
+              [WebMenuEntry(title: option.name, mark: .selected(settings.instanceId == provider.id && settings.model == option.id)) {
+                guard settings.instanceId != provider.id || settings.model != option.id else { return }
+                draft.modelSelection = ["instanceId": .string(provider.id), "model": .string(option.id)]
+              }]
+            }
+          }
+          .image { ProviderMarkView(driver: provider.driver).frame(width: Zoom.px(16), height: Zoom.px(16)) }
+        }
+      } label: {
+        HStack(spacing: Zoom.px(6)) {
+          if let provider = providers.first(where: { $0.id == settings.instanceId }) {
+            ProviderMarkView(driver: provider.driver).frame(width: Zoom.px(16), height: Zoom.px(16))
+          }
+          Text(settings.label(in: providers)).fontWeight(.regular)
+          Icon(.chevronDown, size: 14).opacity(0.7)
+        }
+      }
+      // The saved model only starts new threads; a bound run uses its thread's.
+      .buttonStyle(.web(.outline, size: .sm)).disabled(!connected || draft.threadId != nil).accessibilityLabel("Model")
+      if draft.threadId == nil, !descriptors.isEmpty {
+        WebMenu(align: .start) {
+          for descriptor in descriptors {
+            if descriptor.choices != nil {
+              WebMenuSection(descriptor.label) {
+                WebMenuPicker(
+                  selection: Binding { settings.value(of: descriptor).string ?? "" } set: {
+                    draft.modelSelection = settings.setting(option: descriptor.id, to: .string($0))
+                  }, options: descriptor.pickable.map { WebOption($0.id, $0.label) })
               }
+            } else {
+              WebMenuToggle(
+                descriptor.label,
+                isOn: Binding { settings.value(of: descriptor).bool ?? false } set: {
+                  draft.modelSelection = settings.setting(option: descriptor.id, to: .bool($0))
+                })
+            }
+          }
+        } label: {
+          HStack(spacing: Zoom.px(6)) {
+            Text(traits(settings, descriptors)).fontWeight(.regular)
+            Icon(.chevronDown, size: 14).opacity(0.7)
+          }
+        }
+        .buttonStyle(.web(.outline, size: .sm)).disabled(!connected).accessibilityLabel("Model options")
+      }
+    }
+  }
+
+  private func traits(_ settings: ComposerSettings, _ descriptors: [ProviderOption.OptionDescriptor]) -> String {
+    let labels = descriptors.compactMap { descriptor -> String? in
+      let value = settings.value(of: descriptor)
+      if let choices = descriptor.choices { return choices.first { $0.id == value.string }?.label }
+      return value.bool == true ? descriptor.label : nil
+    }
+    return labels.isEmpty ? "Options" : labels.joined(separator: " · ")
+  }
+
+  // MARK: Schedule
+
+  private var schedule: some View {
+    VStack(alignment: .leading, spacing: Zoom.px(12)) {
+      if let stored = task?["schedule"], stored["type"]?.string == "interval", (stored["everyMs"]?.number ?? 60_000) < 60_000 {
+        detail("This task uses a legacy interval below one minute. Saving updates it to at least one minute.")
+      }
+      HStack(spacing: Zoom.px(8)) {
+        ScheduledLabel("Schedule")
+        Spacer(minLength: 0)
+        WebToggleGroup(
+          selection: Binding { draft.trigger } set: { draft.setTrigger($0) },
+          options: [WebOption("fixed_time", "At a time")]
+            + (offersOnce || draft.trigger == "once" ? [WebOption("once", "Once")] : [])
+            + [WebOption("interval", "Every interval"), WebOption("webhook", "On webhook")])
+          .accessibilityElement(children: .contain).accessibilityLabel("Schedule type")
+      }
+      switch draft.trigger {
+      case "webhook": webhook
+      case "once":
+        HStack(spacing: Zoom.px(8)) {
+          ScheduledLabel("Run on")
+          ScheduledDateInput(date: $draft.runAt, elements: [.yearMonthDay, .hourMinute]).frame(width: Zoom.px(224)).accessibilityLabel("Run on")
+        }
+      case "interval":
+        HStack(spacing: Zoom.px(8)) {
+          ScheduledLabel("Run every")
+          WebInput(text: $draft.interval).frame(width: Zoom.px(96)).accessibilityLabel("Run every")
+          caption(Double(draft.interval) == 1 ? "minute" : "minutes")
+        }
+      default: fixedTime
+      }
+    }
+  }
+
+  private static let weekdays = [(1, "Mo"), (2, "Tu"), (3, "We"), (4, "Th"), (5, "Fr"), (6, "Sa"), (0, "Su")]
+
+  private var fixedTime: some View {
+    IssueFlow(spacing: Zoom.px(12)) {
+      HStack(spacing: Zoom.px(8)) {
+        ScheduledLabel("Run at")
+        ScheduledDateInput(date: timeOfDay, elements: .hourMinute).frame(width: Zoom.px(128)).accessibilityLabel("Run at")
+        if let zone = ScheduledTasks.zoneLabel(feed(environment)?.timeZone, at: nil) { caption(zone) }
+        caption("on")
+      }
+      HStack(spacing: 0) {
+        ForEach(Array(Self.weekdays.enumerated()), id: \.element.0) { index, day in
+          if index > 0 { Rectangle().fill(Theme.input).frame(width: 1) }
+          WebToggle(
+            day.1,
+            isOn: Binding { draft.weekdays.contains(day.0) } set: { on in
+              // At least one day stays: none would read as every day.
+              if on { draft.weekdays.insert(day.0) } else if draft.weekdays.count > 1 { draft.weekdays.remove(day.0) }
+            }, variant: .outline, size: .sm
+          )
+          .environment(\.webJoin, WebJoin(index, of: Self.weekdays.count))
+          .accessibilityLabel(Calendar.current.shortWeekdaySymbols[day.0])
+        }
+      }
+      .fixedSize()
+      .accessibilityElement(children: .contain).accessibilityLabel("Days to run")
+    }
+  }
+
+  /// The field edits a clock time on a fixed day, so no daylight saving change skips an hour.
+  private var timeOfDay: Binding<Date> {
+    Binding {
+      let parts = draft.timeOfDay.split(separator: ":").compactMap { Int($0) }
+      return Calendar.current.date(from: DateComponents(year: 2001, month: 1, day: 1, hour: parts.first ?? 9, minute: parts.last ?? 0)) ?? .now
+    } set: {
+      let parts = Calendar.current.dateComponents([.hour, .minute], from: $0)
+      draft.timeOfDay = String(format: "%02d:%02d", parts.hour ?? 9, parts.minute ?? 0)
+    }
+  }
+
+  // MARK: Webhook
+
+  private var webhook: some View {
+    VStack(alignment: .leading, spacing: Zoom.px(16)) {
+      endpoint
+      caption(
+        "Each request runs the prompt. Use {{body.path}}, {{headers.name}}, {{query.name}}, {{body}} or {{request}} in the prompt; only what it names reaches the agent.")
+      input("Skip requests older than", "minutes, optional", "Run every request", $draft.maxAgeMinutes)
+      filters
+      input("Duplicate request key", "template, optional", "{{headers.delivery-id}}", $draft.replayKey)
+      caption("Requests with the same key run only once within 7 days.")
+      input("Coalesce key", "template, optional", "{{body.id}}", $draft.coalesceKey)
+      input("Coalesce window", "seconds, 10–3600", "120", $draft.coalesceWindow)
+      caption("Coalescing runs the latest payload once when the window from the first delivery closes. Empty keys run normally.")
+      ScheduledSwitch("Require signature", detail: "Reject requests without a valid HMAC-SHA256 signature of the body.", isOn: $draft.signed)
+      if draft.signed {
+        Grid(alignment: .topLeading, horizontalSpacing: Zoom.px(12), verticalSpacing: Zoom.px(12)) {
+          GridRow {
+            input("Header", nil, "", $draft.signatureHeader)
+            input("Prefix", nil, "None", $draft.signaturePrefix)
+          }
+          GridRow {
+            ScheduledField("Encoding") {
+              WebSelect(
+                "Encoding", selection: $draft.signatureEncoding, options: [WebOption("hex", "hex"), WebOption("base64", "base64")], size: .sm,
+                fill: true)
+            }
+            ScheduledField("Secret") {
+              WebInput(hasSecret ? "Unchanged" : "Shared secret", text: $draft.signatureSecret, secure: true).accessibilityLabel("Secret")
             }
           }
         }
       }
-      .fixedSize()
     }
-    ForEach(settings.descriptors(in: model.providers)) { descriptor in
-      if let choices = descriptor.choices {
-        Picker(descriptor.label, selection: Binding(
-          get: { settings.value(of: descriptor).string ?? "" },
-          set: { draft.modelSelection = settings.setting(option: descriptor.id, to: .string($0)) })
-        ) {
-          ForEach(choices, id: \.id) { Text($0.label).tag($0.id) }
+  }
+
+  private func input(_ label: String, _ hint: String?, _ placeholder: String, _ text: Binding<String>) -> some View {
+    ScheduledField(label, hint: hint) { WebInput(placeholder, text: text).accessibilityLabel(label) }
+  }
+
+  /// `WebhookEndpointField`, with webhookAddress.ts: the public URL, else the address this app reaches the server at.
+  @ViewBuilder private var endpoint: some View {
+    if let endpoint = live?["webhook"], !endpoint.isNull {
+      let path = endpoint["path"]?.string ?? ""
+      let publicURL = endpoint["url"]?.string
+      let own = environment.viewConnection.flatMap { URL(string: path, relativeTo: $0.server.httpBase)?.absoluteString }
+      let url = publicURL ?? own ?? path
+      VStack(alignment: .leading, spacing: Zoom.px(6)) {
+        HStack(spacing: Zoom.px(8)) {
+          WebInput(text: .constant(url)).accessibilityLabel("Webhook URL")
+          WebButton(copied ? "Copied" : "Copy", icon: .copy, variant: .outline, size: .sm) {
+            NSPasteboard.general.clearContents()
+            NSPasteboard.general.setString(url, forType: .string)
+            copied = true
+            Task {
+              try? await Task.sleep(for: .seconds(2))
+              copied = false
+            }
+          }
+          .disabled(publicURL == nil && own == nil)
+          WebButton("Rotate", variant: .outline, size: .sm) { askingRotation = true }.disabled(rotating || !canOperate)
         }
-      } else {
-        Toggle(descriptor.label, isOn: Binding(
-          get: { settings.value(of: descriptor).bool ?? false },
-          set: { draft.modelSelection = settings.setting(option: descriptor.id, to: .bool($0)) }))
+        if publicURL == nil {
+          caption(
+            own == nil
+              ? "Link this environment to T3 Connect for a public URL."
+              : environment.serverIsLocal
+                ? "Only this computer can call this address. Link T3 Connect for a public URL."
+                : "Works wherever this environment's address is reachable, for example over Tailscale or your own proxy. Link T3 Connect for a public URL.")
+        }
+      }
+    } else {
+      detail("The URL appears after you save.")
+    }
+  }
+
+  private var filters: some View {
+    VStack(alignment: .leading, spacing: Zoom.px(8)) {
+      HStack(spacing: Zoom.px(8)) {
+        VStack(alignment: .leading, spacing: Zoom.px(4)) {
+          ScheduledLabel("Filters")
+          detail(
+            "Run only when every filter matches. Other requests are logged as filtered. Separate “is one of” values with commas; a value can't contain a comma.")
+        }
+        Spacer(minLength: 0)
+        WebButton("Add filter", icon: .plus, variant: .outline, size: .sm) { draft.filters.append(.init()) }
+          .disabled(draft.filters.count >= 16)
+      }
+      ForEach($draft.filters) { $filter in
+        let number = (draft.filters.firstIndex { $0.id == filter.id } ?? 0) + 1
+        VStack(spacing: Zoom.px(8)) {
+          HStack(spacing: Zoom.px(8)) {
+            WebInput("body.action", text: $filter.path).accessibilityLabel("Filter \(number) path")
+            WebButton(icon: .trash2, label: "Remove filter \(number)", variant: .ghost, size: .iconSm) {
+              draft.filters.removeAll { $0.id == filter.id }
+            }
+          }
+          HStack(spacing: Zoom.px(8)) {
+            WebSelect(
+              "Filter \(number) test", selection: $filter.op,
+              options: [
+                WebOption("equals", "equals"), WebOption("notEquals", "does not equal"), WebOption("in", "is one of"),
+                WebOption("startsWith", "starts with"), WebOption("exists", "exists"),
+              ], size: .sm, fill: true
+            )
+            .frame(width: Zoom.px(176))
+            if filter.op == "exists" {
+              Spacer(minLength: 0)
+            } else {
+              WebInput(filter.op == "in" ? "opened, reopened" : "opened", text: $filter.value).accessibilityLabel("Filter \(number) value")
+            }
+          }
+        }
+        .padding(.top, Zoom.px(4))
       }
     }
-    Picker("Permissions", selection: $draft.runtimeMode) {
-      ForEach(ComposerSettings.runtimeModes, id: \.id) { Text($0.label).tag($0.id) }
+  }
+
+  private func rotate() async {
+    guard let connection = environment.viewConnection, let id = task?.id else { return }
+    rotating = true
+    defer { rotating = false }
+    do {
+      _ = try await connection.call("scheduledTasks.rotateWebhookToken", payload: ScheduledTasks.id(id))
+    } catch {
+      WebToasts.show(.error, "Could not rotate webhook URL", description: IssueFailure.describe(error))
     }
   }
 
-  // MARK: Server
-
-  private func loadBranches() async {
-    refs = []
-    guard let connection = model.viewConnection, let root = model.project(draft.projectId)?["workspaceRoot"]?.string else { return }
-    let answer = try? await connection.call("vcs.listRefs", payload: ["cwd": .string(root), "limit": 200])
-    if !Task.isCancelled { refs = answer?["refs"]?.array ?? [] }
-  }
+  // MARK: Save
 
   private func save() async {
-    guard let connection = model.viewConnection else { return }
+    guard let connection = environment.viewConnection, !saving else { return }
+    let liveType = live?["schedule"]?["type"]?.string
+    let problems = draft.problems(hasSecret: hasSecret, liveType: liveType, offersOnce: offersOnce)
+    guard problems.isEmpty else {
+      for problem in problems { WebToasts.show(.error, problem.title, description: problem.detail) }
+      return
+    }
     saving = true
     defer { saving = false }
     var sent = draft
-    if sent.workspace == "worktree" { sent.baseRef = ScheduledTaskDraft.worktreeBase(sent.baseRef, refs: refs) }
+    if sent.workspace == "worktree" { sent.baseRef = ScheduledTaskDraft.worktreeBase(sent.baseRef, refs: refs ?? []) }
     do {
-      _ = try await connection.call(
-        "scheduledTasks.upsert", payload: sent.input(capabilities: capabilities, liveType: live?["schedule"]?["type"]?.string))
-      done()
+      _ = try await connection.call("scheduledTasks.upsert", payload: sent.input(capabilities: environment.capabilities, liveType: liveType))
+      dismiss()
     } catch {
-      self.error = IssueFailure.describe(error)
+      WebToasts.show(.error, "Could not save scheduled task", description: IssueFailure.describe(error))
     }
   }
 }
 
-/// The requests a webhook task got lately and what became of each.
-struct WebhookDeliveriesView: View {
-  let model: AppModel
-  let task: JSON
-  let done: () -> Void
-  @State private var deliveries: [JSON]?
-  @State private var selection: String?
-  @State private var delivery: JSON?
-  @State private var error: String?
+// MARK: - Parts
+
+private struct ScheduledLabel: View {
+  let text: String
+  init(_ text: String) { self.text = text }
+  var body: some View { Text(text).textStyle(.sm.leading(16), .medium).foregroundStyle(Theme.foreground).fixedSize() }
+}
+
+/// A label, a small hint at its end, and the control below.
+private struct ScheduledField<Content: View>: View {
+  let label: String
+  let hint: String?
+  let content: Content
+
+  init(_ label: String, hint: String? = nil, @ViewBuilder content: () -> Content) { (self.label, self.hint, self.content) = (label, hint, content()) }
 
   var body: some View {
-    VStack(spacing: 0) {
-      HStack {
-        Text("Deliveries · \(task["title"]?.string ?? "")").font(.ui(.headline)).lineLimit(1)
-        Spacer()
-        SettingsIconButton(icon: .refreshCw, label: "Refresh") { Task { await load() } }
-        Button("Done", action: done).keyboardShortcut(.cancelAction)
+    VStack(alignment: .leading, spacing: Zoom.px(6)) {
+      HStack(alignment: .firstTextBaseline, spacing: Zoom.px(8)) {
+        ScheduledLabel(label)
+        Spacer(minLength: 0)
+        if let hint { Text(hint).textStyle(.xs2).foregroundStyle(Theme.mutedForeground.opacity(0.8)) }
       }
-      .padding(12)
-      Divider()
-      if let error { Text(error).font(Theme.Text.xs).foregroundStyle(Theme.error).textSelection(.enabled).padding(8) }
-      HStack(spacing: 0) {
-        List(selection: $selection) {
-          ForEach(deliveries ?? [], id: \.id) { item in
-            VStack(alignment: .leading, spacing: 2) {
-              HStack {
-                Text(ScheduledTasks.deliveryLabel(item)).fontWeight(.medium)
-                Spacer()
-                Text(IssueText.ago(item["receivedAt"]?.string)).foregroundStyle(.secondary)
-              }
-              Text("\(item["method"]?.string ?? "") · \((item["bodyBytes"]?.int ?? 0).formatted(.byteCount(style: .file)))")
-                .font(Theme.Text.xs).foregroundStyle(.secondary)
-            }
-            .tag(item.id ?? "")
-          }
-        }
-        .frame(width: 240)
-        .overlay { if deliveries?.isEmpty == true { Text("No requests yet.").foregroundStyle(.secondary) } }
-        Divider()
-        detail.frame(maxWidth: .infinity, maxHeight: .infinity)
+      content
+    }
+    .frame(maxWidth: .infinity, alignment: .leading)
+  }
+}
+
+private struct ScheduledSwitch: View {
+  let title: String
+  let detail: String
+  @Binding var isOn: Bool
+
+  init(_ title: String, detail: String, isOn: Binding<Bool>) {
+    (self.title, self.detail) = (title, detail)
+    _isOn = isOn
+  }
+
+  var body: some View {
+    HStack(spacing: Zoom.px(16)) {
+      VStack(alignment: .leading, spacing: Zoom.px(4)) {
+        ScheduledLabel(title)
+        Text(detail).textStyle(.sm).foregroundStyle(Theme.mutedForeground)
       }
+      .frame(maxWidth: .infinity, alignment: .leading)
+      WebSwitch(isOn: $isOn, label: title)
     }
-    .font(Theme.Text.sm)
-    .frame(width: 760, height: 520)
-    .task { await load() }
-    .task(id: selection) { await read() }
   }
+}
 
-  @ViewBuilder private var detail: some View {
-    if let delivery {
-      ScrollView {
-        VStack(alignment: .leading, spacing: 12) {
-          Text(IssueText.date(delivery["receivedAt"]?.string)).foregroundStyle(.secondary)
-          if let error = delivery["error"]?.string { Text(error).foregroundStyle(Theme.error) }
-          let missing = (delivery["missingFields"]?.array ?? []).compactMap(\.string)
-          if !missing.isEmpty { Text("Not in the request: \(missing.joined(separator: ", "))").foregroundStyle(Theme.warning) }
-          block("Prompt sent", delivery["renderedPrompt"]?.string)
-          block(delivery["bodyTruncated"]?.bool == true ? "Body (cut short)" : "Body", delivery["body"]?.string)
-          block("Query", delivery["query"]?.string)
-          block("Headers", (delivery["headers"]?.object ?? [:]).sorted { $0.key < $1.key }.map { "\($0.key): \($0.value.string ?? "")" }.joined(separator: "\n"))
-        }
-        .textSelection(.enabled)
-        .padding(12)
-        .frame(maxWidth: .infinity, alignment: .leading)
+/// The inside of a full-width outline button that opens a searchable list.
+private struct ScheduledPickerLabel: View {
+  let icon: Lucide
+  let title: String
+
+  var body: some View {
+    HStack(spacing: Zoom.px(6)) {
+      Icon(icon, size: 14).foregroundStyle(Theme.mutedForeground)
+      Text(title).lineLimit(1).truncationMode(.middle)
+      Spacer(minLength: 0)
+      Icon(.chevronDown, size: 14).foregroundStyle(Theme.mutedForeground)
+    }
+    .frame(maxWidth: .infinity)
+  }
+}
+
+/// `BranchPicker`'s `originControl`.
+private struct ScheduledOriginSwitch: View {
+  @Binding var isOn: Bool
+
+  var body: some View {
+    HStack(spacing: Zoom.px(12)) {
+      HStack(spacing: Zoom.px(6)) {
+        Icon(.refreshCw, size: 12)
+        Text("Start from remote").textStyle(.xs, .medium)
       }
-    } else {
-      Text(selection == nil ? "Pick a request to read it." : "Loading…").foregroundStyle(.secondary)
+      .foregroundStyle(Theme.mutedForeground)
+      Spacer(minLength: 0)
+      WebSwitch(isOn: $isOn, label: "Start worktree from remote", size: .sm)
+    }
+    .padding(.horizontal, Zoom.px(12)).padding(.vertical, Zoom.px(8))
+    .divider(.bottom, Theme.border.opacity(0.6))
+    .webTooltip(
+      side: .leading
+    ) {
+      Text(
+        "Uses the latest commit of the base branch’s tracked remote branch, even if its name differs. Otherwise uses the same-named branch on origin. Uses your local branch if that remote branch is missing.")
+        .frame(width: Zoom.px(272), alignment: .leading)
+    }
+  }
+}
+
+/// `type="time"` and `type="datetime-local"` in an input's surface.
+private struct ScheduledDateInput: View {
+  @Binding var date: Date
+  let elements: NSDatePicker.ElementFlags
+  @State private var focused = false
+
+  var body: some View {
+    HStack(spacing: 0) {
+      ScheduledDateField(date: $date, elements: elements, size: Zoom.px(14)) { focused = $0 }
+      Spacer(minLength: 0)
+      Icon(elements.contains(.yearMonthDay) ? .calendar : .clock, size: 14).foregroundStyle(Theme.foreground)
+    }
+    .padding(.horizontal, Zoom.px(12)).frame(height: Zoom.px(32))
+    .background { WebFieldSurface(shape: WebShape(radius: Zoom.px(8)), focused: focused) }
+  }
+}
+
+private struct ScheduledDateField: NSViewRepresentable {
+  @Binding var date: Date
+  let elements: NSDatePicker.ElementFlags
+  let size: CGFloat
+  let focus: (Bool) -> Void
+
+  final class Picker: NSDatePicker {
+    var focus: ((Bool) -> Void)?
+    override func becomeFirstResponder() -> Bool {
+      let took = super.becomeFirstResponder()
+      if took { focus?(true) }
+      return took
+    }
+    override func resignFirstResponder() -> Bool {
+      let left = super.resignFirstResponder()
+      if left { focus?(false) }
+      return left
     }
   }
 
-  @ViewBuilder private func block(_ title: String, _ text: String?) -> some View {
-    if let text, !text.isEmpty {
-      Text(title).fontWeight(.medium)
-      Text(text).font(Theme.Text.mono)
-    }
+  final class Coordinator: NSObject {
+    var change: ((Date) -> Void)?
+    @MainActor @objc func changed(_ sender: NSDatePicker) { change?(sender.dateValue) }
   }
 
-  private func load() async {
-    guard let connection = model.viewConnection, let id = task.id else { return }
-    do {
-      deliveries = try await connection.call("scheduledTasks.listWebhookDeliveries", payload: ScheduledTasks.deliveries(id))["deliveries"]?.array ?? []
-      error = nil
-    } catch {
-      if !(error is CancellationError) { self.error = IssueFailure.describe(error) }
-    }
+  func makeCoordinator() -> Coordinator { Coordinator() }
+
+  func makeNSView(context: Context) -> Picker {
+    let picker = Picker()
+    picker.datePickerStyle = .textField
+    (picker.isBezeled, picker.isBordered, picker.drawsBackground) = (false, false, false)
+    picker.focusRingType = .none
+    picker.target = context.coordinator
+    picker.action = #selector(Coordinator.changed)
+    picker.setContentHuggingPriority(.required, for: .horizontal)
+    return picker
   }
 
-  private func read() async {
-    delivery = nil
-    guard let connection = model.viewConnection, let id = task.id, let selection else { return }
-    do {
-      let answer = try await connection.call("scheduledTasks.getWebhookDelivery", payload: ScheduledTasks.delivery(id, selection))
-      if !Task.isCancelled { delivery = answer["delivery"] }
-    } catch {
-      if !(error is CancellationError) { self.error = IssueFailure.describe(error) }
-    }
+  func updateNSView(_ picker: Picker, context: Context) {
+    picker.focus = focus
+    context.coordinator.change = { date = $0 }
+    picker.datePickerElements = elements
+    picker.font = .systemFont(ofSize: size)
+    picker.textColor = NSColor(Theme.foreground)
+    picker.isEnabled = context.environment.isEnabled
+    if picker.dateValue != date { picker.dateValue = date }
   }
 }
