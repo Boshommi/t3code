@@ -259,6 +259,7 @@ struct SidebarView: View {
       }
     }
     .background(Theme.background.ignoresSafeArea())
+    .safeAreaInset(edge: .bottom, spacing: 0) { HostPressureNotices(state: state) }
     .safeAreaInset(edge: .bottom, spacing: 0) {
       if let model = state.environments.first(where: { $0.undoNotice != nil }) {
         UndoNotice(model: model).padding(Zoom.px(8))

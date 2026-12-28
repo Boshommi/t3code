@@ -28,7 +28,7 @@ public struct SubagentOverview: Equatable, Sendable {
     public let subagentId: String?
     public let childThreadId: String?
     /// The linked environment the agent runs on, with its thread there.
-    public let remote: (environmentId: String, label: String)?
+    public let remote: (environmentId: String, threadId: String, label: String)?
     public let title: String
     public let model: String?
     public let instanceId: String?
@@ -322,7 +322,7 @@ public struct SubagentOverview: Equatable, Sendable {
       return Row(
         key: key, depth: depth, subagentId: agent?.id, childThreadId: child,
         remote: agent?["remoteChild"].flatMap { there in
-          there["environmentId"]?.string.map { ($0, there["label"]?.string ?? $0) }
+          there["environmentId"]?.string.map { ($0, there["threadId"]?.string ?? "", there["label"]?.string ?? $0) }
         },
         title: title,
         model: agent?["executedModel"]?.string ?? agent?["model"]?.string ?? selection?["model"]?.string,

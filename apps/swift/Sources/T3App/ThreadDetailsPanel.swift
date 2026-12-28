@@ -18,23 +18,25 @@ struct ThreadContext {
   var threadTitle: (String) -> String? = { _ in nil }
   /// Another thread's shell from the server snapshot, for a subagent's live status.
   var threadShell: (String) -> JSON? = { _ in nil }
-  /// Shells of the thread's side chats, oldest first; `nil` where it can have none.
-  var sideChats: [JSON]?
 }
 
-/// The web's thread details card (ThreadDetailsPanel.tsx): workspace, version
-/// control and lineage sections in one rounded card beside the transcript.
+/// The web's thread details card (ThreadDetailsPanel.tsx): workspace, version control, lineage
+/// and the thread's other sections in one rounded card beside the transcript. Right-click
+/// chooses what it shows.
 struct ThreadDetailsPanel: View {
   let thread: ThreadModel
   let context: ThreadContext
   let sourceControl: () -> SourceControlModel?
   let openThread: (String) -> Void
   let openChanges: () -> Void
+  var jump: (String) -> Void = { _ in }
+  var maxHeight: CGFloat = .infinity
   @State private var git: SourceControlModel?
   @State private var showingGit = false
-  @State private var showingSide = false
-  @State private var showingPrevious = false
+  @State private var showingTools = Debug.environment["T3_OPEN_TOOLS"] != nil
+  @State private var showingAllPullRequests = false
   @State private var reviewing: PullRequestRef?
+  @State private var contentHeight: CGFloat?
   @AppStorage("preferredEditor") private var preferredEditor = ""
 
   static var width: CGFloat { Zoom.px(280) }
@@ -52,53 +54,35 @@ struct ThreadDetailsPanel: View {
   }
 
   var body: some View {
-    VStack(alignment: .leading, spacing: 0) {
-      section(separated: false) {
-        DetailsRow(icon: "laptopcomputer", title: context.environmentLabel)
-        if let cwd = context.cwd, let editor {
-          DetailsRow(icon: "arrow.up.forward.app", title: "Open in \(Self.editorLabel(editor))") {
-            Task { try? await thread.connection.call("shell.openInEditor", payload: ["cwd": .string(cwd), "editor": .string(editor)]) }
-          } menu: {
-            ForEach(context.editors, id: \.self) { id in
-              Button(Self.editorLabel(id)) { preferredEditor = id }
-            }
-          }
+    let items = ThreadDetailsItems.shared
+    ScrollView {
+      VStack(alignment: .leading, spacing: 0) {
+        if items[.environment] || items[.workspace] || items[.openIn] || items[.tools] {
+          DetailsSection(separated: false) { workspace(items) }
+        }
+        if items[.branch] || items[.changes] { DetailsSection { versionControl(items) } }
+        if items[.servers] { ServersSection(thread: thread) }
+        if items[.pinned] { PinnedSection(thread: thread, environmentId: context.environmentId, jump: jump) }
+        if let app = thread.app {
+          if items[.lineage] { LineageSection(thread: thread, app: app) }
+          if items[.sideChats] { SideChatsSection(thread: thread, app: app) }
+        }
+        if items[.tasks] { TasksSection(steps: thread.details.steps) }
+        if let app = thread.app, items[.usage] { ThreadUsageSection(thread: thread, app: app) }
+        if items[.context], let usage = thread.details.context { ContextSection(usage: usage) }
+        if let app = thread.app, items[.machineLoad] { DetailsSection { MachineLoadSection(app: app) } }
+        if items.count == 0 {
+          Menu("Choose what to show") { ThreadDetailsItemToggles() }.fixedSize().padding(Zoom.px(16))
         }
       }
-      section(separated: true) {
-        // The checkout's live branch, as the web's branch picker shows it.
-        DetailsRow(icon: "arrow.triangle.branch", title: git?.branch ?? thread.branch ?? "No branch") {
-          showingGit = true
-        }
-        .popover(isPresented: $showingGit) {
-          if let git { SourceControlView(model: git, thread: thread) }
-        }
-        ForEach(thread.pullRequestLinks) { link in
-          PullRequestDetailsRow(link: link) { open(link) }
-        }
-        DetailsRow(icon: "doc.badge.plus", title: "Changes", action: openChanges, trailing: {
-          if let totals = git?.changeTotals {
-            HStack(spacing: Zoom.px(4)) {
-              Text("+\(totals.insertions.formatted())").foregroundStyle(Theme.success)
-              Text("−\(totals.deletions.formatted())").foregroundStyle(Theme.error)
-            }
-            .font(.scaled(12, design: .monospaced))
-          }
-        })
-        .disabled(context.cwd == nil && thread.checkpoints.isEmpty)
-        if let chats = context.sideChats {
-          DetailsRow(icon: "bubble.left.and.bubble.right", title: "Side chats") { showingSide = true } trailing: {
-            if !chats.isEmpty { Text("\(chats.count)").foregroundStyle(Theme.mutedForeground) }
-          }
-          .popover(isPresented: $showingSide) { SideChatsView(thread: thread, chats: chats, openThread: openThread) }
-        }
-      }
-      if thread.parentThreadId != nil || !thread.subagents.isEmpty {
-        lineage
-      }
+      .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { contentHeight = $0 }
     }
-    .frame(width: Self.width)
+    .scrollBounceBehavior(.basedOnSize)
+    .scrollIndicators(.automatic)
+    .frame(width: Self.width, height: contentHeight.map { min($0, max(maxHeight, Zoom.px(120))) })
+    .clipShape(RoundedRectangle(cornerRadius: Zoom.px(24), style: .continuous))
     .glassCard(cornerRadius: Zoom.px(24))
+    .contextMenu { ThreadDetailsItemToggles() }
     // One model for the row, the totals and the popover, following git status while the panel is shown.
     // The folder is known only once the thread loads, and a reconnect brings a new connection.
     .task(id: GitKey(cwd: context.cwd, connection: ObjectIdentifier(thread.connection))) {
@@ -126,54 +110,82 @@ struct ThreadDetailsPanel: View {
     context.editors.contains(preferredEditor) ? preferredEditor : context.editors.first { $0 != "file-manager" } ?? context.editors.first
   }
 
-  private var lineage: some View {
-    let agents = thread.subagents.map { agent in
-      (agent: agent, status: agent.lineageStatus(child: agent.childThreadId.flatMap(context.threadShell)))
-    }
-    let previous = agents.filter { SubagentSummary.finished($0.status) }
-    let failed = previous.filter { $0.status == "failed" }.count
-    let active = agents.filter { !SubagentSummary.finished($0.status) }
-    let running = active.filter { $0.status == "running" }.count
-    return section(separated: true) {
-      Text(running == 0 ? "Lineage" : "Lineage · \(running) running")
-        .font(.scaled(11, weight: .medium)).foregroundStyle(Theme.mutedForeground)
-        .frame(minHeight: Zoom.px(32), alignment: .leading).padding(.horizontal, Zoom.px(6))
-      if let parent = thread.parentThreadId {
-        DetailsRow(icon: "arrow.turn.left.up", title: context.threadTitle(parent) ?? "Parent thread") { openThread(parent) }
-      }
-      ForEach(active, id: \.agent.id) { agentRow($0.agent, status: $0.status) }
-      if !previous.isEmpty {
-        Button { showingPrevious.toggle() } label: {
-          HStack(spacing: Zoom.px(8)) {
-            Text("Previous agents (\(previous.count))")
-            Rectangle().fill(Theme.border).frame(height: 1)
-            if failed > 0 { Text("\(failed) failed").foregroundStyle(Theme.error) }
-            Image(systemName: showingPrevious ? "chevron.up" : "chevron.down").font(.scaled(10))
-          }
-          .font(.scaled(12)).foregroundStyle(Theme.mutedForeground)
-          .padding(.horizontal, Zoom.px(6)).frame(height: Zoom.px(28)).contentShape(Rectangle())
+  @ViewBuilder private func workspace(_ items: ThreadDetailsItems) -> some View {
+    if items[.environment] {
+      DetailsRow(icon: "laptopcomputer", title: context.environmentLabel)
+        .contextMenu {
+          Button("Continue on Another Machine…") { Shortcuts.shared.menu(SideCommand.handoff) }.disabled(!thread.canHandOff)
         }
-        .buttonStyle(.plain)
-        if showingPrevious { ForEach(previous, id: \.agent.id) { agentRow($0.agent, status: $0.status) } }
+    }
+    if items[.workspace], let cwd = context.cwd {
+      DetailsRow(
+        icon: thread.hasWorktree ? "folder.badge.gearshape" : "folder",
+        title: thread.hasWorktree ? "Worktree · \(URL(fileURLWithPath: cwd).lastPathComponent)" : "Local checkout"
+      ) {
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(cwd, forType: .string)
+      }
+      .help("\(cwd)\nClick to copy the path")
+    }
+    if items[.openIn], let cwd = context.cwd, let editor {
+      DetailsRow(icon: "arrow.up.forward.app", title: "Open in \(Self.editorLabel(editor))") {
+        Task { try? await thread.connection.call("shell.openInEditor", payload: ["cwd": .string(cwd), "editor": .string(editor)]) }
+      } menu: {
+        ForEach(context.editors, id: \.self) { id in
+          Button(Self.editorLabel(id)) { preferredEditor = id }
+        }
       }
     }
-  }
-
-  private func agentRow(_ agent: SubagentSummary, status: String) -> some View {
-    DetailsRow(
-      icon: status == "failed"
-        ? "exclamationmark.circle" : SubagentSummary.finished(status) ? "checkmark.circle" : "circle.dotted",
-      title: agent.title
-    ) {
-      if let child = agent.childThreadId { openThread(child) }
+    // Servers without T3's own MCP settings have no per-thread switches either.
+    if items[.tools], thread.app?.serverSettings["mcpServers"] != nil {
+      let own = thread.details.tools.mcpServers.count + thread.details.tools.skills.count
+      DetailsRow(icon: "wrench.and.screwdriver", title: "MCP servers and skills") { showingTools = true } trailing: {
+        if own > 0 { Text("\(own) changed").font(.scaled(11)).foregroundStyle(Theme.mutedForeground) }
+      }
+      .popover(isPresented: $showingTools, arrowEdge: .leading) { ThreadToolsView(thread: thread) }
     }
-    .disabled(agent.childThreadId == nil)
   }
 
-  private func section<Content: View>(separated: Bool, @ViewBuilder content: () -> Content) -> some View {
-    VStack(alignment: .leading, spacing: 0, content: content)
-      .padding(.horizontal, Zoom.px(8)).padding(.top, Zoom.px(8)).padding(.bottom, Zoom.px(10))
-      .overlay(alignment: .top) { if separated { Rectangle().fill(Theme.border.opacity(0.65)).frame(height: 1) } }
+  /// The current pull request first, then its stack (threadPullRequests.ts).
+  private var pullRequests: [PullRequestLink] {
+    let order = thread.details.pullRequests.compactMap { $0["url"]?.string }
+    return thread.pullRequestLinks.sorted {
+      (order.firstIndex(of: $0.url) ?? order.count) < (order.firstIndex(of: $1.url) ?? order.count)
+    }
+  }
+
+  @ViewBuilder private func versionControl(_ items: ThreadDetailsItems) -> some View {
+    if items[.branch] {
+      // The checkout's live branch, as the web's branch picker shows it.
+      DetailsRow(icon: "arrow.triangle.branch", title: git?.branch ?? thread.branch ?? "No branch") {
+        showingGit = true
+      }
+      .popover(isPresented: $showingGit) {
+        if let git { SourceControlView(model: git, thread: thread) }
+      }
+      let links = pullRequests
+      ForEach(showingAllPullRequests ? links : Array(links.prefix(1))) { link in
+        PullRequestDetailsRow(link: link) { open(link) }
+      }
+      if links.count > 1 {
+        DetailsRow(icon: "ellipsis", title: showingAllPullRequests ? "Show fewer pull requests" : "\(links.count - 1) more pull requests") {
+          showingAllPullRequests.toggle()
+        }
+      }
+      ThreadIssueRows(thread: thread)
+    }
+    if items[.changes] {
+      DetailsRow(icon: "doc.badge.plus", title: "Changes", action: openChanges, trailing: {
+        if let totals = git?.changeTotals {
+          HStack(spacing: Zoom.px(4)) {
+            Text("+\(totals.insertions.formatted())").foregroundStyle(Theme.success)
+            Text("−\(totals.deletions.formatted())").foregroundStyle(Theme.error)
+          }
+          .font(.scaled(12, design: .monospaced))
+        }
+      })
+      .disabled(context.cwd == nil && thread.checkpoints.isEmpty)
+    }
   }
 
   /// packages/contracts/src/editor.ts labels, for the ids most servers report.

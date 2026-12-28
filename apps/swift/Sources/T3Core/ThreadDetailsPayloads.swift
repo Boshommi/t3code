@@ -4,13 +4,9 @@ import Foundation
 /// subagents panel. `t3-parity details-payloads` prints one of each for
 /// `harness/check-commands.ts`.
 extension ThreadCommands {
-  /// commands.ts `forkSideChat`: a hidden fork that opens beside its parent.
+  /// useSideChat.ts: named until its first message titles it.
   public static func startSideChat(sourceThreadId: String, targetThreadId: String) -> [String: JSON] {
-    [
-      "type": "thread.fork", "createdBy": "user", "creationSource": "web", "sourceThreadId": .string(sourceThreadId),
-      "targetThreadId": .string(targetThreadId), "sourcePoint": ["type": "latest_stable"], "sideChat": true,
-      "title": "Side chat",
-    ]
+    forkSideChat(sourceThreadId: sourceThreadId, targetThreadId: targetThreadId).merging(["title": "Side chat"]) { $1 }
   }
 
   public static func deleteThread(_ threadId: String, onlyIfUnused: Bool = false) -> [String: JSON] {
@@ -39,13 +35,13 @@ extension ThreadCommands {
     command("thread.tool-overrides.set", threadId, ["toolOverrides": overrides.json])
   }
 
-  /// composerContext.ts `ThreadContextRecord`s, sent with the next message.
+  /// composerContext.ts `ThreadContextRecord`s, sent with the next message after any it already has.
   public static func attaching(_ threads: [ThreadReference], to command: [String: JSON]) -> [String: JSON] {
     guard !threads.isEmpty else { return command }
     var command = command
     command["context"] = [
       "version": 1,
-      "records": .array(threads.map {
+      "records": .array((command["context"]?["records"]?.array ?? []) + threads.map {
         [
           "version": 1, "contextId": .string("thread-\($0.threadId)"), "label": .string(clip($0.title)), "kind": "thread",
           "environmentId": .string($0.environmentId), "threadId": .string($0.threadId), "title": .string(clip($0.title)),
@@ -122,7 +118,7 @@ public enum ThreadDetailsPayloads {
     ]
   }
 
-  public static let configSubscription: JSON = ["hostPressure": true]
+  public static let configSubscription: JSON = ["hostPressure": true, "usageLimitSources": true]
 
   public static var catalog: [(method: String, payload: JSON)] {
     let t = "thread-1"

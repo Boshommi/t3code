@@ -48,7 +48,8 @@ extension PreviewHost {
   func closeFinder() { finder = nil }
 
   func receive(_ note: Notification) {
-    guard anchor.window != nil, anchor.window === NSApp.keyWindow ?? NSApp.mainWindow else { return }
+    // A side thread's files open in the window's own panel.
+    guard !inSidePane, anchor.window != nil, anchor.window === NSApp.keyWindow ?? NSApp.mainWindow else { return }
     if let target = note.userInfo?["file"] as? FileTarget {
       open(target)
     } else if let href = note.userInfo?["href"] as? String, let cwd, let reference = FileReference(href: href, cwd: cwd) {

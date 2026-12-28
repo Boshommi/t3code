@@ -60,6 +60,14 @@ struct ComposerView: View {
   @AppStorage("followUpBehavior") private var followUp = "steer"
   @Environment(\.rpcConnection) private var connection
   @Environment(\.environmentConnected) private var connected
+  @Environment(\.inSidePane) private var inSidePane
+  /// Quotes and inserts meant for another thread's composer are left to it.
+  var threadId: String? = nil
+
+  private func isMine(_ note: Notification) -> Bool {
+    guard let threadId, let target = note.userInfo?["threadId"] as? String else { return !inSidePane }
+    return target == threadId
+  }
 
   static let placeholder = "Ask anything, @tag files/folders, $use skills, or / for commands"
 
@@ -126,11 +134,12 @@ struct ComposerView: View {
       .onTapGesture { focused = true }
       // A browser panel element pick (PreviewCapture.swift).
       .onReceive(NotificationCenter.default.publisher(for: .composerCite)) { note in
-        guard let citation = note.userInfo?["citation"] as? AssistantCitation, !citations.contains(citation) else { return }
+        guard isMine(note), let citation = note.userInfo?["citation"] as? AssistantCitation, !citations.contains(citation) else { return }
         citations.append(citation)
         focused = true
       }
       .onReceive(NotificationCenter.default.publisher(for: .composerInsert)) { note in
+        guard isMine(note) else { return }
         let text = note.userInfo?["text"] as? String ?? ""
         draft += (draft.isEmpty || draft.hasSuffix("\n") ? "" : "\n") + text
         images += note.userInfo?["images"] as? [ImageDraft] ?? []
@@ -200,6 +209,7 @@ struct ComposerView: View {
       latest.composer = nil
     }
     .task(id: focused) { if focused { projectPrompts = await assist.recentPrompts() } }
+    .onChange(of: focused) { if inSidePane { SideComposerFocus.shared.focused = focused } }
     .onAppear {
       restoreDraft()
       takeInbox()
@@ -436,7 +446,8 @@ struct ComposerView: View {
         Image(systemName: icon).font(.scaled(13, weight: .bold))
       }
       .buttonStyle(ComposerCircleStyle(fill: Theme.primary))
-      .keyboardShortcut(.return, modifiers: .command)
+      // Two composers can be on screen: ⌘↩ sends from the one being typed in.
+      .keyboardShortcut(inSidePane == SideComposerFocus.shared.focused ? KeyboardShortcut(.return) : nil)
       .disabled(!canSend || !connected)
       .accessibilityLabel(label)
       .help(running && connected ? runningHelp(mode) : label)
@@ -617,7 +628,7 @@ struct ComposerView: View {
   }
 
   private func takeInbox() {
-    guard let inbox = ComposerInbox.take() else { return }
+    guard !inSidePane, let inbox = ComposerInbox.take() else { return }
     images += inbox.images
     if let text = inbox.text { draft = text }
     if let more = inbox.insertion {
@@ -725,9 +736,15 @@ struct ComposerView: View {
         rejected = "Send a message before starting a side chat."
         return true
       }
+      guard thread.canSideChat else {
+        rejected =
+          thread.details.isSideChat ? "Side chats cannot start side chats."
+          : thread.extras.isSubagent ? "Subagent threads cannot start side chats." : "This connection cannot start side chats."
+        return true
+      }
       let text = draft
       draft = ""
-      Task { if !(await thread.openSideChat(ComposerReferences.expand(prompt, tokens: tokens))), draft.isEmpty { draft = text } }
+      Task { if !(await thread.openSideChat(asking: ComposerReferences.expand(prompt, tokens: tokens))), draft.isEmpty { draft = text } }
     case .shell(let shell):
       guard thread != nil else {
         rejected = "Commands run in a thread. Send a message first, then try again."

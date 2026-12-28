@@ -65,14 +65,6 @@ extension ThreadModel {
     app?.open(threadId: target)
   }
 
-  var canSideChat: Bool { app?.capabilities["sideChats"]?.bool == true && composer.hasMessages }
-
-  /// `/side`, `/btw`: asks in a new side chat and shows it. False when nothing was sent.
-  func openSideChat(_ prompt: String) async -> Bool {
-    guard let target = await startSideChat(prompt) else { return false }
-    app?.open(threadId: target)
-    return true
-  }
 }
 
 /// The drawers above the composer that belong to the next message.

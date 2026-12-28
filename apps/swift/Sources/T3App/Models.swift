@@ -338,6 +338,10 @@ final class AppModel {
   var archived: [ProjectSection]?
 
   @ObservationIgnored private var shell = ShellState()
+  /// Counts shell publishes; views that read `threadShells` follow it.
+  private(set) var shellRevision = 0
+  /// The machine's warnings (`hostPressureUpdated`); nil until the server reports one.
+  private(set) var hostPressure: HostPressure?
   @ObservationIgnored lazy var notifier = ThreadNotifier { [weak self] threadId in self?.open(threadId: threadId) }
   @ObservationIgnored private lazy var shellPublisher = Coalescer(interval: .milliseconds(250)) {
     [weak self] in self?.publishShell()
@@ -673,7 +677,7 @@ final class AppModel {
   private func followServerConfig(_ connection: RpcConnection) -> Task<Void, Never> {
     Task { [weak self] in
       do {
-        for try await events in connection.stream("subscribeServerConfig", payload: ["usageLimitSources": true]) {
+        for try await events in connection.stream("subscribeServerConfig", payload: ThreadDetailsPayloads.configSubscription) {
           guard let self else { return }
           for event in events { self.apply(configEvent: event) }
         }
@@ -685,11 +689,15 @@ final class AppModel {
     switch event["type"]?.string {
     case "snapshot":
       if let config = event["config"] {
+        hostPressure = HostPressure(config["hostPressure"])
         replaceConfig(config)
         providers = ProviderOption.catalog(config)
       }
     case "providerStatuses": if let list = event["payload"]?["providers"] { applyProviders(list) }
     case "settingsUpdated": if let settings = event["payload"]?["settings"] { serverSettings = settings }
+    case "hostPressureUpdated":
+      let next = HostPressure(event["payload"])
+      if next != hostPressure { hostPressure = next }
     case "keybindingsUpdated":
       if let list = event["payload"]?["keybindings"] { config = config.setting("keybindings", list) }
     case "usageLimitSourcesUpdated":
@@ -1099,6 +1107,7 @@ final class AppModel {
       phase = shell.status == .live ? .live : .connecting
       if shell.status == .live { reconnectAttempt = 0 }
     }
+    shellRevision &+= 1
     subagentCounts = Sidebar.subagentCounts(snapshot)
     let next = Sidebar.shelves(snapshot, now: Date(), workingShelf: ClientSettings.workingShelf).map {
       ProjectSection($0, environment: key, subagents: { [subagentCounts] _ in subagentCounts })
@@ -1157,6 +1166,14 @@ final class ThreadModel {
   @ObservationIgnored weak var app: AppModel?
   /// Rewind targets, resume and subagent state (ThreadExtras.swift).
   var extras = ThreadExtras()
+  /// What the details card reads beyond the transcript.
+  var details = ThreadDetailsState()
+  /// What is open beside this thread (SideThreads.swift).
+  var side: SideSurface?
+  /// Threads the next message carries ("Add to chat").
+  var attachedThreads: [ThreadReference] = []
+  /// Shown in another thread's side pane; scripted hooks drive only the main one.
+  @ObservationIgnored let beside: Bool
   @ObservationIgnored private var loadingHistory = false
 
   @ObservationIgnored private var state = ThreadState()
@@ -1173,7 +1190,8 @@ final class ThreadModel {
   @ObservationIgnored private let environment: String
   @ObservationIgnored private var savedSequence: Double?
 
-  init(threadId: String, environment: String, connection: RpcConnection, capabilities: JSON, resume: ThreadState? = nil) {
+  init(threadId: String, environment: String, connection: RpcConnection, capabilities: JSON, resume: ThreadState? = nil, beside: Bool = false) {
+    self.beside = beside
     self.threadId = threadId
     self.environment = environment
     self.connection = connection
@@ -1310,6 +1328,8 @@ final class ThreadModel {
     if nextExtras != extras { extras = nextExtras }
     let nextComposer = ThreadComposerState(projection)
     if nextComposer != composer { composer = nextComposer }
+    let nextDetails = ThreadDetailsState(projection)
+    if nextDetails != details { details = nextDetails }
     let nextQueue = QueueState.derive(projection)
     if nextQueue != queue { queue = nextQueue }
     let nextRequests = PendingRequest.pending(in: projection)
@@ -1332,6 +1352,7 @@ final class ThreadModel {
       running = active != nil
       Debug.trace("run \(running ? "started" : "ended"): \(active?["status"]?.string ?? "idle")")
     }
+    guard !beside else { return }
     scriptedTurn()
     scriptedRequests()
     scriptedHistory()
@@ -1486,14 +1507,20 @@ final class ThreadModel {
     case .proceed: break
     }
     let fresh = freshSession
+    let threads = attachedThreads
     let sent = await dispatch(
-      ThreadCommands.extending(
+      ThreadCommands.attaching(threads, to: ThreadCommands.extending(
         ThreadCommands.send(
           threadId: threadId, messageId: messageId, text: text, attachments: attachments,
           serverResolved: capabilities["serverResolvedCommandContext"]?.bool == true, activeRunId: activeRunId,
           delivery: running ? delivery : .auto),
-        freshContext: fresh, records: records))
-    if !sent { pendingSend = nil } else if fresh { freshSession = false }
+        freshContext: fresh, records: records)))
+    if sent {
+      attachedThreads.removeAll { threads.contains($0) }
+      if fresh { freshSession = false }
+    } else {
+      pendingSend = nil
+    }
     return sent
   }
 
@@ -1650,28 +1677,6 @@ final class ThreadModel {
       return nil
     }
   }
-
-  /// useSideChat.ts: forks a side chat and sends its first message; returns the new thread's id.
-  /// Without text the side chat opens empty.
-  func startSideChat(_ text: String) async -> String? {
-    let target = UUID().uuidString.lowercased()
-    do {
-      try await call(ThreadCommands.forkSideChat(sourceThreadId: threadId, targetThreadId: target))
-      guard !text.isEmpty else { return target }
-      try await call(
-        ThreadCommands.extending(
-          ThreadCommands.send(
-            threadId: target, messageId: UUID().uuidString.lowercased(), text: text, attachments: [],
-            serverResolved: capabilities["serverResolvedCommandContext"]?.bool == true, activeRunId: nil),
-          freshContext: false, records: ComposerMentions.records(in: text)))
-      return target
-    } catch {
-      self.error = "\(error)"
-      return nil
-    }
-  }
-
-  func deleteSideChat(_ id: String) async { await dispatch(ThreadAction.delete.command(threadId: id)) }
 
   /// Returns false when the URL is not a recognizable pull request link.
   func linkPullRequest(_ url: String) async -> Bool {

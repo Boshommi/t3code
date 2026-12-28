@@ -1,6 +1,7 @@
 // Compares the thread details port (T3Core SubagentOverview, PullRequestChains, ThreadDetailsState,
 // HostPressure) with the web's own functions over small cases.
-import * as NodeChildProcess from "node:child_process";
+import "./gt.ts";
+import { runParity } from "./parity.ts";
 import * as NodeFS from "node:fs";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
@@ -385,13 +386,7 @@ const cases: Array<[any, unknown]> = [
 
 const file = NodePath.join(NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "t3-details-")), "cases.json");
 NodeFS.writeFileSync(file, JSON.stringify(cases.map(([input]) => input)));
-const answers = JSON.parse(
-  NodeChildProcess.execFileSync(
-    new URL("../.build/release/t3-parity", import.meta.url).pathname,
-    ["details", file],
-    { encoding: "utf8" },
-  ),
-);
+const answers = runParity("details", file);
 const canonical = (value: any): any =>
   Array.isArray(value)
     ? value.map(canonical)

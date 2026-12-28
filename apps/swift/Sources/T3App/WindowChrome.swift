@@ -102,8 +102,12 @@ struct WorkspaceHeader<Leading: View, Trailing: View>: View {
   let leading: Leading
   let trailing: Trailing
   @Environment(\.headerLeadingInset) private var leadingInset
+  @Environment(\.inSidePane) private var inSidePane
 
-  var body: some View {
+  // A thread in the side pane has the pane's own header.
+  var body: some View { if !inSidePane { row } }
+
+  private var row: some View {
     HStack(spacing: Zoom.px(8)) {
       leading
       Spacer(minLength: 0)

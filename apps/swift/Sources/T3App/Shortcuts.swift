@@ -43,8 +43,13 @@ import T3Core
   }
 
   /// The latest-mounted handler for `command` in `window`.
+  /// The side pane's own commands count only while it has focus, and then come first.
   private func handler(_ command: String, in window: NSWindow?) -> (() -> Bool)? {
-    for scope in scopes.reversed() where scope.window === window {
+    let inPane = window.map(sidePaneFocused) == true
+    if inPane, let own = scopes.last(where: { $0.inSidePane && $0.window === window && $0.handlers[command] != nil }) {
+      return own.handlers[command]
+    }
+    for scope in scopes.reversed() where scope.window === window && !scope.inSidePane {
       if let handler = scope.handlers[command] { return handler }
       // A modal scope (the command palette) hides the window behind it, like the web's `inert`.
       if scope.modal { return nil }
@@ -75,8 +80,20 @@ import T3Core
     Keybindings.shortcut(for: command, in: rules) { Keybindings.isPlatform($0) || focus.contains($0) }?.label
   }
 
+  /// Both the main thread and the side pane hold a `composer`; the focused side's counts.
   func anchor(_ name: String, in window: NSWindow) -> NSView? {
-    anchors.last { $0.name == name && $0.window === window }
+    let found = anchors.filter { $0.name == name && $0.window === window }
+    guard found.contains(where: \.inSidePane) else { return found.last }
+    let inPane = sidePaneFocused(window)
+    return found.last { $0.inSidePane == inPane }
+  }
+
+  private func sidePaneFocused(_ window: NSWindow) -> Bool {
+    guard let pane = anchors.last(where: { $0.name == "sideThread" && $0.window === window }),
+      let focused = window.firstResponder as? NSView
+    else { return false }
+    let frame = focused.convert(focused.bounds, to: nil)
+    return pane.convert(pane.bounds, to: nil).contains(CGPoint(x: frame.midX, y: frame.midY))
   }
 
   /// Clicks a control tagged with `.shortcutAnchor(name)`, like the web's
@@ -114,7 +131,7 @@ import T3Core
     case "terminalOpen": return Shortcuts.shared.anchor("terminal", in: window) != nil
     case "previewFocus": return inside("preview")
     case "previewOpen": return Shortcuts.shared.anchor("preview", in: window) != nil
-    case "rightPanelOpen": return Shortcuts.shared.anchor("rightPanel", in: window) != nil
+    case "rightPanelOpen": return ["rightPanel", "sideThread"].contains { Shortcuts.shared.anchor($0, in: window) != nil }
     case "editableFocus": return editable
     case "composerFocus": return editable && inside("composer")
     case "usagePageOpen": return Shortcuts.shared.anchor("usage", in: window) != nil
@@ -154,6 +171,7 @@ extension View {
 private final class HandlerView: NSView {
   var handlers: [String: () -> Bool] = [:]
   var modal = false
+  var inSidePane = false
 }
 
 private struct ShortcutHandlers: NSViewRepresentable {
@@ -169,6 +187,7 @@ private struct ShortcutHandlers: NSViewRepresentable {
   func updateNSView(_ view: HandlerView, context: Context) {
     view.handlers = handlers
     view.modal = modal
+    view.inSidePane = context.environment.inSidePane
   }
 
   static func dismantleNSView(_ view: HandlerView, coordinator: ()) {
@@ -178,6 +197,7 @@ private struct ShortcutHandlers: NSViewRepresentable {
 
 private final class AnchorView: NSView {
   var name = ""
+  var inSidePane = false
   override func hitTest(_ point: NSPoint) -> NSView? { nil }
 }
 
@@ -191,7 +211,10 @@ private struct ShortcutAnchor: NSViewRepresentable {
     return view
   }
 
-  func updateNSView(_ view: AnchorView, context: Context) { view.name = name }
+  func updateNSView(_ view: AnchorView, context: Context) {
+    view.name = name
+    view.inSidePane = context.environment.inSidePane
+  }
 
   static func dismantleNSView(_ view: AnchorView, coordinator: ()) {
     Shortcuts.shared.anchors.removeAll { $0 === view }

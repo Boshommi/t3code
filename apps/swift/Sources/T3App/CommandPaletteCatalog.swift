@@ -291,12 +291,6 @@ import T3Core
             id: "action:fork-last-response", title: "Fork from the last response", icon: .symbol("arrow.triangle.branch"),
             searchTerms: ["fork", "branch", "copy", "duplicate"], action: .run { perform { Task { await thread.forkLastResponse() } } }))
       }
-      if thread.canSideChat {
-        items.append(
-          PaletteItem(
-            id: "action:side-chat", title: "New side chat", icon: .symbol("bubble.left.and.bubble.right"),
-            searchTerms: ["side", "btw", "question", "ask"], action: .run { perform { Task { _ = await thread.openSideChat("") } } }))
-      }
       if thread.composer.hasMessages, model.capabilities["freshContext"]?.bool == true {
         items.append(
           PaletteItem(
@@ -311,6 +305,7 @@ import T3Core
           searchTerms: ["secret", "api key", "password", "token"], action: .run { perform { Shortcuts.shared.run("composer.addSecret") } }))
     }
     items += threadActions
+    items += sideThreadItems
     items.append(
       PaletteItem(
         id: "action:add-project", title: "Add project", icon: .symbol("folder.badge.plus"),

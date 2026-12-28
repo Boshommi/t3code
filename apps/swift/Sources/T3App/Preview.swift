@@ -838,6 +838,7 @@ struct PreviewHost: ViewModifier {
   @Binding var surface: PanelSurface
   @Environment(\.rpcConnection) var connection
   @Environment(\.serverCapabilities) var capabilities
+  @Environment(\.inSidePane) var inSidePane
   @State var model: PreviewModel?
   @State var anchor = WindowAnchor()
   @State var files: FilesModel?
@@ -881,11 +882,11 @@ struct PreviewHost: ViewModifier {
         FileFinder(files: files, mode: finder, open: open, close: closeFinder)
       }
     }
-    .shortcutHandlers(handlers)
+    .shortcutHandlers(inSidePane ? [:] : handlers)
     .onChange(of: cwd) { files = nil }
     .onReceive(NotificationCenter.default.publisher(for: .openFile)) { note in receive(note) }
     .task(id: connection.map(ObjectIdentifier.init)) {
-      guard let connection else { return }
+      guard let connection, !inSidePane else { return }
       let model = PreviewModel(connection: connection, threadId: threadId, capabilities: capabilities)
       self.model = model
       if files?.connection !== connection { files = nil }

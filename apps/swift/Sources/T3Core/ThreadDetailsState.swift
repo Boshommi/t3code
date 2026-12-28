@@ -22,15 +22,6 @@ public struct ThreadDetailsState: Equatable, Sendable {
     public var percent: Double? { max.flatMap { $0 > 0 ? min(100, used / $0 * 100) : nil } }
   }
 
-  /// threadIssue `ThreadIssueLink`.
-  public struct Issue: Equatable, Sendable, Identifiable {
-    public let tracker: String
-    public let displayKey: String
-    public let title: String
-    public let url: String
-    public var id: String { url }
-  }
-
   /// `presentRunStop`: a Stop the provider has not finished yet.
   public struct Stop: Equatable, Sendable {
     public let runId: String
@@ -45,16 +36,22 @@ public struct ThreadDetailsState: Equatable, Sendable {
   public var hasSubagents = false
   public var steps: [Step] = []
   public var context: ContextUsage?
-  public var issues: [Issue] = []
   public var pullRequests: [JSON] = []
   public var tools = ToolOverrides()
   public var stop: Stop?
   public var isSideChat = false
+  /// Has something to fork from.
+  public var started = false
   /// Where "Merge back" sends this fork's latest finished run.
   public var mergeTarget: String?
   public var mergeRunId: String?
+  /// `thread.handoff`: the thread's move to a linked machine.
+  public var handoff: JSON?
   /// Provider sessions "Disconnect agent session" can end.
   public var sessionIds: [String] = []
+
+  /// peerLinks.ts `threadHandoffClosesComposer`.
+  public var movedAway: Bool { ["departing", "departed"].contains(handoff?["state"]?.string ?? "") }
 
   public init() {}
 
@@ -74,16 +71,13 @@ public struct ThreadDetailsState: Equatable, Sendable {
     }
     steps = Self.steps(runs: runs, plans: list("plans"))
     context = Self.context(projection, runs: runs)
-    issues = (thread["issues"]?.array ?? []).compactMap { issue in
-      guard let url = issue["url"]?.string else { return nil }
-      let key = issue["displayKey"]?.string ?? issue["key"]?.string ?? ""
-      return Issue(tracker: issue["tracker"]?.string ?? "", displayKey: key, title: issue["title"]?.string ?? key, url: url)
-    }
     pullRequests = PullRequestChains.ordered(thread["pullRequests"]?.array ?? [])
     tools = ToolOverrides(thread["toolOverrides"])
     stop = Self.stop(runs: runs, items: list("turnItems"))
     let lineage = thread["lineage"]
+    started = !(projection["visibleTurnItems"]?.array ?? []).isEmpty
     isSideChat = lineage?["sideChat"]?.bool == true
+    handoff = thread["handoff"].flatMap { $0.isNull ? nil : $0 }
     if lineage?["relationshipToParent"]?.string == "fork" {
       let origin = thread["forkedFrom"]
       mergeTarget = origin?["type"]?.string == "run" ? origin?["threadId"]?.string : lineage?["parentThreadId"]?.string
@@ -184,7 +178,7 @@ public struct ThreadDetailsState: Equatable, Sendable {
 }
 
 /// A shell's `pendingBackgroundTasks` entry: work a thread left running.
-public struct BackgroundTask: Equatable, Sendable, Identifiable {
+public struct BackgroundWork: Equatable, Sendable, Identifiable {
   public let id: String
   /// `subagent`, `command`, `monitor`, `background_task`, or a newer kind.
   public let kind: String
@@ -194,7 +188,7 @@ public struct BackgroundTask: Equatable, Sendable, Identifiable {
   public let childThreadId: String?
   public let needsUser: Bool
 
-  public static func tasks(_ shell: JSON?) -> [BackgroundTask] {
+  public static func tasks(_ shell: JSON?) -> [BackgroundWork] {
     (shell?["pendingBackgroundTasks"]?.array ?? []).compactMap { task in
       guard let id = task["taskId"]?.string else { return nil }
       let kind = task["kind"]?.string ?? "background_task"
@@ -203,7 +197,7 @@ public struct BackgroundTask: Equatable, Sendable, Identifiable {
         ? "Watching a pull request"
         : ["subagent": "Subagent", "command": "Command", "monitor": "Monitor"][kind] ?? "Background task"
       let text = [task["description"]?.string, task["command"]?.string].compactMap { $0 }.first { !$0.isEmpty }
-      return BackgroundTask(
+      return BackgroundWork(
         id: id, kind: kind, label: text ?? fallback, command: task["command"]?.string, itemId: task["itemId"]?.string,
         childThreadId: task["childThreadId"]?.string, needsUser: task["needsUserAction"]?.bool == true)
     }.sorted { $0.needsUser && !$1.needsUser }

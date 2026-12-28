@@ -111,6 +111,7 @@ struct GeneralSettingsView: View {
         .settingsPicker()
       }
     }
+    ThreadDetailsSettingsSection()
     SettingsSection("Confirmations") {
       SettingsToggleRow(
         "Unpin confirmation", description: "Ask before unpinning a thread from the pinned section.", isOn: $confirmUnpin)

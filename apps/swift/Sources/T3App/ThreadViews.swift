@@ -25,6 +25,9 @@ struct ThreadView: View {
   @State private var reveal: TranscriptDocument.Reveal?
   @State private var positioned = false
   @Environment(\.rpcConnection) private var connection
+  @Environment(\.inSidePane) private var inSidePane
+  /// The window keeps the main thread's title while this one shows beside it.
+  var windowTitle: String? = nil
   @State private var diffTarget: DiffTarget?
   @State private var panelSurface = PanelSurface.browser
   /// Folded turns the reader opened. Closed folds never build their rows.
@@ -99,7 +102,7 @@ struct ThreadView: View {
   /// web, and the lane moves left of it; see `ChatCanvasMetrics`.
   private var canvas: ChatCanvasMetrics {
     ChatCanvasMetrics(
-      detailsOpen: showingDetails, height: canvasSize.height,
+      detailsOpen: showingDetails && !inSidePane, height: canvasSize.height,
       maxContentWidth: ThemeStore.shared.chatContentMaxWidth, zoom: Zoom.shared.factor)
   }
 
@@ -164,7 +167,8 @@ struct ThreadView: View {
   private var detailsPanel: some View {
     ThreadDetailsPanel(
       thread: model, context: context, sourceControl: sourceControl, openThread: openThread,
-      openChanges: { diffTarget = DiffTarget() }
+      openChanges: { diffTarget = DiffTarget() },
+      jump: jump(toMessage:), maxHeight: canvasSize.height - Zoom.px(24)
     )
   }
 
@@ -178,6 +182,7 @@ struct ThreadView: View {
         } else if let error = model.error {
           Text(error).font(Theme.Text.xs).foregroundStyle(Theme.error).lineLimit(3)
         }
+        ThreadNow(thread: model)
         ForEach(model.pendingRequests) { request in
           PendingRequestView(request: request, thread: model)
         }
@@ -201,7 +206,7 @@ struct ThreadView: View {
           onModelSelection: { selection in Task { await model.setModelSelection(selection) } },
           onRuntimeMode: { mode in Task { await model.setRuntimeMode(mode) } },
           onInteractionMode: { mode in Task { await model.setInteractionMode(mode) } },
-          canSubmit: context.connectionIssue == nil, resting: !following)
+          threadId: model.threadId, canSubmit: context.connectionIssue == nil && !model.details.movedAway, resting: !following)
         .padding(onLane(16))
       }
     }
@@ -223,7 +228,7 @@ struct ThreadView: View {
             : TranscriptDocument.Find(),
           connection: connection, prompts: prompts, jump: jump(to:), onFollowing: { following = $0 },
           citeSource: context.environmentId.isEmpty ? nil : (context.environmentId, model.threadId),
-          onCite: { citation in NotificationCenter.default.post(name: .composerCite, object: nil, userInfo: ["citation": citation]) },
+          onCite: { citation in NotificationCenter.default.post(name: .composerCite, object: nil, userInfo: ["citation": citation, "threadId": model.threadId]) },
           linkMenu: { href in
             guard let path = DiffLink.path(href, cwd: context.cwd), let turn = model.latestTurn(changing: path) else { return [] }
             return [TranscriptMenuItem(title: "Open Diff") { diffTarget = DiffTarget(scope: .turn(checkpointId: turn.checkpointId), path: turn.path) }]
@@ -246,7 +251,7 @@ struct ThreadView: View {
           reveal = TranscriptDocument.Reveal(id: entry, serial: (reveal?.serial ?? 0) + 1)
         }
         .overlay(alignment: .topTrailing) {
-          if showingDetails, detailsInline {
+          if showingDetails, detailsInline, !inSidePane {
             detailsPanel.padding(Zoom.px(12))
           }
         }
@@ -268,10 +273,11 @@ struct ThreadView: View {
       }
     }
     .background(Theme.background)
-    .navigationTitle(model.deleted ? "Deleted thread" : model.title)
+    .navigationTitle(windowTitle ?? (model.deleted ? "Deleted thread" : model.title))
     .modifier(PreviewHost(
       threadId: model.threadId, cwd: context.cwd, editors: context.editors, shown: $showingPreview, surface: $panelSurface))
-    .shortcutHandlers(handlers)
+    .modifier(SideThreadHost(thread: model, context: context, previewShown: $showingPreview))
+    .shortcutHandlers(inSidePane ? handlers.filter { ["chat.find", "diff.toggle", "thread.copyReference"].contains($0.key) } : handlers)
     .workspaceHeader {
       HStack(spacing: Zoom.px(10)) {
         if !context.projectTitle.isEmpty {
@@ -296,6 +302,7 @@ struct ThreadView: View {
         .help("Toggle thread details")
         .accessibilityLabel("Thread details")
         .popover(isPresented: $showingDetailsPopover, arrowEdge: .bottom) { detailsPanel }
+        SideSurfaceToggles(thread: model)
         PanelToggle(icon: "rectangle.bottomthird.inset.filled", on: shell != nil) {
           shell = shell == nil ? terminal() : nil
         }
@@ -494,7 +501,7 @@ struct ThreadView: View {
     return [
       copy,
       .init(label: "Fork from this response", icon: "arrow.triangle.branch") {
-        Task { if let id = await model.fork(runId: row.runId, sourceThreadId: row.sourceThreadId) { openThread(id) } }
+        Task { if let id = await model.fork(runId: row.runId, sourceThreadId: row.sourceThreadId) { model.app?.open(threadId: id) } }
       },
     ]
   }
@@ -550,7 +557,7 @@ struct ThreadView: View {
         PlanRowView(row: row) {
           Task { await model.implementPlan(planId: planId, markdown: row.body) }
         } inNewThread: {
-          Task { if let id = await model.implementPlanInNewThread(planId: planId, markdown: row.body) { openThread(id) } }
+          Task { if let id = await model.implementPlanInNewThread(planId: planId, markdown: row.body) { model.app?.open(threadId: id) } }
         }
       }]
     default:

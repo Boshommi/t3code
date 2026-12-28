@@ -20,6 +20,7 @@ struct T3App: App {
     let state = AppState()
     _state = State(initialValue: state)
     DesktopShell.shared.attach(state)
+    AppState.shown = state
     Shortcuts.shared.install(state)
     // A SwiftPM executable starts as a background process without a Dock icon.
     NSApplication.shared.setActivationPolicy(.regular)
@@ -106,6 +107,7 @@ struct T3App: App {
         item("Previous Recent Thread", "thread.recent.previous")
         Divider()
         item("Open in Editor", "editor.openFavorite")
+        ThreadSideMenuItems(state: state)
         Divider()
         ForEach(1...9, id: \.self) { index in
           item("Jump to Thread \(index)", "thread.jump.\(index)")
@@ -372,10 +374,8 @@ struct RootView: View {
           cwd: thread.worktreePath ?? thread.projectId.flatMap { model.project($0)?["workspaceRoot"]?.string },
           connectionIssue: model.phase == .live || model.lastFailure.isEmpty ? nil : model.lastFailure,
           threadTitle: { id in model.snapshot?["threads"]?.array?.first { $0.id == id }?["title"]?.string },
-          threadShell: { id in model.snapshot?["threads"]?.array?.first { $0.id == id } },
-          sideChats: model.capabilities["sideChats"]?.bool == true
-            ? Sidebar.sideChats(model.snapshot, of: thread.threadId) : nil),
-        openThread: { model.open(threadId: $0) },
+          threadShell: { id in model.snapshot?["threads"]?.array?.first { $0.id == id } }),
+        openThread: { thread.follow($0) },
         sourceControl: { model.sourceControl(projectId: thread.projectId, threadId: thread.threadId, worktreePath: thread.worktreePath) },
         terminal: { model.terminal(projectId: thread.projectId, threadId: thread.threadId, worktreePath: thread.worktreePath) },
         assist: model.composerAssist(projectId: thread.projectId, cwd: thread.worktreePath)
