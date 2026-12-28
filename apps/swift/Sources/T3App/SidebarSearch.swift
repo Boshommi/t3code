@@ -29,7 +29,7 @@ import T3Core
       words.allSatisfy { row.title.localizedStandardContains($0) } || (row.pullRequest.map { query.contains($0.text) } ?? false)
     }.sorted { a, b in
       let open = state.selectionTag
-      return a.id == open || b.id != open && (a.activityAt ?? 0) > (b.activityAt ?? 0)
+      return a.id == open || b.id != open && a.usedAt > b.usedAt
     }
     let listed = Set(titles.map(\.id))
     results = titles.map { Result(row: $0) } + results.filter { $0.match != nil && !listed.contains($0.id) }
@@ -39,16 +39,18 @@ import T3Core
     // Waits for a pause in typing before asking the servers.
     guard (try? await Task.sleep(for: .milliseconds(200))) != nil else { return }
     var found: [String: AppModel.SearchMatch] = [:]
+    var order: [String: Int] = [:]
     for model in state.environments where model.phase == .live {
       for match in await model.searchThreads(query) where found["\(model.key)|\(match.threadId)"] == nil && match.source != "title" {
         found["\(model.key)|\(match.threadId)"] = match
+        order["\(model.key)|\(match.threadId)"] = order.count
       }
     }
     guard !Task.isCancelled else { return }
     failed = !state.environments.contains { $0.phase == .live }
     results = titles.map { Result(row: $0) }
       + state.list.all.filter { !listed.contains($0.id) && found[$0.id] != nil }
-      .sorted { (found[$0.id]?.quality ?? 1) > (found[$1.id]?.quality ?? 1) }
+      .sorted { (found[$1.id]?.quality ?? 1, order[$0.id] ?? 0) < (found[$0.id]?.quality ?? 1, order[$1.id] ?? 0) }
       .map { Result(row: $0, match: found[$0.id]) }
   }
 
@@ -79,6 +81,7 @@ struct SidebarSearchField: View {
             Text("Search").textStyle(.sm, .medium).foregroundStyle(Theme.InSidebar.mutedForeground).allowsHitTesting(false)
           }
         }
+        .offset(y: 0.5)
         .accessibilityLabel("Search threads")
         .onSubmit(open)
         .onKeyPress(.downArrow) {

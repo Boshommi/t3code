@@ -225,6 +225,8 @@ struct ThreadRow: Identifiable, Equatable {
   var subagents = 0
   /// Milliseconds behind the row's relative time: last send, and when it settled.
   let activityAt: Double?
+  /// The later of its latest activity and the last time any client opened it.
+  let usedAt: Double
   let settledAt: Double?
   let pullRequest: PullRequestBadge?
   let projectId: String?
@@ -273,6 +275,7 @@ struct ThreadRow: Identifiable, Equatable {
     status = Sidebar.status(thread)
     unread = Sidebar.isUnread(thread)
     activityAt = RowTime.activity(thread)
+    usedAt = max(activityAt ?? 0, thread["opens"]?["openedAt"]?.number ?? 0)
     settledAt = RowTime.settled(thread)
     pullRequest = PullRequestBadge(thread)
     projectId = thread["projectId"]?.string

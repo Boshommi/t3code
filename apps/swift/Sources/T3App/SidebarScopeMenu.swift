@@ -54,14 +54,15 @@ struct SidebarScopeMenu: View {
             LazyVStack(spacing: 0) {
               ForEach(Array(entries.enumerated()), id: \.element.id) { index, entry in row(entry, highlighted: index == highlight, index) }
             }
-            .padding(Zoom.px(4))
+            .padding(.horizontal, Zoom.px(4)).padding(.top, Zoom.px(4) + 0.5).padding(.bottom, Zoom.px(4))
           }
           .frame(height: min(Zoom.px(352), CGFloat(entries.count) * Zoom.px(32) + Zoom.px(8)))
           .onChange(of: highlight) { _, index in if let id = entries[safe: index]?.id { proxy.scrollTo(id) } }
         }
         if state.environments.count > 1 || !model.excluded.isEmpty { environments }
       }
-      .frame(width: Zoom.px(286))
+      .padding(1)
+      .frame(width: Zoom.px(286) + 2)
       .modifier(PopoverSurface())
       .offset(x: origin, y: Zoom.px(94))
     }
@@ -81,7 +82,7 @@ struct SidebarScopeMenu: View {
       .overlay(alignment: .leading) { Icon(.search, size: 16).foregroundStyle(Theme.mutedForeground.opacity(0.55)) }
       .padding(.bottom, Zoom.px(7))
       .overlay(alignment: .bottom) { Rectangle().fill(focused ? Theme.ring : Theme.border.opacity(0.7)).frame(height: 1) }
-      .padding(.horizontal, Zoom.px(12)).padding(.top, Zoom.px(9)).padding(.bottom, Zoom.px(2))
+      .padding(.horizontal, Zoom.px(12)).padding(.top, Zoom.px(9))
       .onChange(of: query) { highlight = 0 }
       .onKeyPress(.downArrow) { move(1, entries) }
       .onKeyPress(.upArrow) { move(-1, entries) }
