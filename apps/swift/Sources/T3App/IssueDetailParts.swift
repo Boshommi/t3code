@@ -260,7 +260,7 @@ struct IssueReactions: View {
         ForEach(shown) { held in
           Button { react(held.id, !held.mine) } label: {
             HStack(spacing: Zoom.px(4)) {
-              Text(Self.emoji.first { $0.0 == held.id }?.1 ?? held.id).textStyle(.xs)
+              Text(Self.emoji.first { $0.0 == held.id }?.1 ?? held.id).textStyle(.xs).fixedSize().frame(width: Zoom.px(15))
               Text(held.count, format: .number).textStyle(.xs).monospacedDigit()
             }
             .foregroundStyle(held.mine ? Theme.foreground : Theme.mutedForeground)
@@ -500,7 +500,7 @@ struct IssueCommentComposer: View {
           } label: {
             HStack(spacing: Zoom.px(4)) {
               Text(audience == "internal" ? "Internal note" : "Reply to customer").textStyle(.xs, .medium)
-              Icon(.chevronDown, size: 12).opacity(0.8)
+              Icon(.chevronDown, size: 12).foregroundStyle(Theme.mutedForeground).webIconInset()
             }
           }
           .buttonStyle(.web(.ghost, size: .xs)).disabled(locked)
@@ -508,9 +508,8 @@ struct IssueCommentComposer: View {
         Spacer(minLength: 0)
         IssueSendButton(posting: posting, enabled: !trimmed.isEmpty && !locked, action: send)
       }
-      .padding(.horizontal, Zoom.px(10)).padding(.bottom, Zoom.px(10))
+      .padding(.horizontal, Zoom.px(10)).padding(.top, Zoom.px(6)).padding(.bottom, Zoom.px(10))
     }
-    .padding(Theme.borderWidth)
     .background { if note { rounded(Theme.Radius.xl2).fill(Theme.warningSurface) } }
     .glass(.composer, radius: Theme.Radius.xl2)
     .padding(.horizontal, Zoom.px(12)).padding(.bottom, Zoom.px(20))

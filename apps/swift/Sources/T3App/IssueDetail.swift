@@ -240,7 +240,7 @@ struct IssueDetailView: View {
       HStack(spacing: Zoom.px(4)) {
         Text(detail["scope"]?.string ?? "").textStyle(.xs, .medium).foregroundStyle(Theme.mutedForeground).lineLimit(1)
         Button { Self.url(detail).map { _ = NSWorkspace.shared.open($0) } } label: {
-          HStack(spacing: Zoom.px(4)) {
+          HStack(spacing: 0) {
             Text(key).textStyle(.xs, .medium)
             Icon(.externalLink, size: 10)
           }
@@ -251,7 +251,7 @@ struct IssueDetailView: View {
         Spacer(minLength: 0)
         stateControl(detail, look)
         IssueThreadLinks(model: model, thread: thread, done: done)
-        Button { Task { await model.load(refresh: true) } } label: { WebRefreshIcon(refreshing: model.loading, size: 12) }
+        Button { Task { await model.load(refresh: true) } } label: { WebRefreshIcon(refreshing: model.loading, size: 14, color: Theme.mutedForeground) }
           .buttonStyle(.web(.ghost, size: .iconXs)).disabled(model.loading)
           .accessibilityLabel("Refresh issue")
       }
@@ -273,7 +273,7 @@ struct IssueDetailView: View {
 
   @ViewBuilder private func stateControl(_ detail: JSON, _ look: IssueStateLook) -> some View {
     let face = HStack(spacing: Zoom.px(4)) {
-      Icon(look.icon, size: 14).foregroundStyle(look.color)
+      Icon(look.icon, size: 14).foregroundStyle(look.color).webIconInset()
       Text(look.name).textStyle(.xs, .medium)
     }
     if model.allowed.states.isEmpty {
@@ -290,7 +290,7 @@ struct IssueDetailView: View {
       } label: {
         HStack(spacing: Zoom.px(4)) {
           face
-          Icon(.chevronDown, size: 12).opacity(0.8)
+          Icon(.chevronDown, size: 12).foregroundStyle(Theme.mutedForeground).webIconInset()
         }
       }
       .buttonStyle(.web(.outline, size: .xs)).fixedSize().disabled(model.busy)

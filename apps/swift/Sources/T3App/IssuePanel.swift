@@ -74,7 +74,7 @@ private struct IssuePanelTab: View {
   var body: some View {
     let look = tab.entry.map { IssueStateLook($0["state"]) }
     let title = tab.entry?["displayKey"]?.string ?? (Int(tab.ref.key) == nil ? tab.ref.key : "#\(tab.ref.key)")
-    HStack(spacing: Zoom.px(4)) {
+    HStack(spacing: Zoom.px(2)) {
       Button { presenter.close([tab.id]) } label: {
         ZStack {
           if hovering {

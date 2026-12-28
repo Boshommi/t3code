@@ -20,13 +20,15 @@ extension View {
 
 /// Input sizes (`input.tsx`).
 enum WebInputSize {
-  case sm, compact, `default`, lg
+  /// `group` is `InputGroup`, whose border lies outside its 32 px input.
+  case sm, compact, `default`, group, lg
 
   fileprivate var metrics: (height: CGFloat, padding: CGFloat, text: CGFloat, radius: CGFloat) {
     switch self {
     case .sm: (28, 10, 14, 8)
     case .compact: (30, 10, 12, 6)
     case .default: (32, 12, 14, 8)
+    case .group: (34, 12, 14, 8)
     case .lg: (36, 12, 14, 8)
     }
   }
@@ -379,7 +381,7 @@ struct WebTextArea: View {
     if bare {
       WebTextAreaView(
         text: $text, placeholder: placeholder, placeholderColor: Theme.ns(.mutedForeground).opacity(0.7), mono: false,
-        inset: NSSize(width: Zoom.px(14), height: Zoom.px(4)), minimum: Zoom.px(CGFloat(rows ?? 2) * 20 + (rows == 2 ? 8 : 0)),
+        inset: NSSize(width: Zoom.px(14), height: Zoom.px(4)), minimum: Zoom.px(CGFloat(rows ?? 2) * 20 - 8),
         maximum: Zoom.px(248), fixed: nil, enabled: enabled, color: Theme.ns(.foreground), focus: { _ in }, onSubmit: onSubmit)
         .padding(.top, Zoom.px(8))
         .webDisabled(!enabled)

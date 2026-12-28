@@ -23,7 +23,7 @@ struct IssueListControls: View {
   var body: some View {
     let layout = wide ? AnyLayout(HStackLayout(spacing: Zoom.px(8))) : AnyLayout(VStackLayout(alignment: .leading, spacing: Zoom.px(8)))
     layout {
-      WebInput("Search issues", text: $model.filters.query, icon: .search, busy: searching)
+      WebInput("Search issues", text: $model.filters.query, size: .group, icon: .search, busy: searching)
         .onExitCommand { model.filters.query = "" }
         .accessibilityLabel("Search issues")
       IssueFlow(spacing: Zoom.px(8)) {
@@ -31,7 +31,7 @@ struct IssueListControls: View {
         filters
         views
         tracker
-        Button { Task { await model.reload(refresh: true) } } label: { WebRefreshIcon(refreshing: model.loading, size: 16) }
+        Button { Task { await model.reload(refresh: true) } } label: { WebRefreshIcon(refreshing: model.loading, size: 16, color: Theme.mutedForeground) }
           .buttonStyle(.web(.outline, size: .icon))
           .disabled(model.loading)
           .accessibilityLabel("Refresh issues")
@@ -80,7 +80,7 @@ struct IssueListControls: View {
       assignee
     } label: {
       HStack(spacing: Zoom.px(8)) {
-        Icon(.listFilter, size: 16).opacity(0.8).webIconInset()
+        Icon(.listFilter, size: 16).foregroundStyle(Theme.mutedForeground).webIconInset()
         Text("Filters").textStyle(.sm, .medium)
         if count > 0 {
           Text(count, format: .number).textStyle(.xs, .medium).monospacedDigit().foregroundStyle(Theme.mutedForeground)
@@ -277,10 +277,10 @@ struct IssueListControls: View {
       }
     } label: {
       HStack(spacing: Zoom.px(8)) {
-        Icon(.bookmark, size: 16).opacity(0.8).webIconInset()
+        Icon(.bookmark, size: 16).foregroundStyle(Theme.mutedForeground).webIconInset()
         Text(current?.view.name ?? "Views").textStyle(.sm, .medium).lineLimit(1).modifier(WebMaxWidth(limit: 160))
         if current?.modified == true { Text("*").textStyle(.sm, .medium).accessibilityLabel("Modified view") }
-        Icon(.chevronDown, size: 12).opacity(0.8).webIconInset()
+        Icon(.chevronDown, size: 12).foregroundStyle(Theme.mutedForeground).webIconInset()
       }
     }
     .buttonStyle(.web(.outline))

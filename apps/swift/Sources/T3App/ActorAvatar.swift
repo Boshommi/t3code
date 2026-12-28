@@ -22,7 +22,7 @@ struct ActorAvatar: View {
       }
     }
     .frame(width: Zoom.px(size), height: Zoom.px(size))
-    .background { if ringed { Circle().fill(Theme.background).padding(-Theme.borderWidth * 2) } }
+    .background { if ringed { Circle().fill(Theme.background).padding(-Theme.borderWidth) } }
     .accessibilityHidden(true)
     .task(id: url) {
       loaded = nil
@@ -76,6 +76,7 @@ struct RelativeTimeText: View {
   var prefix = ""
 
   var body: some View {
-    TimelineView(.everyMinute) { Text("\(prefix)\(IssueText.ago(iso, now: $0.date))").monospacedDigit().lineLimit(1).fixedSize() }
+    // Its own date is the start of the minute, which would read an hour as 59 minutes.
+    TimelineView(.everyMinute) { _ in Text("\(prefix)\(IssueText.ago(iso))").monospacedDigit().lineLimit(1).fixedSize() }
   }
 }
