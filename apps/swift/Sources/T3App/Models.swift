@@ -543,6 +543,12 @@ final class AppModel {
     cycleSource = source
   }
 
+  /// Its projects by name, without the archived ones.
+  var projectList: [JSON] {
+    (snapshot?["projects"]?.array ?? []).filter { $0["archivedAt"]?.string == nil }
+      .sorted { ($0["title"]?.string ?? "").localizedStandardCompare($1["title"]?.string ?? "") == .orderedAscending }
+  }
+
   func project(_ id: String) -> JSON? {
     shell.snapshot?["projects"]?.array?.first { $0.id == id }
   }

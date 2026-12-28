@@ -471,7 +471,7 @@ private struct SettingsPageView: View {
   private var page: SettingsPage { scope.page }
 
   var body: some View {
-    WebPage(width: page == .providers ? .wide : .readable, spacing: 32) {
+    WebPage(width: .readable, spacing: 32) {
       if page == .labs { LabsNotice() }
       if !page.deviceOnly { SettingsScopeSentence(scope: scope) }
       sections

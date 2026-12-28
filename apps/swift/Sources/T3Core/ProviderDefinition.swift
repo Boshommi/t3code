@@ -12,6 +12,8 @@ public struct ProviderDefinition: Sendable {
     /// `clearWhenEmpty: "persist"` keeps an empty string instead of removing the key.
     public let persistEmpty: Bool
     public let short: Bool
+    /// Decides how the provider signs in, so it goes with the account.
+    public let signIn: Bool
     public let secret: Bool
     public let acceptsSecretReference: Bool
     public let options: [(value: String, label: String)]
@@ -20,7 +22,7 @@ public struct ProviderDefinition: Sendable {
 
     public init(
       key: String, title: String, description: String? = nil, placeholder: String = "", persistEmpty: Bool = false,
-      short: Bool = false, secret: Bool = false, acceptsSecretReference: Bool = false,
+      short: Bool = false, signIn: Bool = false, secret: Bool = false, acceptsSecretReference: Bool = false,
       options: [(String, String)] = [], visibleWhen: (String, [String])? = nil
     ) {
       self.key = key
@@ -29,6 +31,7 @@ public struct ProviderDefinition: Sendable {
       self.placeholder = placeholder
       self.persistEmpty = persistEmpty
       self.short = short
+      self.signIn = signIn
       self.secret = secret
       self.acceptsSecretReference = acceptsSecretReference
       self.options = options.map { (value: $0.0, label: $0.1) }

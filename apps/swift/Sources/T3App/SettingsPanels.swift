@@ -18,7 +18,7 @@ extension AppModel {
     } catch {
       // A settings push that landed meanwhile is the server's truth; keep it.
       if serverSettings == optimistic { serverSettings = previous }
-      actionError = "\(error)"
+      actionError = setupErrorMessage(error, fallback: "\(error)")
       return false
     }
   }
@@ -29,12 +29,36 @@ extension AppModel {
     var result = merge(settings, payload["patch"] ?? [:])
     // A nullable setting stays present as null, or its row would vanish until the reply.
     for (key, value) in payload["patch"]?.object ?? [:] where value.isNull { result = result.setting(key, .null) }
+    result = applyingModels(payload["patch"] ?? [:], to: result)
     if let mutation = payload["providerInstanceMutation"], let id = mutation["instanceId"]?.string {
       var instances = result["providerInstances"]?.object ?? [:]
       instances[id] = mutation["operation"]?.string == "remove" ? nil : mutation["instance"] ?? instances[id]
       result = result.setting("providerInstances", .object(instances))
     }
     return result
+  }
+
+  /// The patches that change one model of a list.
+  private static func applyingModels(_ patch: JSON, to settings: JSON) -> JSON {
+    var fields = settings.object ?? [:]
+    for key in ["setModelFavorites", "setModelsHidden", "setProviderModelOrder"] where patch[key] != nil { fields[key] = nil }
+    for change in patch["setModelFavorites"]?.array ?? [] {
+      var favorites = (fields["favorites"]?.array ?? []).filter { $0["provider"] != change["provider"] || $0["model"] != change["model"] }
+      if change["favorite"]?.bool == true { favorites.append(["provider": change["provider"] ?? .null, "model": change["model"] ?? .null]) }
+      fields["favorites"] = .array(favorites)
+    }
+    var preferences = fields["providerModelPreferences"]?.object ?? [:]
+    for change in patch["setModelsHidden"]?.array ?? [] {
+      guard let provider = change["provider"]?.string, let model = change["model"] else { continue }
+      let hidden = (preferences[provider]?["hiddenModels"]?.array ?? []).filter { $0 != model }
+      preferences[provider] = (preferences[provider] ?? ["modelOrder": []])
+        .setting("hiddenModels", .array(change["hidden"]?.bool == true ? hidden + [model] : hidden))
+    }
+    if let change = patch["setProviderModelOrder"], let provider = change["provider"]?.string {
+      preferences[provider] = (preferences[provider] ?? ["hiddenModels": []]).setting("modelOrder", change["modelOrder"])
+    }
+    if !preferences.isEmpty { fields["providerModelPreferences"] = .object(preferences) }
+    return .object(fields)
   }
 
   private static func merge(_ base: JSON, _ patch: JSON) -> JSON {

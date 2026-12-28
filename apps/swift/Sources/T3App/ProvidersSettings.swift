@@ -1,1056 +1,372 @@
-import AppKit
 import SwiftUI
 import T3Core
 
-/// The driver facts Settings shows, from the generated `ProviderDefinition`s.
-enum ProviderDriver {
-  typealias Field = ProviderDefinition.Field
-
-  static let order = ProviderDefinition.all.map(\.driver)
-
-  static func label(_ driver: String) -> String? { ProviderDefinition.find(driver)?.label }
-  static func badge(_ driver: String) -> String? { ProviderDefinition.find(driver)?.badge }
-
-  /// `DEFAULT_DISABLED_PROVIDER_DRIVERS`; the retired Grok CLI is off too.
-  static func enabledByDefault(_ driver: String) -> Bool {
-    ProviderDefinition.find(driver)?.enabledByDefault ?? (driver != "grok")
-  }
-
-  static func fields(_ driver: String, config: JSON?) -> [Field] {
-    ProviderDefinition.find(driver)?.visibleFields(config) ?? []
-  }
-
-  /// ProviderSettingsForm.tsx `nextProviderConfigWithFieldValue`.
-  static func config(_ config: JSON?, setting field: Field, to value: String) -> JSON? {
-    var base = config?.object ?? [:]
-    let empty = value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-    base[field.key] = empty && !field.persistEmpty ? nil : .string(value)
-    return base.isEmpty ? nil : .object(base)
-  }
-}
-
-/// One instance in the list: a driver's default slot or an added instance
-/// (ProviderSettingsPanel.tsx `rows`).
-struct ProviderInstanceRow: Identifiable {
-  let id: String
-  let driver: String
-  /// `nil` for a default slot never configured.
-  let explicit: JSON?
-  let isDefault: Bool
-  let live: JSON?
-
-  var instance: JSON { explicit ?? ["driver": .string(driver)] }
-  var known: Bool { ProviderDriver.label(driver) != nil }
-  var name: String {
-    instance["displayName"]?.string.flatMap { $0.isEmpty ? nil : $0 } ?? ProviderDriver.label(driver) ?? driver
-  }
-
-  /// `resolveProviderInstanceEnabled`.
-  var enabled: Bool {
-    let flag = instance["enabled"]?.bool
-    let configFlag = instance["config"]?["enabled"]?.bool
-    if flag == false || configFlag == false { return false }
-    return flag ?? configFlag ?? ProviderDriver.enabledByDefault(driver)
-  }
-
-  static func rows(settings: JSON, live: [JSON]) -> [ProviderInstanceRow] {
-    let instances = settings["providerInstances"]?.object ?? [:]
-    let liveById = Dictionary(live.compactMap { p in p["instanceId"]?.string.map { ($0, p) } }, uniquingKeysWith: { a, _ in a })
-    // Settings arrive as an unordered map; the server's provider order is stable.
-    let rank = Dictionary(live.enumerated().compactMap { i, p in p["instanceId"]?.string.map { ($0, i) } }, uniquingKeysWith: { a, _ in a })
-    let sorted = instances.sorted { (rank[$0.key] ?? .max, $0.key) < (rank[$1.key] ?? .max, $1.key) }
-    // Older servers may not offer Grok Build; a slot nobody reports has nothing to show.
-    let visible = ProviderDriver.order.filter { $0 != "cursor" || liveById["cursor"] != nil }
-    var rows: [ProviderInstanceRow] = []
-    for driver in visible {
-      let explicit = instances[driver]
-      let slot = ProviderInstanceRow(id: driver, driver: driver, explicit: explicit, isDefault: true, live: liveById[driver])
-      if (driver != "acpRegistry" || explicit != nil)
-        && (driver == "codex" || driver == "claudeAgent" || explicit != nil || slot.enabled)
-      {
-        rows.append(slot)
-      }
-      for (id, instance) in sorted where id != driver && instance["driver"]?.string == driver {
-        rows.append(ProviderInstanceRow(id: id, driver: driver, explicit: instance, isDefault: false, live: liveById[id]))
-      }
-    }
-    for (id, instance) in sorted where !visible.contains(instance["driver"]?.string ?? "") {
-      let driver = instance["driver"]?.string ?? ""
-      rows.append(ProviderInstanceRow(id: id, driver: driver, explicit: instance, isDefault: id == driver, live: liveById[id]))
-    }
-    return rows
-  }
-}
-
-/// providerStatus.ts: headline, dot, version label and update advisory.
-enum ProviderStatus {
-  enum Key { case disabled, error, neutral, ready, warning }
-
-  private static func signInUnchecked(_ p: JSON) -> Bool {
-    let type = p["auth"]?["type"]?.string
-    return p["driver"]?.string == "antigravity" && p["installed"]?.bool == true && p["status"]?.string == "warning"
-      && p["auth"]?["status"]?.string == "unknown" && (type == nil || type == "oauth-personal" || type == "oauth-business")
-  }
-
-  static func key(_ p: JSON?, enabled: Bool) -> Key {
-    guard enabled else { return .disabled }
-    guard let p else { return .warning }
-    if p["availability"]?.string == "unavailable" { return .error }
-    if signInUnchecked(p) || (p["driver"]?.string != "acpRegistry" && checkPending(p)) { return .neutral }
-    switch p["status"]?.string {
-    case "ready": return .ready
-    // Not set up yet is a step to take, not a failure.
-    case "error": return p["installed"]?.bool != true || p["auth"]?["status"]?.string == "unauthenticated" ? .warning : .error
-    case "disabled": return .disabled
-    default: return .warning
-    }
-  }
-
-  static func dot(_ key: Key) -> Color? {
-    switch key {
-    case .warning: Theme.warning
-    case .error: Theme.error
-    default: nil
-    }
-  }
-
-  /// Still being looked at: nothing found yet, and nothing said about the account.
-  static func checkPending(_ p: JSON) -> Bool {
-    p["installed"]?.bool != true && p["status"]?.string == "warning" && p["auth"]?["status"]?.string == "unknown"
-  }
-
-  /// "ChatGPT Pro 200 Subscription" names a plan without its last word.
-  static func authLabel(_ p: JSON) -> String? {
-    let auth = p["auth"]
-    if auth?["type"]?.string == "customEndpoint" { return "Custom API endpoint" }
-    let label = auth?["label"]?.string
-    if let label, label == "\(ProviderDriver.label(p["driver"]?.string ?? "") ?? "") account" { return nil }
-    return label?.replacing(/^(\S+ \S.*) Subscription$/) { String($0.1) } ?? auth?["type"]?.string
-  }
-
-  /// providerStatus.ts `getProviderSummary`.
-  static func summary(_ p: JSON?, enabled: Bool) -> (headline: String, detail: String?) {
-    guard enabled else { return ("Off", nil) }
-    guard let p else {
-      return ("Checking provider status", "Waiting for the server to report installation and authentication details.")
-    }
-    let message = p["message"]?.string
-    if p["availability"]?.string == "unavailable" { return ("Unavailable", p["unavailableReason"]?.string ?? message) }
-    // Off on the device, but on for the selected project: nothing has checked it.
-    if p["status"]?.string == "disabled" { return ("Not checked yet", nil) }
-    if p["driver"]?.string != "acpRegistry", checkPending(p) { return ("Checking provider status", message) }
-    if p["installed"]?.bool == false { return ("Not installed", message ?? "This provider's command-line tool wasn't found.") }
-    if p["auth"]?["status"]?.string == "unauthenticated" {
-      return (authLabel(p).map { "Not signed in · \($0)" } ?? "Not signed in", message)
-    }
-    if signInUnchecked(p) { return ("Sign-in not checked", message) }
-    if p["status"]?.string == "warning" {
-      return ("Needs attention", message ?? "The provider is installed, but the server could not fully verify it.")
-    }
-    if p["status"]?.string == "error" { return ("Unavailable", message ?? "The provider failed its startup checks.") }
-    if p["auth"]?["status"]?.string == "authenticated" {
-      return (authLabel(p).map { "Signed in · \($0)" } ?? "Signed in", message)
-    }
-    return ("Ready", message)
-  }
-
-  static func versionLabel(_ version: String?) -> String? {
-    guard let version, !version.isEmpty else { return nil }
-    // Antigravity reports a release tag such as `agy_acp_server_20260818_01_RC01`.
-    if let match = version.wholeMatch(of: /agy_acp_server_(\d{4})(\d{2})(\d{2})_\d+(?:_(\w+))?/) {
-      return "\(match.1)-\(match.2)-\(match.3)" + (match.4.map { " \($0)" } ?? "")
-    }
-    return version.first?.isNumber == true ? "v\(version)" : version
-  }
-
-  struct Advisory {
-    let title: String
-    let detail: String
-    let updateCommand: String?
-    let strong: Bool
-    let targetVersion: String?
-    let compatibilityWarning: Bool
-  }
-
-  /// `getProviderVersionAdvisoryPresentation`.
-  static func advisory(_ p: JSON?, enabled: Bool) -> Advisory? {
-    guard let p else { return nil }
-    let advisory = p["versionAdvisory"]
-    let compatibility = enabled ? p["compatibilityAdvisory"] : nil
-    let latestStatus = compatibility?["latestVersionStatus"]?.string
-    let latestIncompatible = latestStatus == "broken" || latestStatus == "unsupported"
-    let titles = ["graceful": "Limited support", "unsupported": "Unsupported version", "broken": "Known broken version"]
-    if let compatibility, let status = compatibility["status"]?.string, let title = titles[status] {
-      let target = compatibility["recommendedVersion"]?.string
-      let recommendation = versionLabel(target) ?? compatibility["recommendedRange"]?.string
-      let alreadyLatest = advisory?["status"]?.string == "current"
-      return Advisory(
-        title: title,
-        detail: compatibility["message"]?.string
-          ?? (recommendation.map { "Use \($0) for full support." } ?? "Update for full support."),
-        updateCommand: target != nil || latestIncompatible || alreadyLatest ? nil : advisory?["updateCommand"]?.string,
-        strong: status != "graceful", targetVersion: target, compatibilityWarning: true)
-    }
-    guard let advisory, let status = advisory["status"]?.string, status != "current", status != "unknown", !latestIncompatible
-    else { return nil }
-    let latest = versionLabel(advisory["latestVersion"]?.string)
-    return Advisory(
-      title: "Update available",
-      detail: advisory["message"]?.string
-        ?? (latest.map { "Update available: install \($0)." } ?? "Update available: install the latest provider version."),
-      updateCommand: advisory["updateCommand"]?.string, strong: false, targetVersion: nil, compatibilityWarning: false)
-  }
-
-  static func updateActive(_ p: JSON?) -> Bool {
-    ["queued", "running"].contains(p?["updateState"]?["status"]?.string ?? "")
-  }
-
-  /// `isProviderUpdateCandidate`.
-  static func updateCandidate(_ p: JSON) -> Bool {
-    let latestStatus = p["compatibilityAdvisory"]?["latestVersionStatus"]?.string
-    return p["enabled"]?.bool == true && latestStatus != "broken" && latestStatus != "unsupported"
-      && p["versionAdvisory"]?["status"]?.string == "behind_latest" && p["versionAdvisory"]?["latestVersion"]?.string != nil
-  }
-
-  /// One per driver, each updatable in one click (ProviderUpdatesAction.tsx).
-  static func updateAllCandidates(_ providers: [JSON]) -> [JSON] {
-    var byDriver: [String: JSON] = [:]
-    for p in providers where updateCandidate(p) {
-      let driver = p["driver"]?.string ?? ""
-      if let current = byDriver[driver], (current["checkedAt"]?.string ?? "") > (p["checkedAt"]?.string ?? "") { continue }
-      byDriver[driver] = p
-    }
-    return byDriver.values.filter { candidate in
-      guard !updateActive(candidate) else { return false }
-      var commands: Set<String> = []
-      for p in providers where p["driver"] == candidate["driver"] && updateCandidate(p) {
-        guard p["versionAdvisory"]?["canUpdate"]?.bool == true, let command = p["versionAdvisory"]?["updateCommand"]?.string
-        else { return false }
-        commands.insert(command)
-      }
-      return commands.count == 1
-    }
-    .sorted { ($0["driver"]?.string ?? "") < ($1["driver"]?.string ?? "") }
-  }
-
-  /// `formatRelativeElapsed`.
-  static func relative(_ iso: String, now: Date) -> String? {
-    guard
-      let date = (try? Date.ISO8601FormatStyle(includingFractionalSeconds: true).parse(iso))
-        ?? (try? Date.ISO8601FormatStyle().parse(iso))
-    else { return nil }
-    let minutes = Int(now.timeIntervalSince(date) / 60)
-    if minutes < 1 { return "just now" }
-    if minutes < 60 { return "\(minutes)m ago" }
-    if minutes < 1440 { return "\(minutes / 60)h ago" }
-    return "\(minutes / 1440)d ago"
-  }
-}
-
-/// Settings → Providers (ProviderSettingsPanel.tsx): instance list beside the
-/// selected instance's editor.
+/// Settings → Providers (ProviderSettingsPanel.tsx): the accounts beside the open one, then where usage
+/// limits and short texts come from.
 struct ProvidersSettingsView: View {
   let model: AppModel
   /// The project scope; empty edits the environment itself.
   let projectIds: [String]
-  @State private var selectedId: String?
+  @State private var openId: String?
   @State private var refreshing = false
   @State private var updatingAll = false
   @State private var updating: Set<String> = []
   @State private var adding = false
+  /// Below 768 the list lies above the details.
+  @State private var narrow = false
 
   private var live: [JSON] { model.config["providers"]?.array ?? [] }
+  private var readOnly: Bool { !SessionAccess.shared.allows("providers:manage", on: model) }
+  private var limits: JSON? { model.config["managedPolicy"]?["limits"]?["providers"] }
 
   var body: some View {
     let rows = ProviderInstanceRow.rows(settings: model.serverSettings, live: live)
-    let selected = rows.first { $0.id == selectedId } ?? rows.first
-    VStack(alignment: .leading, spacing: 10) {
+    // A provider that was open but is gone is not swapped for another account.
+    let open = openId == nil ? rows.first : rows.first { $0.id == openId }
+    if readOnly {
+      WebCallout(
+        "Limited permissions", icon: .info,
+        description: "This session can view \(model.label)'s providers but can't change their settings.", variant: .info)
+    }
+    SettingsSection("Providers") {
       header
-      HStack(spacing: 0) {
-        list(rows, selected: selected?.id)
-          .frame(width: 272)
-          .background(Theme.muted.opacity(0.1))
-        Rectangle().fill(Theme.border.opacity(0.6)).frame(width: 1)
-        ScrollView {
-          if let selected {
-            ProviderInstanceEditor(
-              model: model, row: selected, updating: updating.contains(selected.id) || ProviderStatus.updateActive(selected.live),
-              runUpdate: { target in Task { await runUpdate(selected, target: target) } }
-            )
-            .id(selected.id)
-            .padding(16)
-          } else {
-            Text("No providers configured.").font(Theme.Text.sm).foregroundStyle(Theme.mutedForeground)
-              .frame(maxWidth: .infinity, alignment: .leading).padding(24)
-          }
-        }
-        .frame(maxWidth: .infinity)
-      }
-      .containerRelativeFrame(.vertical) { height, _ in max(512, min(704, height - 176)) }
-      .settingsCardStyle()
-      SettingsErrorRow(model: model)
-      UsageProvidersSection(model: model)
-        .padding(.top, 22)
-      SecretProvidersSection(model: model)
-        .padding(.top, 22)
-      SettingsSection("Advanced") {
-        SettingsRow("Health check interval", description: "Refresh provider status, versions, and models in the background. Set to 0 to disable.") {
-          IntervalField(
-            model: model, seconds: SettingsPatch.intervalSeconds(model.serverSettings, "providerHealthRefreshInterval"),
-            patch: SettingsPatch.providerHealthInterval)
-        }
-      }
-      .padding(.top, 22)
+    } content: {
+      card(rows, open: open).padding(-Theme.borderWidth)
     }
+    .environment(\.settingsPlainCards, true)
+    .settingsTarget("Providers")
     .onAppear { if Debug.settingsSheet("add-provider") { adding = true } }
-    .sheet(isPresented: $adding) {
-      AddProviderSheet(model: model) { created in
-        adding = false
-        if let created { selectedId = created }
+    .webDialog(isPresented: $adding, width: 768) {
+      AddProviderDialog(model: model) { openId = $0 }
+    }
+    UsageProvidersSection(model: model, readOnly: readOnly)
+    // The server drops text generators under a provider allow-list.
+    if limits?["allowedDrivers"]?.array == nil { TextGeneratorsSection(model: model, readOnly: readOnly) }
+    ProvidersAdvancedSection(model: model, readOnly: readOnly)
+  }
+
+  @ViewBuilder private var header: some View {
+    if refreshing {
+      Text("Checking…").textStyle(.xs).foregroundStyle(Theme.mutedForeground)
+    } else if let checked = live.compactMap({ $0["checkedAt"]?.string }).max() {
+      TimelineView(.everyMinute) { context in
+        if let relative = ProviderStatus.relative(checked, now: context.date) {
+          Text("Checked \(relative)").textStyle(.xs).monospacedDigit().foregroundStyle(Theme.mutedForeground)
+        }
       }
+    }
+    Button { Task { await refresh() } } label: { WebRefreshIcon(refreshing: refreshing) }
+      .buttonStyle(.web(.ghostMuted, size: .iconXs))
+      .accessibilityLabel("Refresh provider status")
+      .webTooltip("Refresh provider status", describes: false)
+      .disabled(refreshing || !SessionAccess.shared.allows("orchestration:read", on: model))
+    let candidates = readOnly ? [] : ProviderStatus.updateAllCandidates(live)
+    if !candidates.isEmpty || updatingAll {
+      WebButton(updatingAll ? "Updating…" : "Update all", variant: .ghostMuted, size: .xs) { Task { await updateAll(candidates) } }
+        .disabled(updatingAll)
+        .webTooltip("\(model.label): " + candidates.map { Self.driverName($0) }.joined(separator: ", "))
+    }
+    if !readOnly, limits?["allowedDrivers"]?.array?.isEmpty != true {
+      WebButton("Add provider", icon: .plus, variant: .outline, size: .xs) { adding = true }
     }
   }
 
-  private var header: some View {
-    HStack(spacing: 4) {
-      Text("Providers").font(Theme.Text.sm).foregroundStyle(Theme.foreground.opacity(0.7))
-      SettingsIconButton(icon: .plus, label: "Add provider") { adding = true }
-      Spacer()
-      let candidates = ProviderStatus.updateAllCandidates(live)
-      if !candidates.isEmpty || updatingAll {
-        SettingsGhostButton(title: updatingAll ? "Updating…" : "Update all") { Task { await updateAll(candidates) } }
-          .disabled(updatingAll)
-          .help(candidates.compactMap { ProviderDriver.label($0["driver"]?.string ?? "") }.joined(separator: ", "))
-      }
-      SettingsGhostButton(icon: .refreshCw) {
-        Task {
-          refreshing = true
-          await model.providerCall("server.refreshProviders", ["refreshModels": true])
-          refreshing = false
-        }
-      } label: {
-        if refreshing {
-          Text("Refreshing providers")
-        } else if let checked = live.compactMap({ $0["checkedAt"]?.string }).max() {
-          // Ticks once a minute while visible, like `useRelativeTimeState`.
-          TimelineView(.everyMinute) { context in
-            Text(ProviderStatus.relative(checked, now: context.date).map { "Checked \($0)" } ?? "Checked unavailable")
+  private func card(_ rows: [ProviderInstanceRow], open: ProviderInstanceRow?) -> some View {
+    let layout = narrow ? AnyLayout(VStackLayout(spacing: 0)) : AnyLayout(HStackLayout(alignment: .top, spacing: 0))
+    return layout {
+      if !rows.isEmpty {
+        Group {
+          if narrow {
+            WebScrollArea(.horizontal, fade: true) { list(rows, open: open).fixedSize() }
+          } else {
+            WebScrollArea(fade: true) { list(rows, open: open) }.frame(width: Zoom.px(239))
           }
         }
+        .overlay(alignment: narrow ? .bottom : .trailing) {
+          Theme.border.opacity(0.6)
+            .frame(width: narrow ? nil : Theme.borderWidth, height: narrow ? Theme.borderWidth : nil)
+            .offset(x: narrow ? 0 : Theme.borderWidth)
+        }
+        .padding(narrow ? .bottom : .trailing, Theme.borderWidth)
       }
-      .disabled(refreshing)
-      .help("Refresh provider status")
+      if let open {
+        let detail = ProviderDetailView(
+          model: model, row: open, projectIds: projectIds, readOnly: readOnly, dispatching: updating.contains(open.id),
+          runUpdate: { target in Task { await runUpdate(open, target: target) } }, removed: { if openId == open.id { openId = nil } }
+        )
+        .id(open.id)
+        if narrow { detail } else { WebScrollArea(fade: true) { detail }.id(open.id) }
+      } else {
+        Text(rows.isEmpty ? "No providers yet. Add one to start working with an agent." : "This provider is no longer available on this device.")
+          .textStyle(.sm).foregroundStyle(Theme.mutedForeground)
+          .padding(.horizontal, Zoom.px(16)).padding(.vertical, Zoom.px(24))
+          .frame(maxWidth: .infinity, alignment: .leading)
+      }
     }
-    .frame(minHeight: 28)
-    .padding(.horizontal, 16)
+    .padding(Theme.borderWidth)
+    .frame(maxWidth: .infinity, alignment: .topLeading)
+    .modifier(ProviderCardHeight(fixed: !narrow))
+    .clipShape(rounded(Theme.Radius.xl2))
+    .webCard()
+    .onGeometryChange(for: Bool.self) { $0.size.width < Zoom.px(768) } action: { narrow = $0 }
   }
 
-  private func list(_ rows: [ProviderInstanceRow], selected: String?) -> some View {
-    ScrollView {
-      VStack(spacing: 0) {
-        ForEach(rows) { row in
-          ProviderListRow(
-            model: model, row: row, projectIds: projectIds, selected: row.id == selected,
-            updating: updating.contains(row.id) || ProviderStatus.updateActive(row.live),
-            runUpdate: { target in Task { await runUpdate(row, target: target) } }
-          ) { selectedId = row.id }
-          SettingsHairline()
-        }
-        AddProviderRow { adding = true }
+  private func list(_ rows: [ProviderInstanceRow], open: ProviderInstanceRow?) -> some View {
+    let layout = narrow ? AnyLayout(HStackLayout(spacing: Zoom.px(2))) : AnyLayout(VStackLayout(spacing: Zoom.px(2)))
+    return layout {
+      ForEach(rows) { row in
+        ProviderListRow(
+          row: row, enablement: .init(model: model, row: row, projectIds: projectIds), selected: row.id == open?.id,
+          dispatching: updating.contains(row.id)
+        ) { openId = row.id }
+        .frame(width: narrow ? Zoom.px(224) : nil)
       }
     }
+    .padding(Zoom.px(6))
+    .accessibilityElement(children: .contain).accessibilityLabel("Providers")
+  }
+
+  static func driverName(_ provider: JSON) -> String {
+    let driver = provider["driver"]?.string ?? ""
+    return ProviderDriver.label(driver) ?? driver
+  }
+
+  private func refresh() async {
+    refreshing = true
+    await model.settingsCall(
+      "server.refreshProviders", ["refreshModels": true, "reloadSecrets": true], failure: "Could not refresh providers",
+      fallback: "The environment did not answer.")
+    refreshing = false
   }
 
   private func runUpdate(_ row: ProviderInstanceRow, target: String?) async {
-    guard !updating.contains(row.id) else { return }
-    updating.insert(row.id)
+    guard !readOnly, updating.insert(row.id).inserted, !ProviderStatus.updateActive(row.live) else { return }
     var input: [String: JSON] = ["provider": .string(row.driver), "instanceId": .string(row.id)]
     input["targetVersion"] = target.map(JSON.string)
-    await model.providerCall("server.updateProvider", .object(input))
+    do { _ = try await model.setupCall("server.updateProvider", .object(input)) } catch {
+      WebToasts.show(
+        .error, "Could not update \(ProviderDriver.label(row.driver) ?? row.driver)",
+        description: setupErrorMessage(error, fallback: "The provider update command could not be started."), stacked: true)
+    }
     updating.remove(row.id)
+  }
+
+  /// Why an update did not go through.
+  private func updateProblem(_ candidate: JSON) async -> String? {
+    do {
+      let input: JSON = ["provider": candidate["driver"] ?? .null, "instanceId": candidate["instanceId"] ?? .null]
+      let result = try await model.setupCall("server.updateProvider", input)
+      let state = result["providers"]?.array?.first { $0["instanceId"] == candidate["instanceId"] }?["updateState"]
+      guard ["failed", "unchanged"].contains(state?["status"]?.string ?? "") else { return nil }
+      return "\(Self.driverName(candidate)): \(state?["message"]?.string ?? "Update failed.")"
+    } catch {
+      return "\(Self.driverName(candidate)): \(setupErrorMessage(error, fallback: "Update failed."))"
+    }
   }
 
   private func updateAll(_ candidates: [JSON]) async {
     updatingAll = true
-    let model = model
-    await withTaskGroup(of: Void.self) { group in
-      for candidate in candidates {
-        let input: JSON = ["provider": candidate["driver"] ?? .null, "instanceId": candidate["instanceId"] ?? .null]
-        group.addTask { await model.providerCall("server.updateProvider", input) }
-      }
-    }
+    let runs = candidates.map { candidate in Task { await updateProblem(candidate) } }
+    var problems: [String] = []
+    for run in runs { if let problem = await run.value { problems.append(problem) } }
+    let done = candidates.count - problems.count
     updatingAll = false
-  }
-}
-
-/// A list row: mark, name, version, status, and the enable switch.
-private struct ProviderListRow: View {
-  let model: AppModel
-  let row: ProviderInstanceRow
-  let projectIds: [String]
-  let selected: Bool
-  let updating: Bool
-  let runUpdate: (String?) -> Void
-  let select: () -> Void
-  @State private var hovered = false
-
-  var body: some View {
-    let override = projectIds.first.flatMap {
-      model.serverSettings["projectSettingsOverrides"]?[$0]?["providerInstances"]?[row.id]?["enabled"]?.bool
-    }
-    let enabled = override ?? row.enabled
-    let key = ProviderStatus.key(row.live, enabled: enabled)
-    let summary = ProviderStatus.summary(row.live, enabled: enabled)
-    let attention = key == .warning || key == .error
-    HStack(spacing: 12) {
-      HStack(alignment: .top, spacing: 12) {
-        ProviderInstanceMark(row: row).frame(width: 16, height: 16).frame(width: 20, height: 20)
-        VStack(alignment: .leading, spacing: 2) {
-          HStack(spacing: 8) {
-            Text(row.name).font(Theme.Text.sm.weight(.medium)).foregroundStyle(Theme.foreground).lineLimit(1)
-            if let version = ProviderStatus.versionLabel(row.live?["version"]?.string) {
-              Text(version).font(Theme.Text.mono).foregroundStyle(Theme.mutedForeground).lineLimit(1).frame(maxWidth: 96, alignment: .leading)
-                .fixedSize()
-            }
-            ProviderAdvisoryButton(row: row, enabled: enabled, updating: updating, small: true, runUpdate: runUpdate)
-          }
-          HStack(alignment: .firstTextBaseline, spacing: 6) {
-            if let dot = ProviderStatus.dot(key), !updating { Circle().fill(dot).frame(width: 6, height: 6).alignmentGuide(.firstTextBaseline) { $0[.bottom] - 1 } }
-            Text(statusText(summary, attention: attention))
-              .font(Theme.Text.xs).foregroundStyle(Theme.mutedForeground.opacity(0.8)).lineLimit(2)
-          }
-        }
-        Spacer(minLength: 0)
-      }
-      .opacity(!enabled && !selected && !hovered ? 0.6 : 1)
-      .contentShape(Rectangle())
-      // Not a Button: the row holds the advisory button, and buttons do not nest.
-      .onTapGesture(perform: select)
-      .accessibilityElement(children: .combine)
-      .accessibilityAddTraits(selected ? [.isButton, .isSelected] : .isButton)
-      .accessibilityAction(.default, select)
-      if override != nil {
-        SettingsIconButton(icon: .undo2, label: "Reset to the device setting") { setEnabled(nil) }
-      }
-      SettingsSwitch(isOn: Binding(get: { enabled }, set: { setEnabled($0) }))
-    }
-    .padding(.horizontal, 16)
-    .padding(.vertical, 12)
-    .frame(minHeight: 72)
-    .background(selected ? Theme.accent : hovered ? Theme.muted.opacity(0.25) : .clear)
-    .onHover { hovered = $0 }
-  }
-
-  private func statusText(_ summary: (headline: String, detail: String?), attention: Bool) -> String {
-    if updating { return "Updating · \(row.live?["updateState"]?["message"]?.string ?? "Starting update")" }
-    if attention, let detail = summary.detail { return "\(summary.headline) · \(detail)" }
-    return summary.headline
-  }
-
-  /// With a project in scope the switch writes that project's override and
-  /// leaves the environment's instance alone.
-  private func setEnabled(_ value: Bool?) {
-    if !projectIds.isEmpty {
-      Task {
-        await model.updateSettings(SettingsPatch.projectProviderEnabled(
-          current: model.serverSettings["projectSettingsOverrides"], projectIds: projectIds, instanceId: row.id, enabled: value))
-      }
-      return
-    }
-    guard let value else { return }
-    // Disabling the text-generation instance falls back to the default model.
-    let clearsTextGeneration = !value && row.enabled
-      && model.serverSettings["textGenerationModelSelection"]?["instanceId"]?.string == row.id
-    let patch: JSON = clearsTextGeneration ? ["textGenerationModelSelection": ProviderInstanceEditor.defaultTextGeneration] : [:]
-    Task {
-      await model.updateSettings(SettingsPatch.providerInstance(
-        "upsert", instanceId: row.id, instance: row.instance.setting("enabled", .bool(value)), patch: patch))
-    }
-  }
-}
-
-private struct AddProviderRow: View {
-  let action: () -> Void
-  @State private var hovered = false
-
-  var body: some View {
-    Button(action: action) {
-      HStack(spacing: 12) {
-        Icon(.plus, size: 16).frame(width: 20)
-        Text("Add provider").font(Theme.Text.sm)
-        Spacer()
-      }
-      .foregroundStyle(hovered ? Theme.foreground : Theme.mutedForeground)
-      .padding(.horizontal, 16)
-      .padding(.vertical, 12)
-      .background(hovered ? Theme.muted.opacity(0.25) : .clear)
-      .contentShape(Rectangle())
-    }
-    .buttonStyle(.plain)
-    .onHover { hovered = $0 }
-  }
-}
-
-/// The version advisory icon and its details popover.
-private struct ProviderAdvisoryButton: View {
-  let row: ProviderInstanceRow
-  let enabled: Bool
-  let updating: Bool
-  let small: Bool
-  let runUpdate: (String?) -> Void
-  @State private var open = false
-
-  /// Install a recommended version, or run the plain update (ProviderSettingsPanel.tsx).
-  private func updateAction(_ advisory: ProviderStatus.Advisory, live: JSON) -> (() -> Void)? {
-    if let target = advisory.targetVersion {
-      let installable = live["compatibilityAdvisory"]?["message"]?.string != nil
-        && live["versionAdvisory"]?["canInstallVersion"]?.bool == true
-      return installable ? { runUpdate(target) } : nil
-    }
-    let updatable = enabled && live["versionAdvisory"]?["status"]?.string == "behind_latest"
-      && live["versionAdvisory"]?["canUpdate"]?.bool == true && advisory.updateCommand != nil
-    return updatable ? { runUpdate(nil) } : nil
-  }
-
-  var body: some View {
-    if let advisory = ProviderStatus.advisory(row.live, enabled: enabled) {
-      let live = row.live ?? .null
-      let action = updateAction(advisory, live: live)
-      let problem = updating ? nil : ["failed", "unchanged"].contains(live["updateState"]?["status"]?.string ?? "")
-        ? live["updateState"]?["message"]?.string : nil
-      Button { open.toggle() } label: {
-        // Static glyph while updating: a spinner would repaint for the whole update.
-        Icon(updating ? .hourglass : advisory.compatibilityWarning ? .triangleAlert : .circleArrowUp, size: 14)
-          .font(.system(size: small ? 12 : 13))
-          .foregroundStyle(advisory.compatibilityWarning ? Theme.warning : Theme.mutedForeground)
-          .frame(width: small ? 18 : 24, height: small ? 18 : 24)
-          .contentShape(Rectangle())
-      }
-      .buttonStyle(.plain)
-      .help(updating ? "Updating" : advisory.title)
-      .popover(isPresented: $open, arrowEdge: .bottom) {
-        VStack(alignment: .leading, spacing: 12) {
-          VStack(alignment: .leading, spacing: 2) {
-            Text(advisory.title).font(Theme.Text.sm.weight(.semibold))
-            Text(advisory.detail).font(Theme.Text.xs)
-              .foregroundStyle(advisory.strong ? Theme.warning : Theme.mutedForeground)
-              .fixedSize(horizontal: false, vertical: true)
-          }
-          if let action {
-            Button(action: action) {
-              Label(
-                updating ? "Updating" : advisory.targetVersion.flatMap(ProviderStatus.versionLabel).map { "Install \($0)" } ?? "Update now",
-                icon: .download
-              )
-              .frame(maxWidth: .infinity)
-            }
-            .controlSize(.small)
-            .disabled(updating)
-          }
-          if let message = updating ? row.live?["updateState"]?["message"]?.string ?? "Starting update" : problem {
-            Text(message).font(Theme.Text.xs).foregroundStyle(problem != nil ? Theme.warning : Theme.mutedForeground)
-              .fixedSize(horizontal: false, vertical: true)
-          }
-          if let command = advisory.updateCommand {
-            if action != nil {
-              Text("OR, UPDATE MANUALLY USING").font(.system(size: 10, weight: .medium)).foregroundStyle(Theme.mutedForeground)
-                .frame(maxWidth: .infinity)
-            }
-            HStack(spacing: 4) {
-              Text(command).font(.scaled(11, design: .monospaced)).lineLimit(1).truncationMode(.middle).textSelection(.enabled)
-              Spacer(minLength: 0)
-              SettingsIconButton(icon: .copy, label: "Copy command") {
-                NSPasteboard.general.clearContents()
-                NSPasteboard.general.setString(command, forType: .string)
-              }
-            }
-            .padding(.leading, 8)
-            .background(Theme.muted, in: RoundedRectangle(cornerRadius: Theme.Radius.md))
-          }
-        }
-        .padding(14)
-        .frame(width: 300)
-      }
-    }
-  }
-}
-
-/// The selected instance's editor (ProviderInstanceCard.tsx, editor mode).
-struct ProviderInstanceEditor: View {
-  let model: AppModel
-  let row: ProviderInstanceRow
-  let updating: Bool
-  let runUpdate: (String?) -> Void
-  @State private var enteringKey = false
-
-  /// `DEFAULT_UNIFIED_SETTINGS.textGenerationModelSelection`.
-  static let defaultTextGeneration: JSON = [
-    "instanceId": "codex", "model": "gpt-6-luna", "options": [["id": "reasoningEffort", "value": "low"]],
-  ]
-
-  var body: some View {
-    let instance = row.instance
-    let enabled = row.enabled
-    let fields = ProviderDriver.fields(row.driver, config: instance["config"])
-    let signInKey = ProviderDefinition.find(row.driver)?.signInKey
-    let dedicated = Set([signInKey?.name].compactMap { $0 })
-    let environment = instance["environment"]?.array ?? []
-    VStack(alignment: .leading, spacing: 24) {
-      VStack(alignment: .leading, spacing: 10) {
-        HStack(spacing: 8) {
-          ProviderInstanceMark(row: row).frame(width: 16, height: 16)
-          Text(row.name).font(Theme.Text.sm).foregroundStyle(Theme.foreground.opacity(0.7))
-          Spacer(minLength: 0)
-          if let badge = ProviderDriver.badge(row.driver) {
-            Text(badge).font(Theme.Text.xs2.weight(.medium)).foregroundStyle(Theme.warning)
-              .padding(.horizontal, 6).padding(.vertical, 1).background(Theme.warning.opacity(0.12), in: Capsule())
-          }
-          if let version = ProviderStatus.versionLabel(row.live?["version"]?.string) {
-            Text(version).font(Theme.Text.mono).foregroundStyle(Theme.mutedForeground)
-          }
-          ProviderAdvisoryButton(row: row, enabled: enabled, updating: updating, small: false, runUpdate: runUpdate)
-          if row.isDefault && row.explicit != nil {
-            SettingsIconButton(icon: .undo2, label: "Reset \(ProviderDriver.label(row.driver) ?? row.driver) provider settings") {
-              save(SettingsPatch.providerInstance("remove", instanceId: row.id))
-            }
-          }
-          if !row.isDefault {
-            SettingsIconButton(icon: .trash2, label: "Delete instance \(row.id)", destructive: true) {
-              save(SettingsPatch.providerInstance("remove", instanceId: row.id))
-            }
-          }
-        }
-        .frame(minHeight: 28)
-        .padding(.horizontal, 16)
-        SettingsCard {
-          SettingsRow("Display name", stacked: true, status: { status(enabled: enabled) }) {
-            ProviderAccentColorControl(value: SettingsPatch.normalizedAccentColor(instance["accentColor"]?.string), delay: .milliseconds(120)) { hex in
-              save(SettingsPatch.accentColor(instance: row.instance, instanceId: row.id, hex: hex))
-            }
-            SettingsTextField(value: instance["displayName"]?.string ?? "", placeholder: ProviderDriver.label(row.driver) ?? "Instance label", width: nil) {
-              let trimmed = $0.trimmingCharacters(in: .whitespacesAndNewlines)
-              await upsert(instance.setting("displayName", trimmed.isEmpty ? nil : .string(trimmed)))
-            }
-          }
-        }
-      }
-      if hasSetup || signInKey != nil || usageAccessSentence != nil {
-        SettingsSection("Account") {
-          if needsInstallRow, let live = row.live {
-            ProviderInstallSection(
-              model: model, instanceId: row.id, provider: live, enabled: enabled,
-              customBinary: !(instance["config"]?["binaryPath"]?.string ?? "").trimmingCharacters(in: .whitespaces).isEmpty)
-          }
-          if let signInKey, enteringKey || environment.contains(where: { $0["name"]?.string == signInKey.name }) {
-            ProviderSignInKeyRow(
-              model: model, key: signInKey, environment: environment,
-              onChange: { await upsert(instance.setting("environment", $0.isEmpty ? nil : .array($0))) }, onClose: { enteringKey = false })
-          } else {
-            setup
-            if let signInKey, row.live?["auth"]?["status"]?.string != "authenticated" {
-              SettingsRow(signInKey.label, description: signInKey.choice) { Button(signInKey.action) { enteringKey = true } }
-            }
-          }
-          if let usageAccessSentence {
-            SettingsToggleRow("Show in Usage", description: usageAccessSentence, isOn: Binding(
-              get: { instance["usageAccess"]?.string == "allowed" },
-              set: { on in Task { await upsert(instance.setting("usageAccess", on ? "allowed" : "denied")) } }))
-          }
-        }
-      }
-      if !row.known {
-        SettingsSection("Runtime") {
-          SettingsRow(
-            "Not supported",
-            description: (row.driver == "grok" ? row.live?["unavailableReason"]?.string : nil)
-              ?? "This provider uses \(row.driver), which this version of T3 Code doesn't include. Its settings are kept.")
-        }
-      } else if codexManaged {
-        FoldedSection(title: "Runtime") {
-          CodexManagedRuntimeFields(model: model, instanceId: row.id, provider: row.live)
-        }
-      } else if !fields.isEmpty {
-        SettingsSection("Launch settings") {
-          ForEach(fields) { field in runtimeRow(field, config: instance["config"]) }
-          if row.driver == "acpRegistry", instance["config"]?["source"]?.string == "local" {
-            CommandArgumentsEditor(args: (instance["config"]?["commandArgs"]?.array ?? []).compactMap(\.string)) { args in
-              let config = (row.instance["config"] ?? [:]).setting("commandArgs", .array(args.map(JSON.string)))
-              save(SettingsPatch.providerInstance("upsert", instanceId: row.id, instance: row.instance.setting("config", config)))
-            }
-          }
-        }
-      }
-      SettingsSection("Environment") {
-        ProviderEnvironmentEditor(model: model, environment: environment.filter { !dedicated.contains($0["name"]?.string ?? "") }) { generic in
-          let next = environment.filter { dedicated.contains($0["name"]?.string ?? "") } + generic
-          await upsert(instance.setting("environment", next.isEmpty ? nil : .array(next)))
-        }
-      }
-      if row.known {
-        SettingsSection("Models") {
-          ProviderModelsSection(model: model, instanceId: row.id, driver: row.driver)
-        }
-      }
-    }
-  }
-
-  private var codexManaged: Bool { row.driver == "codex" && row.instance["config"]?["setupMode"]?.string == "managed" }
-
-  private var needsInstallRow: Bool { !codexManaged && row.live?["setup"] != nil && row.driver != "acpRegistry" }
-
-  /// Managed Codex, then in-app sign-in.
-  private var hasSetup: Bool {
-    codexManaged || row.live?["setup"] != nil
-      || (row.live?["driver"]?.string == "acpRegistry" && row.live?["installed"]?.bool == true)
-  }
-
-  /// usageAccess.ts `usageAccessReadsSentence`; nil for a provider without usage T3 Code can read.
-  private var usageAccessSentence: String? { UsageAccess.sentence(row.driver) }
-
-  @ViewBuilder private var setup: some View {
-    let live = row.live
-    if codexManaged {
-      if live?["setup"]?["canAuthenticate"]?.bool == true || live?["setup"]?["canInstall"]?.bool == true {
-        CodexManagedSetup(model: model, instanceId: row.id, provider: live, enabled: row.enabled)
-      } else {
-        SettingsRow("ChatGPT account", description: "Preparing sign-in.")
-      }
-    } else if let live, live["setup"]?["canAuthenticate"]?.bool == true || (live["driver"]?.string == "acpRegistry" && live["installed"]?.bool == true) {
-      ProviderAuthSection(model: model, instanceId: row.id, provider: live)
-    }
-  }
-
-  @ViewBuilder private func status(enabled: Bool) -> some View {
-    let live = row.live
-    let summary = ProviderStatus.summary(live, enabled: enabled)
-    let dot = ProviderStatus.dot(ProviderStatus.key(live, enabled: enabled))
-    HStack(spacing: 6) {
-      if let dot { Circle().fill(dot).frame(width: 6, height: 6) }
-      if enabled, live?["auth"]?["status"]?.string == "authenticated", let email = live?["auth"]?["email"]?.string, !email.isEmpty {
-        Text("Signed in as")
-        RedactedEmail(value: email)
-        if let live, let label = ProviderStatus.authLabel(live) { Text("· \(label)") }
-      } else {
-        Text(summary.headline)
-      }
-      if let detail = summary.detail { Text("· \(detail)").lineLimit(2) }
-    }
-    .padding(.top, 2)
-  }
-
-  @ViewBuilder private func runtimeRow(_ field: ProviderDriver.Field, config: JSON?) -> some View {
-    let current = config?[field.key]?.string ?? ""
-    let reference = config?[field.key].flatMap { $0["reference"] == nil ? nil : $0 }
-    SettingsRow(field.title, description: field.description, stacked: field.options.isEmpty && !field.short) {
-      if !field.options.isEmpty {
-        let fallback = field.options.first?.value ?? ""
-        Picker(field.title, selection: Binding(
-          get: { current.isEmpty ? fallback : current },
-          set: { value in Task { await setConfig(field, value == fallback ? "" : value) } })
-        ) {
-          ForEach(field.options.indices, id: \.self) { Text(field.options[$0].label).tag(field.options[$0].value) }
-        }
-        .settingsPicker()
-      } else if field.secret {
-        SecretSourceField(
-          model: model, title: field.title, placeholder: field.placeholder, configured: !current.isEmpty, secret: reference,
-          commit: { await setConfig(field, $0) },
-          commitSecret: { await upsert(row.instance.setting("config", (row.instance["config"] ?? [:]).setting(field.key, $0))) })
-      } else {
-        SettingsTextField(value: current, placeholder: field.placeholder, width: field.short ? 160 : nil) { await setConfig(field, $0) }
-      }
-    }
-  }
-
-  private func setConfig(_ field: ProviderDriver.Field, _ value: String) async {
-    await upsert(row.instance.setting("config", ProviderDriver.config(row.instance["config"], setting: field, to: value)))
-  }
-
-  private func upsert(_ next: JSON) async {
-    await model.updateSettings(SettingsPatch.providerInstance("upsert", instanceId: row.id, instance: next))
-  }
-
-  private func save(_ payload: JSON) { Task { await model.updateSettings(payload) } }
-}
-
-/// ProviderEnvironmentSection: per-instance variables, sensitive by default.
-struct ProviderEnvironmentEditor: View {
-  let model: AppModel
-  let environment: [JSON]
-  let onChange: ([JSON]) async -> Void
-  @State private var rows: [Variable] = []
-
-  struct Variable: Identifiable, Equatable {
-    var id = UUID()
-    var name: String
-    var value: String
-    var sensitive: Bool
-    var redacted: Bool?
-    /// Read from a secret provider: `{provider, reference}`.
-    var secret: JSON?
-  }
-
-  var body: some View {
-    VStack(alignment: .leading, spacing: 0) {
-      SettingsRow("Environment variables", description: "Set each time this provider starts, for example an API key or a base URL.") {
-        Button {
-          rows.append(Variable(name: "", value: "", sensitive: true))
-        } label: {
-          Label("Add variable", icon: .plus).font(Theme.Text.xs)
-        }
-        .controlSize(.small)
-      }
-      if !rows.isEmpty {
-        VStack(alignment: .leading, spacing: 8) {
-          ForEach($rows) { $variable in
-            HStack(spacing: 6) {
-              SettingsTextField(value: variable.name, placeholder: "VARIABLE_NAME", width: 176, mono: true) {
-                variable.name = $0.trimmingCharacters(in: .whitespaces)
-                await publish()
-              }
-              Text("=").font(Theme.Text.xs).foregroundStyle(Theme.mutedForeground)
-              let store: (String) async -> Void = {
-                variable.value = $0
-                variable.redacted = false
-                variable.secret = nil
-                await publish()
-              }
-              if variable.sensitive {
-                SecretSourceField(
-                  model: model, title: variable.name.isEmpty ? "Value" : variable.name, placeholder: "value",
-                  configured: variable.redacted == true || !variable.value.isEmpty, secret: variable.secret, mono: true, clearable: false,
-                  commit: store,
-                  commitSecret: {
-                    variable.secret = $0
-                    variable.value = ""
-                    variable.redacted = nil
-                    await publish()
-                  })
-              } else {
-                SettingsTextField(value: variable.value, placeholder: "value", width: nil, mono: true, commit: store)
-              }
-              if variable.secret == nil {
-                SettingsIconButton(
-                  icon: variable.sensitive ? .lock : .lockOpen,
-                  label: variable.redacted == true
-                    ? "Saved as a secret. Enter a new value to make it plain text."
-                    : variable.sensitive ? "Secret. Click to make it plain text that stays visible."
-                    : "Plain text. Click to make it a secret that is hidden once saved."
-                ) {
-                  variable.sensitive.toggle()
-                  Task { await publish() }
-                }
-                .disabled(variable.redacted == true)
-              }
-              SettingsIconButton(icon: .x, label: "Remove environment variable", destructive: true) {
-                let id = variable.id
-                rows.removeAll { $0.id == id }
-                Task { await publish() }
-              }
-            }
-          }
-          if let problem = rows.first(where: { !$0.name.isEmpty && !ProviderEnvironment.isName($0.name) }) {
-            Text("\(problem.name) isn't a variable name. Use letters, digits and '_', and don't start with a digit. Changes are saved once it is fixed.")
-              .font(Theme.Text.xs).foregroundStyle(Theme.error)
-          }
-          if rows.contains(where: { $0.redacted == true }) {
-            Text("To rename a saved secret or make it plain text, enter its value again.")
-              .font(Theme.Text.xs).foregroundStyle(Theme.mutedForeground)
-          }
-        }
-        .padding(.horizontal, 16)
-        .padding(.bottom, 12)
-      }
-    }
-    .onAppear(perform: load)
-    .onChange(of: environment) { load() }
-  }
-
-  /// Server state wins; rows still waiting for a name stay. A row keeps its id
-  /// by name, so a save does not rebuild the field being edited.
-  private func load() {
-    let previous = rows
-    rows = environment.map { item in
-      let name = item["name"]?.string ?? ""
-      return Variable(
-        id: previous.first { !name.isEmpty && $0.name == name }?.id ?? UUID(),
-        name: name, value: item["value"]?.string ?? "", sensitive: item["sensitive"]?.bool ?? true,
-        redacted: item["valueRedacted"]?.bool, secret: item["secret"])
-    } + previous.filter { $0.name.isEmpty }
-  }
-
-  /// Publishes only when every named row is valid; blank rows wait for a name.
-  private func publish() async {
-    var out: [JSON] = []
-    for row in rows {
-      if row.name.isEmpty { continue }
-      guard ProviderEnvironment.isName(row.name) else { return }
-      out.append(
-        row.secret.map { ProviderEnvironment.variable(row.name, secret: $0) }
-          ?? ProviderEnvironment.variable(row.name, value: row.value, sensitive: row.sensitive, redacted: row.redacted))
-    }
-    await onChange(out)
-  }
-}
-
-/// Favorites, hidden models and custom models (ProviderModelsSection.tsx).
-struct ProviderModelsSection: View {
-  let model: AppModel
-  let instanceId: String
-  let driver: String
-  @State private var newModel = ""
-  @FocusState private var addingModel: Bool
-
-  var body: some View {
-    let provider = model.config["providers"]?.array?.first { $0["instanceId"]?.string == instanceId } ?? .null
-    let favorites = Set((model.serverSettings["favorites"]?.array ?? []).compactMap { favorite in
-      favorite["provider"]?.string == instanceId ? favorite["model"]?.string : nil
-    })
-    let hidden = Set((model.serverSettings["providerModelPreferences"]?[instanceId]?["hiddenModels"]?.array ?? []).compactMap(\.string))
-    let instance = model.serverSettings["providerInstances"]?[instanceId] ?? ["driver": .string(driver)]
-    let custom = Set((instance["config"]?["customModels"]?.array ?? []).compactMap { $0.string ?? $0["slug"]?.string })
-    Text("Model preferences and custom models are saved on the selected environment and shared across connected devices.")
-      .font(Theme.Text.xs).foregroundStyle(Theme.mutedForeground)
-      .padding(.horizontal, 16).padding(.vertical, 12)
-    ForEach(provider["models"]?.array ?? [], id: \.["slug"]?.string) { item in
-      let slug = item["slug"]?.string ?? ""
-      HStack(spacing: 6) {
-        Text(item["name"]?.string ?? slug).font(Theme.Text.sm)
-          .foregroundStyle(hidden.contains(slug) ? Theme.mutedForeground : Theme.foreground)
-        if custom.contains(slug) {
-          Text("Custom").font(Theme.Text.xs2).foregroundStyle(Theme.mutedForeground)
-        }
-        Spacer()
-        if custom.contains(slug) {
-          SettingsIconButton(icon: .trash2, label: "Remove custom model", destructive: true) {
-            save(SettingsPatch.customModels(instance: instance, instanceId: instanceId, remove: slug))
-          }
-        }
-        SettingsIconButton(icon: .star, filled: favorites.contains(slug), label: favorites.contains(slug) ? "Remove from favorites" : "Add to favorites") {
-          save(SettingsPatch.favorite(provider: instanceId, model: slug, !favorites.contains(slug)))
-        }
-        SettingsIconButton(icon: hidden.contains(slug) ? .eyeOff : .eye, label: hidden.contains(slug) ? "Show in the model picker" : "Hide from the model picker") {
-          save(SettingsPatch.hidden(provider: instanceId, model: slug, !hidden.contains(slug)))
-        }
-      }
-      .padding(.horizontal, 16)
-      .padding(.vertical, 6)
-    }
-    // Antigravity has no custom models (ProviderInstanceCard.tsx).
-    if driver != "antigravity" {
-      HStack(spacing: 6) {
-        // Bound directly, unlike SettingsTextField, so Add enables while typing.
-        TextField("", text: $newModel, prompt: Text("Custom model slug"))
-          .textFieldStyle(.plain)
-          .font(Theme.Text.mono)
-          .focused($addingModel)
-          .onSubmit(addCustom)
-          .padding(.horizontal, 10)
-          .padding(.vertical, 6)
-          .background(Theme.background, in: RoundedRectangle(cornerRadius: 8))
-          .overlay {
-            RoundedRectangle(cornerRadius: 8).strokeBorder(addingModel ? Theme.primary.opacity(0.6) : Theme.input, lineWidth: 1)
-          }
-        Button("Add", action: addCustom).controlSize(.small).disabled(newModel.trimmingCharacters(in: .whitespaces).isEmpty)
-      }
-      .padding(.horizontal, 16)
-      .padding(.vertical, 10)
-    }
-  }
-
-  private func addCustom() {
-    guard !newModel.trimmingCharacters(in: .whitespaces).isEmpty else { return }
-    let instance = model.serverSettings["providerInstances"]?[instanceId] ?? ["driver": .string(driver)]
-    save(SettingsPatch.customModels(instance: instance, instanceId: instanceId, add: newModel))
-    newModel = ""
-  }
-
-  private func save(_ payload: JSON) { Task { await model.updateSettings(payload) } }
-}
-
-/// An icon-only borderless button, for row-level actions.
-struct SettingsIconButton: View {
-  let icon: Lucide
-  var filled = false
-  let label: String
-  var destructive = false
-  let action: () -> Void
-
-  var body: some View {
-    Button(role: destructive ? .destructive : nil, action: action) {
-      Label { Text(label) } icon: { Image(lucide: icon, filled: filled) }
-    }
-      .labelStyle(.iconOnly)
-      .buttonStyle(.borderless)
-      .foregroundStyle(.secondary)
-      .frame(minWidth: 24, minHeight: 24)
-      .help(label)
-  }
-}
-
-/// A small bordered button with an optional symbol.
-struct SettingsGhostButton<Label: View>: View {
-  var icon: Lucide?
-  let action: () -> Void
-  @ViewBuilder let label: Label
-
-  var body: some View {
-    Button(action: action) {
-      HStack(spacing: 4) {
-        if let icon { Icon(icon, size: 14) }
-        label
-      }
-    }
-    .buttonStyle(.bordered)
-    .controlSize(.small)
-  }
-}
-
-extension SettingsGhostButton where Label == Text {
-  init(title: String, action: @escaping () -> Void) {
-    self.init(icon: nil, action: action) { Text(title) }
-  }
-}
-
-/// An instance's mark: a registry agent's icon for ACP Registry instances, with
-/// the accent color's initials badge when one is set.
-private struct ProviderInstanceMark: View {
-  let row: ProviderInstanceRow
-
-  var body: some View {
-    let config = row.instance["config"]
-    let registry = row.driver == "acpRegistry" && config?["source"]?.string != "local"
-    let agentId = config?["agentId"]?.string ?? ""
-    let icon = AcpRegistrySearch.officialIconURL(config?["registryIconUrl"]?.string)
-      ?? (agentId.wholeMatch(of: /[a-z0-9][a-z0-9._-]*/) != nil
-        ? URL(string: "https://cdn.agentclientprotocol.com/registry/v1/latest/\(agentId).svg") : nil)
-    Group {
-      if registry, let icon { AcpAgentIcon(url: icon) } else { ProviderMarkView(driver: row.driver) }
-    }
-    .overlay(alignment: .bottomTrailing) {
-      if let accent = SettingsPatch.normalizedAccentColor(row.instance["accentColor"]?.string) {
-        ProviderAccentBadge(name: row.name, hex: accent)
-      }
-    }
-  }
-}
-
-/// FoldedSettingsSection: a section that starts collapsed behind its title.
-private struct FoldedSection<Content: View>: View {
-  let title: String
-  @ViewBuilder let content: Content
-  @State private var open = false
-
-  var body: some View {
-    if open {
-      SettingsSection(title) { toggle } content: { content }
+    if problems.isEmpty {
+      WebToasts.show(
+        .success, done == 1 ? "Provider updated" : "\(done) providers updated",
+        description: "New sessions will use the updated \(done == 1 ? "provider" : "providers").", stacked: true)
     } else {
-      HStack { Text(title).font(.ui(.headline)).foregroundStyle(Theme.foreground); Spacer(); toggle }
-        .frame(minHeight: 28).padding(.horizontal, 16)
+      let title = done > 0 ? "\(problems.count) of \(done + problems.count) provider updates failed"
+        : problems.count == 1 ? "Provider update failed" : "Provider updates failed"
+      WebToasts.show(.error, title, description: problems.joined(separator: "\n"), stacked: true)
     }
   }
+}
 
-  private var toggle: some View {
-    SettingsIconButton(icon: open ? .chevronUp : .chevronDown, label: open ? "Hide \(title)" : "Show \(title)") { open.toggle() }
+/// `h-[min(48rem,calc(100dvh-16.5rem))] min-h-[28rem]`: the page shows 142 less than the window.
+private struct ProviderCardHeight: ViewModifier {
+  let fixed: Bool
+
+  func body(content: Content) -> some View {
+    if fixed {
+      content.containerRelativeFrame(.vertical, alignment: .topLeading) { height, _ in
+        min(Zoom.px(768), max(Zoom.px(448), height - Zoom.px(122)))
+      }
+    } else {
+      content
+    }
+  }
+}
+
+/// Whether an instance runs, for the selected project where there is one (`resolveProviderInstanceEnablement`).
+@MainActor struct ProviderEnablement {
+  let projectScoped: Bool
+  let overridden: Bool
+  let mixed: Bool
+  /// What the switch shows.
+  let switchedOn: Bool
+  /// On in some of a project's checkouts still runs there, so its status shows.
+  var enabled: Bool { switchedOn || mixed }
+
+  init(model: AppModel, row: ProviderInstanceRow, projectIds: [String]) {
+    projectScoped = !projectIds.isEmpty && model.capabilities["projectProviderInstanceOverrides"]?.bool == true
+    let own = projectScoped ? projectIds.map {
+      model.serverSettings["projectSettingsOverrides"]?[$0]?["providerInstances"]?[row.id]?["enabled"]?.bool
+    } : []
+    let values = Set(own.map { $0 ?? row.enabled })
+    overridden = own.contains { $0 != nil }
+    mixed = values.count > 1
+    switchedOn = mixed ? false : values.first ?? row.enabled
+  }
+}
+
+/// ProviderInstanceRow.tsx: the mark, name and version over the account's state.
+private struct ProviderListRow: View {
+  let row: ProviderInstanceRow
+  let enablement: ProviderEnablement
+  let selected: Bool
+  let dispatching: Bool
+  let select: () -> Void
+
+  var body: some View {
+    let enabled = enablement.enabled
+    let summary = ProviderStatus.summary(row.live, enabled: enabled)
+    let version = ProviderStatus.version(row.live, enabled: enabled, dispatching: dispatching)
+    // Next to a green dot, the plan alone says it is signed in.
+    let state = version.progress ?? summary.account ?? summary.headline
+    Button(action: select) {
+      HStack(spacing: Zoom.px(8)) {
+        ProviderInstanceMark(row: row).frame(width: Zoom.px(32)).opacity(enabled ? 1 : 0.5)
+        VStack(alignment: .leading, spacing: 0) {
+          HStack(spacing: Zoom.px(8)) {
+            Text(row.name).textStyle(.sm, .medium).foregroundStyle(enabled ? Theme.foreground : Theme.mutedForeground).lineLimit(1)
+            if let label = ProviderStatus.installedVersion(row.live) {
+              Text(label).textStyle(.xs).monospacedDigit().foregroundStyle(Theme.mutedForeground).lineLimit(1)
+                .frame(maxWidth: Zoom.px(96), alignment: .leading).fixedSize()
+                .padding(.top, Zoom.px(1))
+            }
+            if let notice = version.problem ?? version.advisory?.title {
+              let warns = version.problem != nil || version.isIncompatible
+              Icon(version.problem == nil && version.advisory?.checkFailed == true ? .info : .circleArrowUp, size: 14)
+                .foregroundStyle(warns ? Theme.warning : Theme.mutedForeground).accessibilityLabel(notice)
+            }
+          }
+          HStack(spacing: Zoom.px(6)) {
+            Circle().fill(ProviderStatus.tone(row.live, enabled: enabled)).frame(width: Zoom.px(6), height: Zoom.px(6))
+            Text(state).textStyle(.xs).foregroundStyle(Theme.mutedForeground).lineLimit(1)
+          }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+      }
+      .padding(.horizontal, Zoom.px(8)).padding(.vertical, Zoom.px(6))
+      .contentShape(rounded(Theme.Radius.lg))
+    }
+    .buttonStyle(ProviderListRowStyle(selected: selected))
+    .accessibilityAddTraits(selected ? .isSelected : [])
+  }
+}
+
+private struct ProviderListRowStyle: ButtonStyle {
+  let selected: Bool
+  @State private var hovering = false
+
+  func makeBody(configuration: Configuration) -> some View {
+    configuration.label
+      .background(Theme.foreground.opacity(selected ? 0.08 : hovering ? 0.04 : 0), in: rounded(Theme.Radius.lg))
+      .onHover { hovering = $0 }
+      .webPointer()
+  }
+}
+
+/// How the environment keeps its providers current.
+private struct ProvidersAdvancedSection: View {
+  let model: AppModel
+  let readOnly: Bool
+
+  var body: some View {
+    let settings = model.serverSettings
+    let locked = !SessionAccess.shared.allows("settings:write", on: model)
+    let seconds = SettingsPatch.intervalSeconds(settings, "providerHealthRefreshInterval")
+    let preset = SettingsPatch.presetSeconds(settings, "providerHealthRefreshInterval")
+    SettingsSection("Advanced") {
+      SettingsRow(
+        "Automatically update provider CLIs",
+        description: "Install newer provider CLIs when no agent is working. Needs provider update checks; pinned or manually installed CLIs are left alone."
+      ) {
+        WebSwitch(
+          isOn: Binding(
+            get: { settings["autoUpdateProviders"]?.bool ?? false },
+            set: { on in Task { await model.saveSettings(SettingsPatch.set("autoUpdateProviders", .bool(on))) } }),
+          label: "Automatically update provider CLIs"
+        )
+        .disabled(readOnly)
+      }
+      SettingsRow(
+        "Provider health check interval", description: "Refresh provider status, versions, and models in the background. Set to 0 to disable.",
+        reset: seconds == preset || locked ? nil : {
+          Task { await model.saveSettings(SettingsPatch.providerHealthInterval(seconds: preset)) }
+        }
+      ) {
+        IntervalSecondsField(label: "Provider health check interval in seconds", seconds: seconds) { seconds in
+          Task { await model.saveSettings(SettingsPatch.providerHealthInterval(seconds: seconds)) }
+        }
+        .disabled(locked)
+      }
+      .titleAccessory(
+        WebButton(icon: .info, label: "Background policy details", variant: .ghostMuted, size: .iconMicro, iconSize: 14) {}
+          .webTooltip(
+            "This interval is configured here, then the shared Background activity policy decides whether provider probes may run when the timer fires. Custom intervals appear as Advanced in Maintenance settings."
+          ))
+      CompactIdleThreadsRow(model: model)
+    }
+  }
+}
+
+/// `IntervalSecondsField`: saved once typing or stepping stops.
+struct IntervalSecondsField: View {
+  let label: String
+  let seconds: Int
+  let commit: (Int) -> Void
+  @State private var draft: Int?
+
+  var body: some View {
+    HStack(spacing: Zoom.px(8)) {
+      WebNumberField(label, value: Binding(get: { draft ?? seconds }, set: { draft = $0 }), in: 0...86_400, step: 30, size: .sm)
+        .frame(width: Zoom.px(128))
+      Text((draft ?? seconds) == 1 ? "second" : "seconds").textStyle(.xs).foregroundStyle(Theme.mutedForeground)
+    }
+    .task(id: draft) {
+      guard let draft, draft != seconds, (try? await Task.sleep(for: .milliseconds(600))) != nil else { return }
+      commit(draft)
+    }
+    .onChange(of: seconds) { draft = nil }
+  }
+}
+
+/// When an idle Claude thread is compacted. A server from before modes has only the on/off switch.
+private struct CompactIdleThreadsRow: View {
+  let model: AppModel
+
+  var body: some View {
+    let settings = model.serverSettings
+    let mode = SettingsPatch.idleCompactionMode(settings)
+    let save = { (mode: String) in
+      _ = Task { await model.saveSettings(SettingsPatch.idleCompaction(mode, settings: settings)) }
+    }
+    SettingsRow(
+      "Compact idle threads",
+      description: "When to compact an idle Claude thread over 200,000 tokens: after you return, just before its prompt cache expires, or never. Each Claude provider can override this.",
+      reset: mode == "onReturn" ? nil : { save("onReturn") }
+    ) {
+      WebSelect(
+        "Compact idle threads", selection: Binding(get: { mode }, set: { save($0) }),
+        options: [
+          WebOption("onReturn", "When you return"), WebOption("beforeCacheExpires", "Before the cache expires (beta)"),
+          WebOption("off", "Never", disabled: !SettingsPatch.hasIdleCompactionModes(settings)),
+        ], size: .sm, fill: true, align: .end
+      )
+      .frame(width: Zoom.px(224))
+    }
+    .settingsLock(SessionAccess.shared.allows("settings:write", on: model) ? nil : "This connection lacks permission to change settings on \(model.label).")
   }
 }

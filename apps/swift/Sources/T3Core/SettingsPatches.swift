@@ -37,11 +37,6 @@ public enum SettingsPatch {
   /// else the base profile's preset. Settings saved before profiles existed
   /// keep their top-level value.
   public static func intervalSeconds(_ settings: JSON, _ key: String) -> Int {
-    let presets: [String: [String: Int]] = [
-      "performance": ["automaticGitFetchInterval": 15, "providerHealthRefreshInterval": 60],
-      "balanced": ["automaticGitFetchInterval": 30, "providerHealthRefreshInterval": 300],
-      "battery-saver": ["automaticGitFetchInterval": 0, "providerHealthRefreshInterval": 900],
-    ]
     let activity = settings["backgroundActivity"]
     let profile = activity?["profile"]?.string ?? "balanced"
     let overrides = activity?["overrides"]?.object ?? [:]
@@ -52,7 +47,23 @@ public enum SettingsPatch {
     }
     let base = profile == "custom" ? activity?["baseProfile"]?.string ?? "balanced" : profile
     if profile == "custom", let override = overrides[key]?.number { return Int(override / 1000) }
-    return presets[base]?[key] ?? presets["balanced"]![key]!
+    return presetSeconds(profile: base, key)
+  }
+
+  /// The interval without an override of its own.
+  public static func presetSeconds(_ settings: JSON, _ key: String) -> Int {
+    let activity = settings["backgroundActivity"]
+    let profile = activity?["profile"]?.string ?? "balanced"
+    return presetSeconds(profile: profile == "custom" ? activity?["baseProfile"]?.string ?? "balanced" : profile, key)
+  }
+
+  private static func presetSeconds(profile: String, _ key: String) -> Int {
+    let presets: [String: [String: Int]] = [
+      "performance": ["automaticGitFetchInterval": 15, "providerHealthRefreshInterval": 60],
+      "balanced": ["automaticGitFetchInterval": 30, "providerHealthRefreshInterval": 300],
+      "battery-saver": ["automaticGitFetchInterval": 0, "providerHealthRefreshInterval": 900],
+    ]
+    return presets[profile]?[key] ?? presets["balanced"]![key]!
   }
 
   /// Options are cleared because they belong to the previous model.
@@ -110,29 +121,18 @@ public enum SettingsPatch {
     set("setModelFavorites", [["provider": .string(provider), "model": .string(model), "favorite": .bool(favorite)]])
   }
 
-  public static func hidden(provider: String, model: String, _ hidden: Bool) -> JSON {
-    set("setModelsHidden", [["provider": .string(provider), "model": .string(model), "hidden": .bool(hidden)]])
+  /// The models to leave out of the picker, or to show there again.
+  public static func hidden(provider: String, models: [String], _ hidden: Bool) -> JSON {
+    set("setModelsHidden", .array(models.map { ["provider": .string(provider), "model": .string($0), "hidden": .bool(hidden)] }))
   }
 
-  /// An instance upsert with `config.customModels` changed. Entries are slugs
-  /// or `{slug, name?, capabilities?}`; a new one is a bare slug.
-  public static func customModels(instance: JSON, instanceId: String, add: String? = nil, remove: String? = nil) -> JSON {
-    let config = instance["config"] ?? .object([:])
-    var models = (config["customModels"]?.array ?? []).filter { entry in
-      (entry.string ?? entry["slug"]?.string) != remove
-    }
-    if let add = add.map(trimmed), !add.isEmpty,
-      !models.contains(where: { ($0.string ?? $0["slug"]?.string) == add })
-    {
-      models.append(.string(add))
-    }
-    return [
-      "patch": [:],
-      "providerInstanceMutation": [
-        "operation": "upsert", "instanceId": .string(instanceId),
-        "instance": instance.setting("config", config.setting("customModels", .array(models))),
-      ],
-    ]
+  public static func modelOrder(provider: String, _ models: [String]) -> JSON {
+    set("setProviderModelOrder", ["provider": .string(provider), "modelOrder": .array(models.map(JSON.string))])
+  }
+
+  /// An instance with its whole list of custom models: slugs, or `{slug, name?, capabilities?}`.
+  public static func withCustomModels(_ instance: JSON, _ models: [JSON]) -> JSON {
+    instance.setting("config", (instance["config"] ?? [:]).setting("customModels", .array(models)))
   }
 
   /// A `ProviderInstanceMutation`: `create` / `upsert` send the whole instance, `remove` none.
@@ -191,10 +191,16 @@ public enum SettingsPatch {
       projectOverride(current: ["defaultThreadEnvMode": "worktree"], projectId: "p1", key: "defaultModelSelection", value: codex),
       projectOverride(current: ["defaultThreadEnvMode": "worktree"], projectId: "p1", key: "defaultThreadEnvMode", value: nil),
       observability(traces: "http://localhost:4318/v1/traces", metrics: "", logs: ""),
-      favorite(provider: "codex", model: "gpt-5", true), hidden(provider: "codex", model: "gpt-4", true),
-      customModels(instance: ["driver": "codex", "config": ["customModels": ["old", ["slug": "named", "name": "Named"]]]],
-        instanceId: "codex", add: "my-model", remove: "old"),
-      customModels(instance: ["driver": "claudeAgent"], instanceId: "claudeAgent", add: "claude-x"),
+      favorite(provider: "codex", model: "gpt-5", true), hidden(provider: "codex", models: ["gpt-4"], true),
+      hidden(provider: "codex", models: ["gpt-4", "gpt-5"], false), modelOrder(provider: "codex", ["gpt-5", "gpt-4"]),
+      providerInstance(
+        "upsert", instanceId: "codex",
+        instance: withCustomModels(
+          ["driver": "codex", "config": ["customModels": ["old"]]],
+          [
+            "my-model", ["slug": "named", "name": "Named"],
+            ["slug": "effort", "capabilities": ["optionDescriptors": [["id": "fastMode", "label": "Fast Mode", "type": "boolean"]]]],
+          ])),
       providerInstance("upsert", instanceId: "codex", instance: [
         "driver": "codex", "enabled": false, "displayName": "Work",
         "config": ["binaryPath": "/opt/codex", "launchArgs": "--verbose"],
@@ -210,7 +216,7 @@ public enum SettingsPatch {
       providerInstance("remove", instanceId: "codex_personal"),
       projectProviderEnabled(current: ["p1": ["defaultThreadEnvMode": "worktree"]], projectIds: ["p1", "p2"], instanceId: "codex", enabled: false),
       projectProviderEnabled(current: ["p1": ["providerInstances": ["codex": ["enabled": false]]]], projectIds: ["p1"], instanceId: "codex", enabled: nil),
-    ] + providerSetupCatalog + moreCatalog
+    ] + providerSetupCatalog + serviceCatalog + moreCatalog
   }
 }
 
@@ -238,25 +244,8 @@ extension SettingsPatch {
     ])
   }
 
-  /// AddUsageLimitSourceDialog.tsx `sourceIdFromUrl`: the host (with port),
-  /// dots and dashes kept, anything else folded to a dash.
-  public static func usageLimitSourceId(url: String) -> String {
-    var host = url
-    if let components = URLComponents(string: url), let name = components.host, !name.isEmpty {
-      host = name + (components.port.map { ":\($0)" } ?? "")
-    }
-    let slug = host.lowercased().replacing(/[^a-z0-9.-]+/, with: "-").trimmingCharacters(in: CharacterSet(charactersIn: "-"))
-    return "cliproxy-\(slug.isEmpty ? "hub" : slug)"
-  }
-
   /// `usageLimitSources` patches merge per entry on the server; `null` removes one.
-  public static func usageLimitSource(url: String, managementKey: String, label: String) -> JSON {
-    var source: [String: JSON] = [
-      "kind": "cliproxy", "url": .string(trimmed(url)), "managementKey": .string(trimmed(managementKey)), "enabled": true,
-    ]
-    if !trimmed(label).isEmpty { source["label"] = .string(trimmed(label)) }
-    return set("usageLimitSources", [usageLimitSourceId(url: trimmed(url)): .object(source)])
-  }
+  public static func usageLimitSource(id: String, _ source: JSON) -> JSON { set("usageLimitSources", [id: source]) }
 
   public static func removeUsageLimitSource(_ id: String) -> JSON { set("usageLimitSources", [id: .null]) }
 
@@ -272,9 +261,6 @@ extension SettingsPatch {
       ]),
       providerInstance("create", instanceId: "acpRegistry_local_acp", instance: acp.setting(
         "config", ["source": "local", "commandPath": "dsh", "commandArgs": ["--profile", "acp"]])),
-      usageLimitSource(url: " https://hub.example.ts.net:8318 ", managementKey: "secret", label: ""),
-      usageLimitSource(url: "https://hub.example.ts.net", managementKey: "secret", label: "Team hub"),
-      removeUsageLimitSource("cliproxy-hub.example.ts.net-8318"),
     ]
   }
 }

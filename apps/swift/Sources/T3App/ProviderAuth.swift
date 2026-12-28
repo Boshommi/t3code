@@ -46,6 +46,13 @@ final class ProviderSetupFeed {
   var authFailed = false
   var install: JSON?
   var installFailed = false
+  /// Goes up when a failed read should start over.
+  private(set) var attempt = 0
+
+  var phase: String? { auth?["phase"]?.string }
+  var signingIn: Bool { ["starting", "waiting", "verifying"].contains(phase ?? "") }
+
+  func retry() { attempt += 1 }
 
   func followAuth(_ model: AppModel, instanceId: String) async {
     guard let connection = model.viewConnection else { return }
@@ -72,18 +79,28 @@ final class ProviderSetupFeed {
   }
 }
 
+extension View {
+  func followsSetup(_ feed: ProviderSetupFeed, _ model: AppModel, _ instanceId: String, auth: Bool = true, install: Bool = true) -> some View {
+    let id = "\(model.key) \(instanceId) \(feed.attempt)"
+    return task(id: id) { if auth { await feed.followAuth(model, instanceId: instanceId) } }
+      .task(id: id) { if install { await feed.followInstall(model, instanceId: instanceId) } }
+  }
+}
+
 /// One in-flight setup command at a time, with its error (the web's `run`).
 @MainActor @Observable
 final class SetupRunner {
-  var pending = false
+  /// Names the command under way, for the button that shows it.
+  private(set) var action: String?
   var error: String?
+  var pending: Bool { action != nil }
 
   @discardableResult
-  func run(_ fallback: String, _ work: () async throws -> Void) async -> Bool {
+  func run(_ fallback: String, action: String = "", _ work: () async throws -> Void) async -> Bool {
     guard !pending else { return false }
-    pending = true
+    self.action = action
     error = nil
-    defer { pending = false }
+    defer { self.action = nil }
     do {
       try await work()
       return true
@@ -94,204 +111,273 @@ final class SetupRunner {
   }
 }
 
-/// The Setup section's "Account" row (ProviderAuthenticationSection.tsx).
+/// What a sign-in needs to know about a provider and its flow (providerSignIn.ts).
+struct ProviderAccount {
+  let provider: JSON
+  let auth: JSON?
+
+  var driver: String { provider["driver"]?.string ?? "" }
+  var name: String { provider["displayName"]?.string ?? ProviderDriver.label(driver) ?? driver }
+  private var program: String { driver == "acpRegistry" ? name : ProviderDriver.label(driver) ?? driver }
+  var status: String? { provider["auth"]?["status"]?.string }
+  var phase: String? { auth?["phase"]?.string }
+  var active: Bool { ["starting", "waiting", "verifying"].contains(phase ?? "") }
+  var signedIn: Bool { status == "authenticated" || (status == "unknown" && phase == "succeeded") }
+  var canAuthenticate: Bool { provider["setup"]?["canAuthenticate"]?.bool != false }
+  var canStart: Bool { provider["enabled"]?.bool == true && provider["installed"]?.bool == true }
+  var usesCredentials: Bool {
+    driver == "antigravity" && ["gemini-api-key", "agent-platform"].contains(provider["auth"]?["type"]?.string ?? "")
+  }
+  var discovering: Bool { driver == "acpRegistry" && !active && !signedIn && auth?["methods"]?.array == nil }
+  /// T3 Code has no way to sign it in, so that takes the provider's own tools.
+  var outsideApp: Bool {
+    !active && !signedIn && (!canAuthenticate || (driver == "acpRegistry" && auth?["methods"]?.array?.isEmpty == true))
+  }
+
+  /// `isProviderSnapshotHealthy`: a warning still offers the models of sub-providers without a problem of their own.
+  var healthy: Bool {
+    guard provider["status"]?.string == "warning" else { return provider["status"]?.string == "ready" }
+    let usable = Set((provider["subProviders"]?.array ?? []).filter { $0["unavailableReason"]?.string == nil }.compactMap { $0["name"]?.string })
+    return (provider["models"]?.array ?? []).contains { $0["subProvider"]?.string.map(usable.contains) == true }
+  }
+
+  /// Not for an agent that works and that T3 Code can't sign in, such as a local one without accounts.
+  var hasContent: Bool {
+    (!outsideApp && !discovering) || (provider["enabled"]?.bool == true && (status == "unauthenticated" || !healthy))
+  }
+
+  /// `signInChoices`: with saved ChatGPT accounts, one of them or a different one; without, only ChatGPT.
+  var methods: [JSON] {
+    let methods = auth?["methods"]?.array ?? []
+    let ids = methods.compactMap { $0["id"]?.string }
+    guard ids.contains("chatgpt") else { return methods }
+    let saved = ids.contains { $0.hasPrefix("chatgpt-profile:") }
+    return methods.filter { ($0["id"]?.string ?? "") != (saved ? "chatgpt" : "chatgpt-change-account") }
+  }
+
+  /// `providerSignOutBlocked`.
+  var signOutBlocked: String? {
+    driver == "githubCopilot" && status == "authenticated" && provider["auth"]?["canLogout"]?.bool == false && canAuthenticate
+      ? "Copilot is using your GitHub CLI login, so you can't sign out here. Use Switch account to give Copilot its own login." : nil
+  }
+
+  /// `providerAccountStatus`; `place` names the environment where the page could mean several.
+  func summary(discovering: Bool = false, checking: Bool = false, place: String?) -> String {
+    if signedIn { return "Signed in." }
+    if provider["enabled"]?.bool != true { return "Turn on \(name) to sign in." }
+    if checking || ProviderStatus.checkPending(provider) { return "Checking \(name)…" }
+    if discovering { return "Checking how to sign in…" }
+    if outsideApp {
+      return status == "unauthenticated" ? "Sign in to \(name) outside T3 Code." : "If \(name) needs an account, sign in outside T3 Code."
+    }
+    if provider["installed"]?.bool != true { return "Install \(program) to sign in." }
+    if status == "unknown" { return "T3 Code can't tell whether you're signed in." }
+    if usesCredentials { return "Not connected." }
+    return place.map { "Sign in to use it on \($0)." } ?? "Sign in to use it here."
+  }
+}
+
+/// ProviderAuthenticationSection.tsx: the account row of a provider's page.
 struct ProviderAuthSection: View {
   let model: AppModel
   let instanceId: String
   let provider: JSON
-  @State private var feed = ProviderSetupFeed()
+  let feed: ProviderSetupFeed
+  /// Offers a key in place of an account.
+  var signInKey: (key: ProviderDefinition.SignInKey, use: () -> Void)?
   @State private var runner = SetupRunner()
-  @State private var methodId = ""
   @State private var values: [String: String] = [:]
   @State private var draftId = ""
   @State private var terminalInput = ""
-  @State private var confirmingSignOut = false
+  @Environment(\.settingsScope) private var scope
 
+  private static let failure = "Provider sign-in failed. Try again."
+
+  private var account: ProviderAccount { ProviderAccount(provider: provider, auth: feed.auth) }
   private var auth: JSON? { feed.auth }
   private var interaction: JSON? { auth?["interaction"].flatMap { $0.isNull ? nil : $0 } }
-  private var phase: String? { auth?["phase"]?.string }
-  private var active: Bool { ["starting", "waiting", "verifying"].contains(phase ?? "") }
-  private var authStatus: String? { provider["auth"]?["status"]?.string }
-  private var signedIn: Bool { authStatus == "authenticated" || (authStatus == "unknown" && phase == "succeeded") }
-  private var methods: [JSON]? { auth?["methods"]?.array }
-  private var isDiscovering: Bool {
-    provider["driver"]?.string == "acpRegistry" && !active && !signedIn && !feed.authFailed && methods == nil
-  }
-  private var needsExternalSetup: Bool {
-    !active && !signedIn
-      && (provider["setup"]?["canAuthenticate"]?.bool == false
-        || (provider["driver"]?.string == "acpRegistry" && methods?.isEmpty == true))
-  }
+  private var kind: String? { interaction?["type"]?.string }
+  private var discovering: Bool { !feed.authFailed && account.discovering }
   private var url: String? {
-    let type = interaction?["type"]?.string
-    return type == "browser" || type == "deviceCode" ? interaction?["url"]?.string : auth?["authorizationUrl"]?.string
+    kind == "browser" || kind == "deviceCode" ? interaction?["url"]?.string : auth?["authorizationUrl"]?.string
   }
-  private var disabled: Bool { runner.pending || feed.authFailed || isDiscovering }
+  private var disabled: Bool { runner.pending || feed.authFailed || discovering }
   private var currentDraft: String { "\(auth?["flowId"]?.string ?? ""):\(interaction?["id"]?.string ?? "")" }
-  private var acceptsCallback: Bool {
-    guard url != nil else { return false }
-    guard let interaction else { return true }
-    return interaction["type"]?.string == "browser" && interaction["acceptsCallback"]?.bool == true
+  private var acceptsCallback: Bool { url != nil && (interaction == nil || (kind == "browser" && interaction?["acceptsCallback"]?.bool == true)) }
+  /// Named only where the page could mean another environment.
+  private var place: String? { (scope?.state.environments.count ?? 1) > 1 ? model.label : nil }
+  private var waitsForBrowser: Bool {
+    account.active && account.phase == "waiting" && (auth?["authorizationUrl"]?.string != nil || kind == "browser" || kind == "deviceCode")
   }
+  private var keyMethod: JSON? { account.methods.count == 2 ? account.methods.first { $0["id"]?.string == "apiKey" } : nil }
 
-  private var accountDescription: String {
-    if active {
-      if phase == "starting" { return "Starting sign-in…" }
-      if phase == "verifying" { return "Checking your account…" }
-      switch interaction?["type"]?.string {
-      case "terminal": return "Complete sign-in in the terminal below."
-      case "credentials": return "Enter your credentials below."
-      default: return "Finish signing in in your browser."
+  private var description: String {
+    let account = account
+    let credentials = account.usesCredentials
+    guard account.active else {
+      if account.canStart, account.status == "unauthenticated", place == nil || account.outsideApp {
+        if keyMethod != nil { return "Sign in, or use an API key." }
+        if let signInKey { return signInKey.key.choice }
       }
+      return account.summary(discovering: discovering, checking: feed.install?["phase"]?.string == "succeeded" && provider["installed"]?.bool != true, place: place)
     }
-    if signedIn { return "Signed in." }
-    if isDiscovering { return "Discovering sign-in methods…" }
-    if needsExternalSetup { return "No in-app sign-in advertised. Follow the provider's docs to finish setup." }
-    return "Sign in on \(model.label)."
+    if account.phase == "starting" { return auth?["message"]?.string ?? (credentials ? "Connecting…" : "Starting sign-in…") }
+    if waitsForBrowser { return "Waiting for you to finish in your browser…" }
+    if interaction == nil, let message = auth?["message"]?.string { return message }
+    if account.phase == "verifying" { return credentials ? "Checking credentials and loading models…" : "Checking your account…" }
+    return switch kind {
+    case "terminal": "Complete sign-in in the terminal below."
+    case "credentials": "Enter your credentials below."
+    default: "Choose how to save your sign-in below."
+    }
   }
 
   var body: some View {
-    VStack(alignment: .leading, spacing: 0) {
-      SettingsRow("Account", status: { status }) { controls }
-      details
-    }
-    .task(id: instanceId) { await feed.followAuth(model, instanceId: instanceId) }
-    .alert("Sign out?", isPresented: $confirmingSignOut) {
-      Button("Cancel", role: .cancel) {}
-      Button("Sign out", role: .destructive) {
-        Task { await runner.run("Provider sign-in failed. Try again.") { _ = try await model.setupCall("provider.auth.logout", ProviderSetupPayload.instance(instanceId)) } }
+    let account = account
+    let problem = runner.error ?? (feed.authFailed ? "Could not read sign-in status. Reconnect and try again." : nil)
+      ?? (account.phase == "failed" ? auth?["message"]?.string : nil)
+    Group {
+      if account.hasContent || runner.error != nil {
+        VStack(alignment: .leading, spacing: 0) {
+          SettingsRow("Account", status: {
+            let email = provider["auth"]?["email"]?.string.map(SettingsPatch.trimmed) ?? ""
+            if account.signedIn, !account.active, !email.isEmpty {
+              AccountEmailLine(lead: "Signed in as", email: email)
+            } else {
+              SignInStatus(description, busy: account.active && (account.phase != "waiting" || waitsForBrowser))
+            }
+            if let problem { FieldProblem(problem) }
+          }) { controls }
+          details
+        }
       }
-    } message: {
-      Text(
-        "Sign out of \(provider["displayName"]?.string ?? provider["driver"]?.string ?? instanceId) on \(model.label)? This stops running threads that share this sign-in. Thread history is kept."
-      )
     }
-  }
-
-  @ViewBuilder private var status: some View {
-    let email = provider["auth"]?["email"]?.string?.trimmingCharacters(in: .whitespaces) ?? ""
-    if signedIn && !active && !email.isEmpty {
-      HStack(spacing: 4) {
-        Text("Signed in as")
-        RedactedEmail(value: email)
-      }
-    } else {
-      Text(accountDescription)
-    }
-    if phase == "failed", let message = auth?["message"]?.string {
-      Text(message).fixedSize(horizontal: false, vertical: true)
-    }
+    .toastsWhenFinished(running: account.active, succeeded: account.phase == "succeeded", "Signed in to \(account.name)")
   }
 
   @ViewBuilder private var controls: some View {
-    if !active, let methods, methods.count > 1 {
-      let known = methods.contains { $0["id"]?.string == methodId }
-      Picker("Sign-in method", selection: Binding(get: { known ? methodId : "" }, set: { methodId = $0 })) {
-        Text("Provider default").tag("")
-        ForEach(methods.indices, id: \.self) { index in
-          Text(methods[index]["name"]?.string ?? "").tag(methods[index]["id"]?.string ?? "")
-        }
+    let account = account
+    if feed.authFailed {
+      WebButton("Retry", variant: .outline, size: .sm) { feed.retry() }
+    } else if account.active {
+      activeControls
+    } else if account.outsideApp {
+      if let docs = provider["setup"]?["documentationUrl"]?.string {
+        WebButton("Open docs", trailingIcon: .externalLink, variant: .outline, size: .sm) { openExternal(docs) }
       }
-      .settingsPicker()
-      .disabled(disabled)
+    } else if account.signedIn {
+      accountMenu
+    } else if account.canAuthenticate {
+      if let method = keyMethod {
+        WebButton("Use API key", variant: .outline, size: .sm) { start(method["id"]?.string) }.disabled(disabled || !account.canStart)
+      } else if let signInKey {
+        WebButton(signInKey.key.action, variant: .outline, size: .sm, action: signInKey.use)
+      }
+      StartSignInButton(
+        label: account.phase == "failed" ? (account.usesCredentials ? "Retry connection" : "Retry sign-in") : account.usesCredentials ? "Connect" : "Sign in",
+        methods: account.methods.filter { $0 != keyMethod },
+        primary: account.canStart && (account.status == "unauthenticated" || !account.healthy), pending: runner.action == "start", start: start
+      )
+      .disabled(disabled || !account.canStart || auth == nil)
     }
+  }
+
+  private var accountMenu: some View {
+    let account = account
+    let canSignOut = provider["auth"]?["canLogout"]?.bool ?? provider["setup"]?["canAuthenticate"]?.bool ?? false
+    return ProviderAccountMenu(
+      switchLabel: account.canAuthenticate && account.canStart ? (account.usesCredentials ? "Reconnect" : "Switch account") : nil,
+      methods: account.methods, signInKey: signInKey, pending: ["start", "signOut"].contains(runner.action ?? ""),
+      disabled: disabled || auth == nil, signOutBlocked: account.signOutBlocked, onSwitch: { start($0) }, onSignOut: canSignOut ? { signOut() } : nil)
+  }
+
+  @ViewBuilder private var activeControls: some View {
     if let url {
-      Button("Open browser") { Task { await openBrowser(url) } }.disabled(disabled)
-      SettingsIconButton(icon: .copy, label: "Copy sign-in link") {
-        copyToPasteboard(url)
+      WebButton("Open sign-in page", trailingIcon: .externalLink, size: .sm, loading: runner.action == "open") { Task { await openBrowser(url) } }
+        .disabled(disabled)
+      CopySignInLinkButton(url: url) {
         // The link only works once consent is recorded.
-        if interaction?["type"]?.string == "browser", interaction?["requiresConsent"]?.bool == true {
-          Task { _ = await send(["type": "browser", "action": "accept"]) }
-        }
+        if kind == "browser", interaction?["requiresConsent"]?.bool == true { Task { await send(["type": "browser", "action": "accept"]) } }
       }
       .disabled(disabled)
     }
-    if needsExternalSetup, let docs = provider["setup"]?["documentationUrl"]?.string {
-      Button("Open docs") { openExternal(docs) }
-    } else if active, let flowId = auth?["flowId"]?.string {
-      Button("Cancel") {
-        Task { await runner.run("Provider sign-in failed. Try again.") { _ = try await model.setupCall("provider.auth.cancel", ProviderSetupPayload.authCancel(instanceId: instanceId, flowId: flowId)) } }
+    if let flowId = auth?["flowId"]?.string {
+      WebButton("Cancel", variant: .ghost, size: .sm, loading: runner.action == "cancel") {
+        run("cancel") { try await model.setupCall("provider.auth.cancel", ProviderSetupPayload.authCancel(instanceId: instanceId, flowId: flowId)) }
       }
-      .buttonStyle(.borderless)
-      .disabled(disabled)
-    } else if !active && !needsExternalSetup && provider["setup"]?["canAuthenticate"]?.bool != false {
-      Button(signedIn ? "Change account" : phase == "failed" || phase == "cancelled" ? "Retry sign-in" : "Sign in") {
-        Task { await start() }
-      }
-      .disabled(disabled || provider["enabled"]?.bool == false || provider["installed"]?.bool == false || auth == nil)
-    }
-    if !active && signedIn && (provider["auth"]?["canLogout"]?.bool ?? provider["setup"]?["canAuthenticate"]?.bool ?? false) {
-      Button("Sign out") { confirmingSignOut = true }
-        .buttonStyle(.borderless)
-        .disabled(disabled || auth == nil)
+      .accessibilityLabel("Cancel sign-in").disabled(disabled)
     }
   }
 
   @ViewBuilder private var details: some View {
-    let type = interaction?["type"]?.string
     let fieldValues = draftId == currentDraft ? values : [:]
-    VStack(alignment: .leading, spacing: 8) {
-      if type == "deviceCode", let code = interaction?["userCode"]?.string {
-        HStack(spacing: 4) {
-          Text("Enter code").foregroundStyle(Theme.mutedForeground)
-          Text(code).font(Theme.Text.mono).foregroundStyle(Theme.foreground).textSelection(.enabled)
-          Text("in your browser.").foregroundStyle(Theme.mutedForeground)
-        }
-        .font(Theme.Text.sm)
-      }
-      if type == "terminal" { terminal }
-      if type == "credentials" {
-        ForEach(interaction?["fields"]?.array ?? [], id: \.["name"]?.string) { field in
-          let name = field["name"]?.string ?? ""
-          VStack(alignment: .leading, spacing: 4) {
-            Text(field["label"]?.string ?? name).font(Theme.Text.sm)
-            draftField(name, secret: field["secret"]?.bool == true, values: fieldValues)
+    if ["deviceCode", "terminal", "credentials", "plaintextStorage"].contains(kind ?? "") || acceptsCallback {
+      VStack(alignment: .leading, spacing: Zoom.px(8)) {
+        if kind == "deviceCode", let code = interaction?["userCode"]?.string {
+          HStack(spacing: Zoom.px(4)) {
+            Text("Enter code")
+            Text(code).textStyle(.sm, mono: true).foregroundStyle(Theme.foreground).textSelection(.enabled)
+            Text("in your browser.")
           }
+          .textStyle(.sm).foregroundStyle(Theme.mutedForeground)
         }
-        Button("Connect") {
-          Task { if await send(["type": "credentials", "values": .object(fieldValues.mapValues(JSON.string))]) { values = [:] } }
-        }
-        .disabled(disabled)
-      }
-      if acceptsCallback, let flowId = auth?["flowId"]?.string {
-        Text("If the final localhost page does not load, paste its full URL here.").font(Theme.Text.sm)
-        draftField("callback", secret: false, values: fieldValues)
-        let callback = fieldValues["callback"]?.trimmingCharacters(in: .whitespaces) ?? ""
-        Button("Continue") {
-          Task {
-            let sent = await runner.run("Provider sign-in failed. Try again.") {
-              _ = try await model.setupCall(
-                "provider.auth.complete",
-                ProviderSetupPayload.authComplete(instanceId: instanceId, flowId: flowId, callbackUrl: callback))
+        if kind == "terminal" { terminal }
+        if kind == "credentials" {
+          ForEach(interaction?["fields"]?.array ?? [], id: \.["name"]?.string) { field in
+            let name = field["name"]?.string ?? ""
+            VStack(alignment: .leading, spacing: Zoom.px(4)) {
+              Text(field["label"]?.string ?? name).textStyle(.sm)
+              draftField(name, secret: field["secret"]?.bool == true, values: fieldValues)
             }
-            if sent { values = [:] }
           }
+          WebButton("Connect", size: .sm, loading: runner.action == "respond") {
+            Task { if await send(["type": "credentials", "values": .object(fieldValues.mapValues(JSON.string))]) { values = [:] } }
+          }
+          .disabled(disabled)
         }
-        .disabled(disabled || callback.isEmpty)
+        if kind == "plaintextStorage" {
+          Text("\(account.name) found no system keychain on \(model.label). It can save your sign-in in a file there without encryption. Anyone who can read your files could use it.")
+            .textStyle(.sm).foregroundStyle(Theme.mutedForeground)
+          HStack(spacing: Zoom.px(8)) {
+            WebButton("Save without encryption", variant: .outline, size: .sm) { Task { await send(["type": "plaintextStorage", "allow": true]) } }
+            WebButton("Don't save", variant: .ghost, size: .sm) { Task { await send(["type": "plaintextStorage", "allow": false]) } }
+          }
+          .disabled(disabled)
+        }
+        if acceptsCallback, let flowId = auth?["flowId"]?.string {
+          let claude = account.driver == "claudeAgent"
+          Text(claude ? "Paste the code" : "If the final localhost page does not load, paste its full URL here.").textStyle(.sm)
+          draftField("callback", secret: claude, values: fieldValues)
+          let callback = SettingsPatch.trimmed(fieldValues["callback"] ?? "")
+          WebButton("Continue", variant: .outline, size: .sm, loading: runner.action == "callback") {
+            Task {
+              let sent = await runner.run(Self.failure, action: "callback") {
+                _ = try await model.setupCall(
+                  "provider.auth.complete", ProviderSetupPayload.authComplete(instanceId: instanceId, flowId: flowId, callbackUrl: callback))
+              }
+              if sent { values = [:] }
+            }
+          }
+          .disabled(disabled || callback.isEmpty)
+        }
       }
-      if let error = runner.error ?? (feed.authFailed ? "Could not read sign-in status. Reconnect and try again." : nil) {
-        Text(error).font(Theme.Text.xs).foregroundStyle(Theme.error).fixedSize(horizontal: false, vertical: true)
-      }
+      .foregroundStyle(Theme.foreground)
+      .padding(.horizontal, Zoom.px(16)).padding(.bottom, Zoom.px(20))
+      .frame(maxWidth: .infinity, alignment: .leading)
     }
-    .padding(.horizontal, 16)
-    .padding(.bottom, 4)
-    .frame(maxWidth: .infinity, alignment: .leading)
   }
 
   /// Not a terminal emulator: the latest output, and a line sent with Return.
   @ViewBuilder private var terminal: some View {
     let output = interaction?["output"]?.string ?? ""
-    ScrollView {
-      Text(output.isEmpty ? " " : output).font(Theme.Text.mono).textSelection(.enabled)
-        .frame(maxWidth: .infinity, alignment: .leading).padding(8)
+    WebScrollArea {
+      Text(output.isEmpty ? " " : output).textStyle(.xs, mono: true).textSelection(.enabled)
+        .frame(maxWidth: .infinity, alignment: .leading).padding(Zoom.px(8))
     }
     .defaultScrollAnchor(.bottom)
-    .frame(height: 160)
-    .background(Theme.background, in: RoundedRectangle(cornerRadius: 8))
-    .overlay { RoundedRectangle(cornerRadius: 8).strokeBorder(Theme.input) }
-    TextField("", text: $terminalInput, prompt: Text("Type a response and press Return"))
-      .textFieldStyle(.roundedBorder)
-      .font(Theme.Text.mono)
+    .frame(height: Zoom.px(160))
+    .box(Theme.background, border: Theme.border, radius: Theme.Radius.lg)
+    WebInput("Type a response and press Return", text: $terminalInput, size: .sm, mono: true)
       .disabled(disabled)
       .onSubmit {
         let line = terminalInput + "\r"
@@ -301,35 +387,48 @@ struct ProviderAuthSection: View {
   }
 
   private func draftField(_ name: String, secret: Bool, values fieldValues: [String: String]) -> some View {
-    let binding = Binding(
-      get: { fieldValues[name] ?? "" },
-      set: { value in
-        if draftId != currentDraft { values = [:] }
-        draftId = currentDraft
-        values[name] = String(value.prefix(16_384))
-      })
-    return Group {
-      if secret { SecureField("", text: binding) } else { TextField("", text: binding) }
-    }
-    .textFieldStyle(.roundedBorder)
+    WebInput(
+      "",
+      text: Binding(
+        get: { fieldValues[name] ?? "" },
+        set: { value in
+          if draftId != currentDraft { values = [:] }
+          draftId = currentDraft
+          values[name] = String(value.prefix(16_384))
+        }), size: .sm, secure: secret
+    )
     .disabled(disabled)
   }
 
-  private func start() async {
-    let known = !methodId.isEmpty && methods?.contains(where: { $0["id"]?.string == methodId }) == true
-    await runner.run("Provider sign-in failed. Try again.") {
-      _ = try await model.setupCall(
-        "provider.auth.start", ProviderSetupPayload.authStart(instanceId: instanceId, methodId: known ? methodId : nil))
+  private func run(_ action: String, _ work: @escaping () async throws -> JSON) {
+    Task { await runner.run(Self.failure, action: action) { _ = try await work() } }
+  }
+
+  private func start(_ methodId: String?) {
+    run("start") { try await model.setupCall("provider.auth.start", ProviderSetupPayload.authStart(instanceId: instanceId, methodId: methodId)) }
+  }
+
+  private func signOut() {
+    let name = account.name
+    var question = "Sign out of \(name) on \(model.label)? This stops running threads that share this sign-in. Thread history is kept."
+    if account.driver == "githubCopilot" {
+      question += " This also signs out Copilot in the terminal and every other GitHub Copilot provider that uses this login on \(model.label)."
+    }
+    Task {
+      guard await WebConfirm.ask(question) else { return }
+      let done = await runner.run(Self.failure, action: "signOut") {
+        _ = try await model.setupCall("provider.auth.logout", ProviderSetupPayload.instance(instanceId))
+      }
+      if done { WebToasts.show(.success, "Signed out of \(name)") }
     }
   }
 
-  private func send(_ response: JSON) async -> Bool {
+  @discardableResult private func send(_ response: JSON, action: String = "respond") async -> Bool {
     guard let flowId = auth?["flowId"]?.string, let interactionId = interaction?["id"]?.string else { return false }
-    return await runner.run("Provider sign-in failed. Try again.") {
+    return await runner.run(Self.failure, action: action) {
       _ = try await model.setupCall(
         "provider.auth.respond",
-        ProviderSetupPayload.authRespond(
-          instanceId: instanceId, flowId: flowId, interactionId: interactionId, response: response))
+        ProviderSetupPayload.authRespond(instanceId: instanceId, flowId: flowId, interactionId: interactionId, response: response))
     }
   }
 
@@ -344,8 +443,7 @@ struct ProviderAuthSection: View {
         _ = try await model.setupCall(
           "provider.auth.respond",
           ProviderSetupPayload.authRespond(
-            instanceId: instanceId, flowId: flowId, interactionId: interactionId,
-            response: ["type": "terminal", "data": .string(String(chunk))]))
+            instanceId: instanceId, flowId: flowId, interactionId: interactionId, response: ["type": "terminal", "data": .string(String(chunk))]))
       } catch {
         runner.error = "The provider sign-in terminal is no longer available."
         return
@@ -354,10 +452,34 @@ struct ProviderAuthSection: View {
   }
 
   private func openBrowser(_ url: String) async {
-    if interaction?["type"]?.string == "browser", interaction?["requiresConsent"]?.bool == true {
-      guard await send(["type": "browser", "action": "accept"]) else { return }
+    guard ["http", "https"].contains(URL(string: url)?.scheme ?? "") else {
+      runner.error = "This sign-in link is not a web address, so it was not opened."
+      return
+    }
+    if kind == "browser", interaction?["requiresConsent"]?.bool == true {
+      guard await send(["type": "browser", "action": "accept"], action: "open") else { return }
     }
     openExternal(url)
+  }
+}
+
+extension View {
+  /// `useFinishedToast`: says once that something this page saw running has worked.
+  func toastsWhenFinished(running: Bool, succeeded: Bool, _ title: String) -> some View {
+    onChange(of: running) { was, now in if was, !now, succeeded { WebToasts.show(.success, title) } }
+  }
+}
+
+/// "Signed in as", then the address.
+struct AccountEmailLine: View {
+  let lead: String
+  let email: String
+
+  var body: some View {
+    HStack(alignment: .firstTextBaseline, spacing: Zoom.px(4)) {
+      Text(lead).textStyle(.xs.leading(18))
+      RedactedEmail(value: email)
+    }
   }
 }
 
@@ -365,416 +487,110 @@ struct ProviderAuthSection: View {
 struct RedactedEmail: View {
   let value: String
   @State private var revealed = false
+  @State private var hovering = false
 
   var body: some View {
     Button { revealed.toggle() } label: {
-      Text(value).lineLimit(1).blur(radius: revealed ? 0 : 3.5)
+      Text(revealed ? value : Self.placeholder(value)).textStyle(.xs2.leading(times: 1.5), mono: true).lineLimit(1)
+        .foregroundStyle(hovering ? Theme.foreground : Theme.mutedForeground).blur(radius: revealed ? 0 : Zoom.px(4))
     }
-    .buttonStyle(.plain)
-    .help(revealed ? "Click to hide email" : "Click to reveal email")
+    .buttonStyle(.webBare).webPointer()
+    .onHover { hovering = $0 }
+    .webTooltip(revealed ? "Click to hide email" : "Click to reveal email")
     .accessibilityLabel(revealed ? value : "Hidden email")
   }
+
+  /// Never the address itself: a blur can be undone.
+  private static func placeholder(_ value: String) -> String { String(value.map { $0.isLetter || $0.isNumber ? "x" : $0 }) }
 }
 
-/// `CHATGPT_USAGE_URL` (packages/shared/src/usageLimits.ts).
-let chatGptUsageURL = "https://chatgpt.com/#settings/Usage"
-
-/// "ChatGPT account" for a managed Codex instance (CodexSetupSection.tsx
-/// `ManagedCodexSetup`, settings presentation). T3 Code installs Codex, then
-/// signs in with `methodId: "chatgpt"`.
-///
-/// `callbackMode` follows the web client without a desktop bridge: a server on
-/// this Mac runs its own loopback callback (`server`), so the browser returns
-/// to it; a remote server cannot receive that redirect, so the flow uses
-/// `client` and the user pastes the final localhost URL back here.
-struct CodexManagedSetup: View {
-  let model: AppModel
-  let instanceId: String
-  let provider: JSON?
-  let enabled: Bool
-  var autoStart = false
-  var onSignInCancelled: (() -> Void)?
-  @State private var feed = ProviderSetupFeed()
-  @State private var runner = SetupRunner()
-  @State private var awaitingProvider = false
-  @State private var continueWithSignIn: String?
-  @State private var openRequested = false
-  @State private var openedFlow: String?
-  @State private var requestedMethodId = "chatgpt"
-  @State private var callbackDraft = (flowId: "", value: "")
-  @State private var callbackHelpOpen = false
-  @State private var accountPickerOpen = false
-  @State private var autoStartHandled = false
-
-  private var auth: JSON? { feed.auth }
-  private var install: JSON? { feed.install }
-  private var phase: String? { auth?["phase"]?.string }
-  private var methods: [JSON] { auth?["methods"]?.array ?? [] }
-  private var url: String? {
-    auth?["interaction"]?["type"]?.string == "browser" ? auth?["interaction"]?["url"]?.string : auth?["authorizationUrl"]?.string
-  }
-  private var remote: Bool { !model.serverIsLocal }
-  private var installed: Bool { install?["installedVersion"]?.string != nil }
-  private var authenticated: Bool { provider?["auth"]?["status"]?.string == "authenticated" }
-  private var updateAvailable: Bool {
-    installed && install?["source"]?.string != "local" && install?["version"]?.string != nil
-      && install?["version"] != install?["installedVersion"]
-  }
-  private var finishingSignIn: Bool { awaitingProvider && !authenticated && phase == "succeeded" }
-  private var waitingForAuthState: Bool { awaitingProvider && !authenticated && (auth == nil || phase == "idle") }
-  private var authInProgress: Bool {
-    finishingSignIn || waitingForAuthState || ["starting", "waiting", "verifying"].contains(phase ?? "")
-  }
-  private var installActive: Bool { ["downloading", "extracting", "verifying"].contains(install?["phase"]?.string ?? "") }
-  private var startingAutomatically: Bool { autoStart && !autoStartHandled }
-  private var authActive: Bool { startingAutomatically || authInProgress || (runner.pending && !installActive) }
-  private var unavailable: Bool { !enabled || runner.pending || feed.authFailed || feed.installFailed }
-  private var busy: Bool { runner.pending || authInProgress || installActive }
-  private var hasSavedAccount: Bool { methods.contains { $0["id"]?.string?.hasPrefix("chatgpt-profile:") == true } }
-  private var canStart: Bool {
-    installed ? provider?["setup"]?["canAuthenticate"]?.bool == true : provider?["setup"]?["canInstall"]?.bool == true
-  }
-
-  private var runtimeDescription: String {
-    switch install?["phase"]?.string {
-    case "downloading":
-      let downloaded = String(format: "%.1f", (install?["downloadedBytes"]?.number ?? 0) / 1_000_000)
-      let total = install?["totalBytes"]?.number.map { " of " + String(format: "%.1f", $0 / 1_000_000) } ?? ""
-      return "Downloading \(downloaded)\(total) MB."
-    case "extracting": return "Installing Codex."
-    case "verifying": return "Checking Codex."
-    default:
-      if installed {
-        let source = install?["source"]?.string == "local" ? "Using your installed Codex" : "Managed by T3 Code"
-        return "\(source)\(install?["installedVersion"]?.string.map { " · v\($0)" } ?? "")."
-      }
-      return install?["message"]?.string ?? "T3 Code downloads and manages Codex for you."
-    }
-  }
-
-  private var accountDescription: String? {
-    if finishingSignIn { return "Finishing sign-in..." }
-    if installActive { return runtimeDescription }
-    if authActive || phase == "failed" || phase == "cancelled" {
-      let email = methods.first { $0["id"]?.string == requestedMethodId }?["accountEmail"]?.string
-      if phase == "waiting", let email { return "Continue as \(email) on OpenAI." }
-      return auth?["message"]?.string ?? "Finish signing in in your browser."
-    }
-    if authenticated { return nil }
-    return methods.first { $0["id"]?.string == "chatgpt" }?["accountEmail"]?.string ?? "Use your ChatGPT subscription."
-  }
+/// For a browser other than the one "Open sign-in page" would use.
+struct CopySignInLinkButton: View {
+  let url: String
+  var onCopy: () -> Void = {}
+  @State private var copied = false
 
   var body: some View {
-    VStack(alignment: .leading, spacing: 0) {
-      SettingsRow("ChatGPT account", status: { status }) { controls }
-      if authenticated {
-        HStack {
-          Spacer()
-          SettingsGhostButton(icon: .externalLink, action: { openExternal(chatGptUsageURL) }) { Text("Manage usage") }
-        }
-        .padding(.horizontal, 16).padding(.bottom, 6)
-      }
-      footer
-    }
-    .task(id: instanceId) { await feed.followAuth(model, instanceId: instanceId) }
-    .task(id: instanceId) { await feed.followInstall(model, instanceId: instanceId) }
-    .onChange(of: phase) { _, now in
-      if awaitingProvider, now == "succeeded" {
-        Task { await model.providerCall("server.refreshProviders", ["instanceId": .string(instanceId)]) }
-      }
-      if now == "failed" || now == "cancelled" { awaitingProvider = false }
-      openPageIfRequested()
-    }
-    .onChange(of: authenticated) { _, now in if now { awaitingProvider = false } }
-    .onChange(of: url) { openPageIfRequested() }
-    .onChange(of: installed) { continueAfterInstall() }
-    .onChange(of: install?["phase"]?.string) { continueAfterInstall() }
-    .onChange(of: feed.install == nil) { startAutomaticallyIfReady() }
-    .onChange(of: provider?["setup"]?["canInstall"]?.bool) { startAutomaticallyIfReady() }
-    .onAppear(perform: startAutomaticallyIfReady)
-    .sheet(isPresented: $accountPickerOpen) {
-      ChatGptAccountPicker(methods: methods) { methodId in
-        accountPickerOpen = false
-        if let methodId {
-          Task { await setup(methods.contains { $0["id"]?.string == methodId } ? methodId : "chatgpt-change-account") }
-        }
+    WebButton(icon: copied ? .check : .copy, label: copied ? "Copied" : "Copy sign-in link", variant: .ghostMuted, size: .iconSm) {
+      copyToPasteboard(url)
+      onCopy()
+      copied = true
+      Task {
+        try? await Task.sleep(for: .seconds(2))
+        copied = false
       }
     }
-  }
-
-  @ViewBuilder private var status: some View {
-    if let accountDescription {
-      Text(accountDescription).fixedSize(horizontal: false, vertical: true)
-    } else if let email = provider?["auth"]?["email"]?.string?.trimmingCharacters(in: .whitespaces), !email.isEmpty {
-      HStack(spacing: 4) {
-        Text("Signed in as")
-        RedactedEmail(value: email)
-      }
-    } else {
-      Text("Signed in with ChatGPT.")
-    }
-  }
-
-  @ViewBuilder private var controls: some View {
-    if authActive {
-      Button(waitingLabel) { if let url { openExternal(url) } }
-        .buttonStyle(.borderedProminent).tint(remote ? Theme.primary : Theme.muted)
-        .disabled(url == nil || phase != "waiting")
-      if !finishingSignIn {
-        Button("Cancel") {
-          openRequested = false
-          awaitingProvider = false
-          guard let flowId = auth?["flowId"]?.string else { return }
-          Task {
-            await runner.run("Codex setup failed. Try again.") {
-              _ = try await model.setupCall("provider.auth.cancel", ProviderSetupPayload.authCancel(instanceId: instanceId, flowId: flowId))
-            }
-          }
-          onSignInCancelled?()
-        }
-        .buttonStyle(.borderless)
-        .disabled(runner.pending)
-      }
-    } else if installActive {
-      Button("Cancel") {
-        guard let operationId = install?["operationId"]?.string else { return }
-        continueWithSignIn = nil
-        Task {
-          await runner.run("Codex setup failed. Try again.") {
-            _ = try await model.setupCall(
-              "provider.install.cancel", ProviderSetupPayload.installCancel(instanceId: instanceId, operationId: operationId))
-          }
-        }
-      }
-      .buttonStyle(.borderless)
-      .disabled(runner.pending)
-    } else if authenticated {
-      Button("Change account") { accountPickerOpen = true }.disabled(unavailable || busy)
-      Button("Disconnect") {
-        Task {
-          await runner.run("Codex setup failed. Try again.") {
-            _ = try await model.setupCall("provider.auth.logout", ProviderSetupPayload.instance(instanceId))
-          }
-        }
-      }
-      .buttonStyle(.borderless)
-      .disabled(unavailable || busy)
-    } else {
-      ChatGptButton(title: runner.pending ? "Setting up..." : hasSavedAccount ? "Reconnect account" : "Continue with ChatGPT") {
-        if hasSavedAccount { accountPickerOpen = true } else { Task { await setup() } }
-      }
-      .disabled(unavailable || busy || !canStart)
-      if hasSavedAccount {
-        Button("Use a different account") { Task { await setup("chatgpt-change-account") } }
-          .buttonStyle(.borderless)
-          .disabled(unavailable || busy)
-      }
-    }
-  }
-
-  private var waitingLabel: String {
-    if finishingSignIn { return "Finishing sign-in..." }
-    if phase == "waiting" { return remote ? "Open ChatGPT sign-in" : "Open sign-in page" }
-    return "Signing in..."
-  }
-
-  @ViewBuilder private var footer: some View {
-    VStack(alignment: .leading, spacing: 8) {
-      if phase == "idle", let message = auth?["message"]?.string, message.hasPrefix("Signed out locally.") {
-        Text(message).font(Theme.Text.xs).foregroundStyle(Theme.mutedForeground)
-      }
-      if phase == "waiting", let url, let flowId = auth?["flowId"]?.string {
-        if !remote {
-          Button {
-            callbackHelpOpen.toggle()
-          } label: {
-            HStack(spacing: 6) {
-              Text("Having trouble signing in?")
-              Icon(.chevronRight, size: 12).rotationEffect(.degrees(callbackHelpOpen ? 90 : 0))
-            }
-          }
-          .buttonStyle(.plain)
-          .font(Theme.Text.xs)
-          .foregroundStyle(Theme.mutedForeground)
-        }
-        if remote || callbackHelpOpen { callbackCompletion(url: url, flowId: flowId) }
-      }
-      let failure = install?["phase"]?.string == "failed" ? install?["message"]?.string : nil
-      if let error = runner.error ?? failure
-        ?? (feed.authFailed || feed.installFailed ? "Could not read Codex setup status. Reconnect and try again." : nil)
-      {
-        Text(error).font(Theme.Text.xs).foregroundStyle(Theme.error).fixedSize(horizontal: false, vertical: true)
-      }
-    }
-    .padding(.horizontal, 16)
-    .padding(.bottom, 8)
-    .frame(maxWidth: .infinity, alignment: .leading)
-  }
-
-  @ViewBuilder private func callbackCompletion(url: String, flowId: String) -> some View {
-    let value = callbackDraft.flowId == flowId ? callbackDraft.value : ""
-    VStack(alignment: .leading, spacing: 8) {
-      Text("If sign-in doesn't return to T3 Code, paste the URL from the final localhost page.")
-        .font(Theme.Text.xs).foregroundStyle(Theme.mutedForeground)
-      HStack(spacing: 8) {
-        SecureField(
-          "", text: Binding(get: { value }, set: { callbackDraft = (flowId, String($0.prefix(16_384))) }),
-          prompt: Text("Paste the URL from the sign-in tab")
-        )
-        .textFieldStyle(.roundedBorder)
-        .accessibilityLabel("ChatGPT sign-in redirect URL")
-        Button("Connect") {
-          let trimmed = value.trimmingCharacters(in: .whitespaces)
-          Task {
-            let connected = await runner.run("Codex setup failed. Try again.") {
-              _ = try await model.setupCall(
-                "provider.auth.complete",
-                ProviderSetupPayload.authComplete(instanceId: instanceId, flowId: flowId, callbackUrl: trimmed))
-            }
-            if connected { callbackDraft = (flowId, "") }
-          }
-        }
-        .disabled(runner.pending || value.trimmingCharacters(in: .whitespaces).isEmpty)
-      }
-      if !remote {
-        SettingsGhostButton(icon: .externalLink, action: { openExternal(url) }) { Text("Try sign-in in your browser") }
-      }
-    }
-  }
-
-  private func signIn(_ methodId: String = "chatgpt") async {
-    guard !runner.pending else { return }
-    openRequested = true
-    requestedMethodId = methodId
-    let started = await runner.run("Codex setup failed. Try again.") {
-      _ = try await model.setupCall(
-        "provider.auth.start",
-        ProviderSetupPayload.authStart(instanceId: instanceId, methodId: methodId, callbackMode: remote ? "client" : "server"))
-    }
-    if started { awaitingProvider = true } else { openRequested = false }
-  }
-
-  private func setup(_ methodId: String = "chatgpt") async {
-    guard !unavailable, !busy else { return }
-    if installed && !updateAvailable {
-      await signIn(methodId)
-      return
-    }
-    continueWithSignIn = methodId
-    let started = await runner.run("Codex setup failed. Try again.") {
-      _ = try await model.setupCall("provider.install.start", ProviderSetupPayload.instance(instanceId))
-    }
-    if !started { continueWithSignIn = nil }
-  }
-
-  private func continueAfterInstall() {
-    guard let methodId = continueWithSignIn, !runner.pending, !installActive else { return }
-    let phase = install?["phase"]?.string
-    if phase == "failed" || phase == "cancelled" {
-      continueWithSignIn = nil
-    } else if installed {
-      continueWithSignIn = nil
-      Task { await signIn(methodId) }
-    }
-  }
-
-  /// A remote server's page cannot return here, so the user opens it from the button.
-  private func openPageIfRequested() {
-    guard openRequested, phase == "waiting", let flowId = auth?["flowId"]?.string, let url, openedFlow != flowId else { return }
-    openedFlow = flowId
-    openRequested = false
-    if !remote { openExternal(url) }
-  }
-
-  private func startAutomaticallyIfReady() {
-    guard autoStart, !autoStartHandled, !unavailable, !busy, feed.install != nil,
-      provider?["setup"]?["canInstall"]?.bool == true
-    else { return }
-    autoStartHandled = true
-    Task { await setup() }
+    .webTooltip(copied ? "Copied" : "Copy sign-in link", describes: false)
   }
 }
 
-/// "Continue with ChatGPT" with the OpenAI mark (ChatGptConnectionButton.tsx).
-struct ChatGptButton: View {
-  var title = "Continue with ChatGPT"
-  let action: () -> Void
-
-  var body: some View {
-    Button(action: action) {
-      HStack(spacing: 6) {
-        ProviderMarkView(driver: "codex").frame(width: 14, height: 14).foregroundStyle(.white)
-        Text(title)
-      }
+@MainActor private func signInMethodItems(_ label: String, _ methods: [JSON], _ start: @escaping (String?) -> Void) -> [WebMenuEntry] {
+  WebMenuSection(label) {
+    for method in methods {
+      WebMenuItem(method["name"]?.string ?? "", description: method["description"]?.string) { start(method["id"]?.string) }
     }
-    .buttonStyle(.borderedProminent)
-    .tint(Theme.primary)
-  }
+  }.entries
 }
 
-/// "Reconnect ChatGPT" (ChatGptAccountPicker.tsx): a saved profile or a different account.
-private struct ChatGptAccountPicker: View {
+/// Starts a sign-in, asking how first when the provider offers several ways.
+private struct StartSignInButton: View {
+  let label: String
   let methods: [JSON]
-  let done: (String?) -> Void
-  @State private var selection: String?
+  let primary: Bool
+  let pending: Bool
+  let start: (String?) -> Void
 
   var body: some View {
-    let profiles = methods.filter { $0["id"]?.string?.hasPrefix("chatgpt-profile:") == true }
-    let selected = selection ?? profiles.first?["id"]?.string ?? "chatgpt-change-account"
-    VStack(alignment: .leading, spacing: 16) {
-      VStack(alignment: .leading, spacing: 4) {
-        Text("Reconnect ChatGPT").font(.headline)
-        Text("On OpenAI, sign in with the account you choose here.").font(Theme.Text.sm).foregroundStyle(Theme.mutedForeground)
+    let variant: WebButtonVariant = primary ? .default : .outline
+    if methods.count <= 1 {
+      WebButton(label, variant: variant, size: .sm, loading: pending) { start(nil) }
+    } else {
+      WebMenu(align: .end) { signInMethodItems("Sign in with", methods, start) } label: {
+        Text(label)
+        if pending { WebSpinner() } else { Icon(.chevronDown) }
       }
-      Picker("ChatGPT account to connect", selection: Binding(get: { selected }, set: { selection = $0 })) {
-        ForEach(profiles, id: \.id) { profile in
-          Text(profile["name"]?.string ?? "").tag(profile["id"]?.string ?? "")
-        }
-        Text("Use a different account").tag("chatgpt-change-account")
-      }
-      .pickerStyle(.radioGroup)
-      .labelsHidden()
-      HStack {
-        Spacer()
-        Button("Cancel") { done(nil) }.keyboardShortcut(.cancelAction)
-        ChatGptButton { done(selected) }.keyboardShortcut(.defaultAction)
-      }
+      .buttonStyle(.web(variant, size: .sm))
     }
-    .padding(20)
-    .frame(width: 400)
   }
 }
 
-/// The managed Codex instance's read-only Runtime fields (`CodexManagedRuntimeFields`).
-struct CodexManagedRuntimeFields: View {
-  let model: AppModel
-  let instanceId: String
-  let provider: JSON?
-  @State private var feed = ProviderSetupFeed()
+/// Switches or signs out of the account that is signed in.
+struct ProviderAccountMenu: View {
+  /// Nil where another account can't be chosen.
+  let switchLabel: String?
+  var methods: [JSON] = []
+  var signInKey: (key: ProviderDefinition.SignInKey, use: () -> Void)?
+  let pending: Bool
+  let disabled: Bool
+  /// Why a sign-out that is missing here is.
+  var signOutBlocked: String?
+  let onSwitch: (String?) -> Void
+  let onSignOut: (() -> Void)?
 
   var body: some View {
-    let paths = provider?["runtimePaths"]
-    let shadow = paths?["shadowHomePath"]?.string
-    Group {
-      readOnlyRow(
-        "Binary path", description: "Selected by T3 Code.", value: feed.install?["executablePath"]?.string,
-        placeholder: feed.installFailed ? "Could not read runtime path" : "Not installed")
-      readOnlyRow("CODEX_HOME path", description: "Shared Codex config, sessions, and state.", value: paths?["homePath"]?.string, placeholder: "Unavailable")
-      readOnlyRow(
-        "Shadow home path",
-        description: shadow != nil ? "Account-specific home sharing the Codex state above." : "This instance uses the shared Codex home directly.",
-        value: shadow, placeholder: paths != nil && paths?.isNull == false ? "Not used" : "Unavailable")
-    }
-    .task(id: instanceId) { await feed.followInstall(model, instanceId: instanceId) }
-  }
-
-  private func readOnlyRow(_ title: String, description: String, value: String?, placeholder: String) -> some View {
-    SettingsRow(title, description: description, stacked: true) {
-      Text(value ?? placeholder).font(Theme.Text.sm).foregroundStyle(value == nil ? Theme.mutedForeground : Theme.foreground.opacity(0.7))
-        .lineLimit(1).truncationMode(.middle).textSelection(.enabled).help(value ?? "")
-        .padding(.horizontal, 10).padding(.vertical, 6)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Theme.muted.opacity(0.3), in: RoundedRectangle(cornerRadius: 8))
+    if switchLabel != nil || onSignOut != nil {
+      if let switchLabel, onSignOut != nil || signOutBlocked != nil || methods.count > 1 || signInKey != nil {
+        WebMenu(align: .end) {
+          if methods.count > 1 { signInMethodItems(switchLabel, methods, onSwitch) } else { WebMenuItem(switchLabel) { onSwitch(nil) } }
+          if let signInKey { WebMenuItem(signInKey.key.action) { signInKey.use() } }
+          if let onSignOut {
+            WebMenuDivider()
+            WebMenuItem("Sign out", role: .destructive) { onSignOut() }
+          } else if let signOutBlocked {
+            WebMenuDivider()
+            WebMenuItem("Sign out", description: signOutBlocked, role: .destructive, disabled: true) {}
+          }
+        } label: {
+          Text("Manage")
+          if pending { WebSpinner() } else { Icon(.chevronDown) }
+        }
+        .buttonStyle(.web(.outline, size: .sm)).disabled(disabled).accessibilityLabel("Manage account")
+      } else {
+        WebButton(switchLabel ?? "Sign out", variant: .outline, size: .sm, loading: pending) {
+          if switchLabel == nil { onSignOut?() } else { onSwitch(nil) }
+        }
+        .disabled(disabled)
+      }
     }
   }
 }

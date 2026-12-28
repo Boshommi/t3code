@@ -225,6 +225,21 @@ struct WebEmptyTile<Aside: View, Action: View>: View {
   }
 }
 
+extension Text {
+  /// InlineCodeText.tsx: spans in backticks are code. An odd backtick is prose.
+  init(inlineCode text: String, style: TextStyle = .sm, color: Color? = Theme.foreground) {
+    let parts = text.split(separator: "`", omittingEmptySubsequences: false)
+    guard parts.count > 1, !parts.count.isMultiple(of: 2) else { self.init(verbatim: text); return }
+    var result = AttributedString()
+    for (index, part) in parts.enumerated() {
+      var piece = AttributedString(String(part))
+      if !index.isMultiple(of: 2) { (piece.font, piece.foregroundColor) = (style.font(mono: true), color) }
+      result += piece
+    }
+    self.init(result)
+  }
+}
+
 // MARK: - Alerts
 
 enum WebCalloutVariant { case `default`, error, info, success, warning, sidebar }
@@ -241,6 +256,7 @@ struct WebCallout<Action: View>: View {
   /// `controlAlignment="first-line"`: the icon and the button stay beside the title.
   let firstLine: Bool
   let action: Action
+  private var detail: AnyView?
   @Environment(\.colorScheme) private var scheme
 
   init(
@@ -251,20 +267,31 @@ struct WebCallout<Action: View>: View {
     (self.compact, self.glass, self.firstLine, self.action) = (compact, glass, firstLine, action())
   }
 
+  /// More of the description, such as a command to copy.
+  func detail(@ViewBuilder _ content: () -> some View) -> Self {
+    var callout = self
+    callout.detail = AnyView(content())
+    return callout
+  }
+
   var body: some View {
     let look = look
     let sidebar = variant == .sidebar
     let text: TextStyle = sidebar ? .xs2 : compact ? .xs : .sm
+    let line = Zoom.px(text.lineHeight)
     HStack(alignment: firstLine ? .top : .center, spacing: Zoom.px(8)) {
-      if let icon { Icon(icon).foregroundStyle(look.icon).padding(.top, firstLine ? Zoom.px(4) : 0) }
+      if let icon { Icon(icon).foregroundStyle(look.icon).frame(height: firstLine ? line : nil) }
       VStack(alignment: .leading, spacing: Zoom.px(2)) {
-        if let title { Text(title).textStyle(text, .medium).foregroundStyle(look.title) }
-        if let description { Text(description).textStyle(text).foregroundStyle(look.text) }
+        if let title { Text(inlineCode: title, style: text, color: firstLine ? Theme.foreground : nil).textStyle(text, .medium).foregroundStyle(firstLine ? Theme.foreground : look.title) }
+        VStack(alignment: .leading, spacing: Zoom.px(10)) {
+          if let description { Text(inlineCode: description, style: text).textStyle(text).foregroundStyle(firstLine ? Theme.mutedForeground : look.text) }
+          detail?.textStyle(text).foregroundStyle(look.text)
+        }
       }
-      .padding(.top, firstLine ? Zoom.px(2) : 0)
       .frame(maxWidth: .infinity, alignment: .leading)
-      if Action.self != EmptyView.self { HStack(spacing: Zoom.px(4)) { action }.fixedSize() }
+      if Action.self != EmptyView.self { HStack(spacing: Zoom.px(4)) { action }.fixedSize().frame(height: firstLine ? line : nil) }
     }
+    .padding(.top, firstLine && Action.self != EmptyView.self ? Zoom.px(2) : 0)
     .padding(.horizontal, Zoom.px(sidebar ? 8 : compact ? 12 : 14) + Theme.borderWidth)
     .padding(.vertical, Zoom.px(sidebar ? 6 : compact ? 8 : 12) + Theme.borderWidth)
     .background {

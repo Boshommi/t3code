@@ -96,10 +96,10 @@ extension ProviderDefinition {
       installCommand: nil,
       signInKey: nil,
       fields: [
-        Field(key: "authMethod", title: "Sign-in method", description: "API key and Agent Platform charge per use.", options: [("oauth-personal", "Google account"), ("oauth-business", "Gemini Enterprise"), ("gemini-api-key", "Gemini API key"), ("agent-platform", "Agent Platform (Vertex AI)")]),
-        Field(key: "apiKey", title: "API key", description: "Gemini or Vertex AI express key.", placeholder: "Optional", secret: true, acceptsSecretReference: true, visibleWhen: ("authMethod", ["gemini-api-key", "agent-platform"])),
-        Field(key: "gcpProject", title: "Google Cloud project", description: "The project's ID, not its name.", placeholder: "my-project-id", visibleWhen: ("authMethod", ["oauth-business", "agent-platform"])),
-        Field(key: "gcpLocation", title: "Google Cloud region", description: "Needed together with the project.", placeholder: "us-central1", short: true, visibleWhen: ("authMethod", ["oauth-business", "agent-platform"])),
+        Field(key: "authMethod", title: "Sign-in method", description: "API key and Agent Platform charge per use.", signIn: true, options: [("oauth-personal", "Google account"), ("oauth-business", "Gemini Enterprise"), ("gemini-api-key", "Gemini API key"), ("agent-platform", "Agent Platform (Vertex AI)")]),
+        Field(key: "apiKey", title: "API key", description: "Gemini or Vertex AI express key.", placeholder: "Optional", signIn: true, secret: true, acceptsSecretReference: true, visibleWhen: ("authMethod", ["gemini-api-key", "agent-platform"])),
+        Field(key: "gcpProject", title: "Google Cloud project", description: "The project's ID, not its name.", placeholder: "my-project-id", signIn: true, visibleWhen: ("authMethod", ["oauth-business", "agent-platform"])),
+        Field(key: "gcpLocation", title: "Google Cloud region", description: "Needed together with the project.", placeholder: "us-central1", short: true, signIn: true, visibleWhen: ("authMethod", ["oauth-business", "agent-platform"])),
         Field(key: "binaryPath", title: "Command", description: "Program to run, as a name or a full path.", placeholder: "Automatic", persistEmpty: true),
       ],
       localFields: [],
@@ -156,7 +156,7 @@ extension ProviderDefinition {
         Field(key: "source", title: "Agent source", options: [("registry", "ACP Registry"), ("local", "Local command")]),
         Field(key: "agentId", title: "Agent ID", description: "From the ACP Registry, such as devin.", placeholder: "devin", persistEmpty: true),
         Field(key: "commandPath", title: "Command", description: "Runs instead of the registry's program.", placeholder: "Registry default"),
-        Field(key: "authMethodId", title: "Sign-in method", description: "ID of a sign-in method the agent offers.", placeholder: "Automatic"),
+        Field(key: "authMethodId", title: "Sign-in method", description: "ID of a sign-in method the agent offers.", placeholder: "Automatic", signIn: true),
       ],
       localFields: [
         Field(key: "source", title: "Agent source", options: [("registry", "ACP Registry"), ("local", "Local command")]),

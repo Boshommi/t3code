@@ -40,9 +40,10 @@ extension SettingsSection where Header == EmptyView {
 /// `SettingsGroup`: rows in a card, separated by hairlines.
 struct SettingsCard<Content: View>: View {
   @ViewBuilder let content: Content
+  @Environment(\.settingsPlainCards) private var plain
 
   var body: some View {
-    VStack(alignment: .leading, spacing: 0) {
+    let rows = VStack(alignment: .leading, spacing: 0) {
       Group(subviews: content) { subviews in
         ForEach(subviews) { subview in
           if subview.id != subviews.first?.id { SettingsHairline() }
@@ -51,8 +52,13 @@ struct SettingsCard<Content: View>: View {
       }
     }
     .padding(Theme.borderWidth)
-    .settingsCardStyle()
+    if plain { rows } else { rows.settingsCardStyle() }
   }
+}
+
+extension EnvironmentValues {
+  /// `variant="plain"`: groups inside a card that already has a surface.
+  @Entry var settingsPlainCards = false
 }
 
 struct SettingsHairline: View {
@@ -73,6 +79,8 @@ struct SettingsRow<Status: View, Control: View>: View {
   let control: Control
   private var key: String?
   private var field: String?
+  private var feedback: (save: SaveFeedback, retry: (() -> Void)?)?
+  private var wide = false
   private var accessory: AnyView?
   private var children: AnyView?
   private var lines: Int?
@@ -97,6 +105,13 @@ struct SettingsRow<Status: View, Control: View>: View {
     return row
   }
 
+  /// Shows how the row's last save went beside its title.
+  func saveMark(_ save: SaveFeedback, retry: (() -> Void)? = nil) -> Self {
+    var row = self
+    row.feedback = (save, retry)
+    return row
+  }
+
   /// Something small right after the title.
   func titleAccessory(_ view: some View) -> Self {
     var row = self
@@ -118,6 +133,13 @@ struct SettingsRow<Status: View, Control: View>: View {
     return row
   }
 
+  /// A control half as wide as the row, up to 384 (`WIDE_SETTINGS_CONTROL_CLASSNAME`).
+  func wideControl(_ wide: Bool = true) -> Self {
+    var row = self
+    row.wide = wide
+    return row
+  }
+
   var body: some View {
     VStack(alignment: .leading, spacing: 0) {
       main
@@ -131,10 +153,13 @@ struct SettingsRow<Status: View, Control: View>: View {
 
   @ViewBuilder private var main: some View {
     let lock = key.flatMap { key in scope?.lock(key) }
-    SettingsRowLayout(stacked: stacked) {
+    SettingsRowLayout(stacked: stacked, wide: wide) {
       VStack(alignment: .leading, spacing: Zoom.px(4)) {
         HStack(spacing: Zoom.px(6)) {
           Text(title).textStyle(.sm, .medium).foregroundStyle(Theme.foreground)
+            .overlay(alignment: .trailing) {
+              if let feedback { SaveMark(save: feedback.save, retry: feedback.retry).alignmentGuide(.trailing) { $0[.leading] - Zoom.px(8) } }
+            }
           accessory
           if let key, let scope {
             if lock == nil, scope.project != nil ? scope.isOverridden(key, field) : !scope.isDefault(key, field) {
@@ -165,7 +190,9 @@ struct SettingsRow<Status: View, Control: View>: View {
 /// Side by side from 512 pixels of room inside the row on, as the web's container query.
 private struct SettingsRowLayout: Layout {
   let stacked: Bool
+  var wide = false
 
+  private func control(_ width: CGFloat) -> ProposedViewSize { wide ? .init(width: min(Zoom.px(384), width / 2), height: nil) : .unspecified }
   private func beside(_ width: CGFloat) -> Bool { !stacked && width >= Zoom.px(512) }
 
   func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
@@ -173,7 +200,7 @@ private struct SettingsRowLayout: Layout {
     let width = proposal.width.map { $0.isFinite ? $0 : Zoom.px(864) } ?? Zoom.px(864)
     guard subviews.count > 1 else { return CGSize(width: width, height: text.sizeThatFits(.init(width: width, height: nil)).height) }
     if beside(width) {
-      let control = subviews[1].sizeThatFits(.unspecified)
+      let control = subviews[1].sizeThatFits(control(width))
       let text = text.sizeThatFits(.init(width: max(0, width - control.width - Zoom.px(32)), height: nil))
       return CGSize(width: width, height: max(text.height, control.height))
     }
@@ -185,7 +212,7 @@ private struct SettingsRowLayout: Layout {
     guard let text = subviews.first else { return }
     guard subviews.count > 1 else { return text.place(at: bounds.origin, proposal: .init(width: bounds.width, height: nil)) }
     if beside(bounds.width) {
-      let control = subviews[1].sizeThatFits(.unspecified)
+      let control = subviews[1].sizeThatFits(control(bounds.width))
       text.place(
         at: CGPoint(x: bounds.minX, y: bounds.midY), anchor: .leading,
         proposal: .init(width: max(0, bounds.width - control.width - Zoom.px(32)), height: nil))

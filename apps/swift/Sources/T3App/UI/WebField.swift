@@ -636,6 +636,7 @@ struct WebSelectTriggerStyle: ButtonStyle {
   var size = WebSelectSize.default
   var variant = Variant.default
   var fill = false
+  var minWidth: CGFloat = 144
 
   func makeBody(configuration: Configuration) -> some View { Look(style: self, label: configuration.label) }
 
@@ -663,7 +664,7 @@ struct WebSelectTriggerStyle: ButtonStyle {
       .foregroundStyle(text)
       .environment(\.webCurrentColor, text)
       .padding(.horizontal, Zoom.px(padding))
-      .frame(minWidth: ghost ? nil : Zoom.px(144), maxWidth: style.fill ? .infinity : nil)
+      .frame(minWidth: ghost ? nil : Zoom.px(style.minWidth), maxWidth: style.fill ? .infinity : nil)
       .frame(height: Zoom.px(metrics.height))
       .fixedSize(horizontal: !style.fill, vertical: false)
       .background {

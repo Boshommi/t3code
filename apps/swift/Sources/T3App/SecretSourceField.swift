@@ -7,25 +7,18 @@ struct SecretSource: Identifiable {
   let label: String
   static let placeholder = "op://vault/item/field"
 
-  /// Sources a setting can pick. A saved reference whose provider is gone keeps its own entry.
-  @MainActor static func available(_ model: AppModel, saved: JSON? = nil) -> [SecretSource] {
-    var sources: [SecretSource] = []
-    if model.config["featureFlags"]?["secretProviders"]?.bool == true, model.config["secretReferences"]?.bool == true {
-      sources = (model.serverSettings["secretProviders"]?.object ?? [:]).sorted { $0.key < $1.key }.compactMap { id, provider in
-        guard provider["kind"]?.string == "one_password", provider["config"]?["account"]?.string != nil else { return nil }
-        return SecretSource(id: id, label: provider["label"]?.string ?? id)
-      }
+  /// Sources a setting can pick.
+  @MainActor static func available(_ model: AppModel) -> [SecretSource] {
+    guard model.config["featureFlags"]?["secretProviders"]?.bool == true, model.config["secretReferences"]?.bool == true else { return [] }
+    return (model.serverSettings["secretProviders"]?.object ?? [:]).sorted { $0.key < $1.key }.compactMap { id, provider in
+      guard provider["kind"]?.string == "one_password", provider["config"]?["account"]?.string != nil else { return nil }
+      return SecretSource(id: id, label: provider["label"]?.string ?? id)
     }
-    if let id = saved?["provider"]?.string, !sources.contains(where: { $0.id == id }) {
-      sources.append(SecretSource(id: id, label: id))
-    }
-    return sources
   }
 }
 
-/// A secret typed in here, or read from a secret provider when one is
-/// configured (SecretSourceInput.tsx). A saved value never comes back, so the
-/// field stays empty and shows that one is configured.
+/// A secret typed in here, or read from a secret provider when one is configured (SecretSourceInput.tsx). A saved
+/// value never comes back, so the field stays empty and shows that one is stored.
 struct SecretSourceField: View {
   let model: AppModel
   let title: String
@@ -33,54 +26,85 @@ struct SecretSourceField: View {
   let configured: Bool
   /// The saved `{provider, reference}`, if that is what the setting holds.
   var secret: JSON?
+  var size = WebInputSize.sm
   var mono = false
   /// Offers the clear button; rows with their own remove button leave it out.
   var clearable = true
+  var startsFocused = false
   /// An empty string removes the value.
   let commit: (String) async -> Void
   let commitSecret: (JSON) async -> Void
   @State private var pendingProvider: String?
-  @State private var rejected = false
-  @State private var check: (reference: JSON, text: String, failed: Bool)?
+  @State private var rejected: String?
+  @State private var draft = ""
+  @State private var committing = false
+  @FocusState private var focused: Bool
 
   var body: some View {
-    let sources = SecretSource.available(model, saved: secret)
+    let sources = SecretSource.available(model)
     let provider = pendingProvider ?? secret?["provider"]?.string
-    VStack(alignment: .leading, spacing: 4) {
-      HStack(spacing: 6) {
-        if !sources.isEmpty {
-          Picker("\(title) source", selection: Binding(get: { provider ?? "" }, set: choose)) {
-            Text("Value").tag("")
-            ForEach(sources) { Text($0.label).tag($0.id) }
+    HStack(alignment: .top, spacing: Zoom.px(8)) {
+      HStack(alignment: .top, spacing: Zoom.px(6)) {
+        if !sources.isEmpty || provider != nil { source(provider, sources) }
+        VStack(alignment: .leading, spacing: Zoom.px(4)) {
+          if let provider {
+            let saved = secret?["provider"]?.string == provider ? secret : nil
+            HStack(spacing: Zoom.px(6)) {
+              WebDraftInput(SecretSource.placeholder, value: rejected ?? saved?["reference"]?.string ?? "", size: size, mono: true) { text in
+                Task { await commitReference(text, provider: provider) }
+              }
+              .accessibilityLabel("\(title) reference")
+              if let saved, pendingProvider == nil, rejected == nil { SecretCheckButton(model: model, secret: saved, label: "Check \(title)") }
+            }
+          } else {
+            WebInput(configured ? "Saved, type to replace" : placeholder.isEmpty ? "Not set" : placeholder, text: $draft, size: size, mono: mono, secure: true)
+              .focused($focused).accessibilityLabel(title)
+              .onSubmit(save)
+              .onChange(of: focused) { if !focused { save() } }
+              .onDisappear(perform: save)
+              .onAppear { if startsFocused { focused = true } }
           }
-          .settingsPicker()
+          if rejected != nil {
+            Text("Use a 1Password reference like op://vault/item/field.").textStyle(.xs2).foregroundStyle(Theme.destructive)
+          }
         }
-        if let provider {
-          let saved = secret?["provider"]?.string == provider ? secret : nil
-          SettingsTextField(
-            value: saved?["reference"]?.string ?? "", placeholder: SecretSource.placeholder, width: nil, mono: true
-          ) { await commitReference($0, provider: provider) }
-          if let saved, pendingProvider == nil { checkButton(saved) }
-        } else {
-          SettingsTextField(
-            value: "", placeholder: configured ? "••••••••" : placeholder, width: nil, mono: mono, secure: true, commit: commit)
-        }
-        if clearable, configured || secret != nil {
-          SettingsIconButton(icon: .x, label: "Clear \(title)", destructive: true) { Task { await commit("") } }
-        }
+        .frame(maxWidth: .infinity)
       }
-      if rejected {
-        Text("Use a 1Password reference like op://vault/item/field.").font(Theme.Text.xs).foregroundStyle(Theme.error)
-      }
-      if let check, check.reference == secret {
-        Text(check.text).font(Theme.Text.xs).foregroundStyle(check.failed ? Theme.error : Theme.mutedForeground)
+      if clearable, configured || secret != nil {
+        SettingsIconButton(icon: .x, label: "Clear \(title)") { Task { await commit("") } }
       }
     }
   }
 
-  private func choose(_ next: String) {
-    rejected = false
-    guard !next.isEmpty else {
+  private func source(_ provider: String?, _ sources: [SecretSource]) -> some View {
+    let known = provider == nil || sources.contains { $0.id == provider }
+    let label = provider.map { id in sources.first { $0.id == id }?.label ?? id }
+    return WebMenu(align: .start) {
+      WebMenuItem("Value", icon: .type) { choose(nil) }
+      for source in sources { WebMenuItem(source.label) { choose(source.id) }.image { BrandIcon(.onePassword, size: 14) } }
+      if !known, let provider { WebMenuItem(provider, icon: .keyRound) { choose(provider) } }
+    } label: {
+      if provider == nil { Icon(.type, size: 14) } else if known { BrandIcon(.onePassword, size: 14) } else { Icon(.keyRound, size: 14) }
+    }
+    .buttonStyle(WebSelectTriggerStyle(size: .sm, minWidth: 0))
+    .fixedSize()
+    .accessibilityLabel("\(title) source")
+    .webTooltip(label.map { "Read from \($0). Click to change." } ?? "Typed in here. Click to read it from a secret provider.")
+  }
+
+  private func save() {
+    guard !draft.isEmpty, !committing else { return }
+    let text = draft
+    committing = true
+    Task {
+      await commit(text)
+      (draft, committing) = ("", false)
+    }
+  }
+
+  private func choose(_ next: String?) {
+    rejected = nil
+    guard let next else {
       pendingProvider = nil
       if secret != nil { Task { await commit("") } }
       return
@@ -90,146 +114,64 @@ struct SecretSourceField: View {
   }
 
   private func commitReference(_ text: String, provider: String) async {
-    let reference = text.trimmingCharacters(in: .whitespacesAndNewlines)
+    let reference = SettingsPatch.trimmed(text)
+    rejected = nil
     if reference.isEmpty {
-      rejected = false
       if pendingProvider == nil, secret != nil { await commit("") }
       return
     }
-    rejected = !SettingsPatch.isOnePasswordReference(reference)
-    guard !rejected else { return }
+    guard SettingsPatch.isOnePasswordReference(reference) else { return rejected = text }
     await commitSecret(["provider": .string(provider), "reference": .string(reference)])
     pendingProvider = nil
   }
+}
 
-  @ViewBuilder private func checkButton(_ saved: JSON) -> some View {
+/// `SecretCheckButton`: asks the server to resolve the saved reference.
+private struct SecretCheckButton: View {
+  let model: AppModel
+  let secret: JSON
+  let label: String
+  @State private var check: (secret: JSON, state: State)?
+
+  private enum State: Equatable { case checking, resolved, failed(String) }
+
+  var body: some View {
     if model.capabilities["secretSourceCheck"]?.bool == true {
-      SettingsIconButton(icon: .shieldCheck, label: "Check that the secret resolves") {
-        Task {
-          do {
-            let result = try await model.setupCall("server.checkSecretSource", ["source": saved])
-            let failed = result["_tag"]?.string != "Resolved"
-            check = (saved, failed ? result["detail"]?.string ?? "The secret did not resolve." : "Secret resolved", failed)
-          } catch {
-            check = (saved, "Could not reach the server", true)
-          }
+      let allowed = SessionAccess.shared.allows("settings:write", on: model)
+      let state = check?.secret == secret ? check?.state : nil
+      Button { Task { await run() } } label: {
+        switch state {
+        case nil: Icon(.refreshCw)
+        case .checking: WebSpinner(size: 12)
+        case .resolved: Icon(.check).foregroundStyle(Theme.successForeground)
+        case .failed: Icon(.triangleAlert).foregroundStyle(Theme.destructive)
         }
       }
+      .buttonStyle(.web(.ghostMuted, size: .iconMicro))
+      .disabled(!allowed || state == .checking)
+      .accessibilityLabel(label)
+      .webTooltip(tooltip(state, allowed))
     }
   }
-}
 
-/// Settings → Providers → "Secret providers" (SecretsSettings.tsx): 1Password
-/// accounts that provider variables can read from.
-struct SecretProvidersSection: View {
-  let model: AppModel
-  @State private var editing: Draft?
-  @State private var removing: (id: String, label: String)?
-
-  private struct Draft: Identifiable {
-    var id: String?
-    var name = ""
-    var account = ""
-    var identity: String { id ?? "new" }
-  }
-
-  var body: some View {
-    let providers = (model.serverSettings["secretProviders"]?.object ?? [:]).sorted { $0.key < $1.key }
-    if model.config["secretProviderSettings"]?.bool == true {
-      SettingsSection("Secret providers") {
-        SettingsGhostButton(icon: .plus, action: { editing = Draft() }) { Text("Add provider") }
-      } content: {
-        if providers.isEmpty {
-          SettingsRow(
-            "No secret providers configured.",
-            description: "Add a 1Password account, then pick it as the source of a provider variable.")
-        }
-        ForEach(providers, id: \.key) { id, provider in
-          let account = provider["kind"]?.string == "one_password" ? provider["config"]?["account"]?.string : nil
-          let label = provider["label"]?.string ?? id
-          SettingsRow(label, status: {
-            if let account {
-              HStack(spacing: 4) {
-                Text("1Password ·")
-                RedactedEmail(value: account)
-              }
-            } else {
-              Text("Unsupported provider (\(provider["kind"]?.string ?? "unknown"))")
-            }
-          }) {
-            if let account {
-              Button("Edit") { editing = Draft(id: id, name: label, account: account) }.buttonStyle(.borderless).controlSize(.small)
-            }
-            Button("Remove") { removing = (id, label) }.buttonStyle(.borderless).controlSize(.small)
-          }
-        }
-      }
-      .sheet(isPresented: Binding(get: { editing != nil }, set: { if !$0 { editing = nil } })) {
-        if let draft = editing {
-          SecretProviderSheet(model: model, id: draft.id, name: draft.name, account: draft.account) { editing = nil }
-        }
-      }
-      .alert(
-        "Remove \(removing?.label ?? "")?", isPresented: Binding(get: { removing != nil }, set: { if !$0 { removing = nil } }),
-        presenting: removing
-      ) { item in
-        Button("Cancel", role: .cancel) {}
-        Button("Remove provider", role: .destructive) {
-          Task { await model.updateSettings(SettingsPatch.set("secretProviders", [item.id: .null])) }
-        }
-      } message: { item in
-        Text("Settings that read from \(item.label) will be unset. The secrets themselves are untouched.")
-      }
+  private func tooltip(_ state: State?, _ allowed: Bool) -> String {
+    guard allowed else { return "You cannot check secrets on this environment" }
+    return switch state {
+    case nil: "Check that the secret resolves"
+    case .checking: "Checking the secret"
+    case .resolved: "Secret resolved"
+    case .failed(let detail): detail
     }
   }
-}
 
-private struct SecretProviderSheet: View {
-  let model: AppModel
-  let id: String?
-  @State var name: String
-  @State var account: String
-  let done: () -> Void
-  @State private var error: String?
-
-  init(model: AppModel, id: String?, name: String, account: String, done: @escaping () -> Void) {
-    self.model = model
-    self.id = id
-    _name = State(initialValue: name)
-    _account = State(initialValue: account)
-    self.done = done
-  }
-
-  var body: some View {
-    VStack(alignment: .leading, spacing: 16) {
-      Text(id == nil ? "Add 1Password account" : "Edit 1Password account").font(.headline)
-      VStack(alignment: .leading, spacing: 6) {
-        Text("Name").font(Theme.Text.sm.weight(.medium))
-        TextField("", text: $name, prompt: Text("e.g. Work")).textFieldStyle(.roundedBorder)
-      }
-      VStack(alignment: .leading, spacing: 6) {
-        Text("1Password account").font(Theme.Text.sm.weight(.medium))
-        TextField("", text: $account, prompt: Text("my.1password.com")).textFieldStyle(.roundedBorder)
-        Text("Its shorthand, sign-in address or ID, as `op account list` shows it on \(model.label).")
-          .font(Theme.Text.xs).foregroundStyle(Theme.mutedForeground)
-      }
-      if let error { Text(error).font(Theme.Text.xs).foregroundStyle(Theme.error) }
-      HStack {
-        Spacer()
-        Button("Cancel", action: done).keyboardShortcut(.cancelAction)
-        Button(id == nil ? "Add" : "Save") { Task { await save() } }.keyboardShortcut(.defaultAction)
-      }
-    }
-    .padding(20)
-    .frame(width: 420)
-  }
-
-  private func save() async {
-    let taken = Set((model.serverSettings["secretProviders"]?.object ?? [:]).keys)
-    switch SettingsPatch.secretProvider(id: id, name: name, account: account, taken: taken) {
-    case .failure(let problem): error = problem.message
-    case .success(let payload):
-      if await model.updateSettings(payload) { done() } else { error = model.actionError }
+  private func run() async {
+    let asked = secret
+    check = (asked, .checking)
+    do {
+      let result = try await model.setupCall("server.checkSecretSource", ["source": asked])
+      check = (asked, result["_tag"]?.string == "Resolved" ? .resolved : .failed(result["detail"]?.string ?? "The secret did not resolve."))
+    } catch {
+      check = (asked, .failed("Could not reach the server"))
     }
   }
 }

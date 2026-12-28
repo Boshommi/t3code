@@ -533,6 +533,8 @@ struct WebDialog<Panel: View, Footer: View>: View {
 
   let title: String?
   private var titleIcon: Lucide?
+  private var steps: AnyView?
+  private var isWizard = false
   let description: Text?
   let showsClose: Bool?
   let footerStyle: FooterStyle
@@ -560,6 +562,13 @@ struct WebDialog<Panel: View, Footer: View>: View {
   func titleIcon(_ icon: Lucide) -> Self {
     var copy = self
     copy.titleIcon = icon
+    return copy
+  }
+
+  /// `wizard.tsx`: `WebWizardSteps` under the title, and a panel with a surface of its own.
+  func wizard(@ViewBuilder steps: () -> some View = { EmptyView() }) -> Self {
+    var copy = self
+    (copy.steps, copy.isWizard) = (AnyView(steps()), true)
     return copy
   }
 
@@ -594,6 +603,7 @@ struct WebDialog<Panel: View, Footer: View>: View {
         }
       }
       if let description { description.textStyle(.sm).foregroundStyle(Theme.mutedForeground) }
+      steps
     }
     .frame(maxWidth: .infinity, alignment: .leading)
     .padding([.horizontal, .top], Zoom.px(24))
@@ -602,14 +612,15 @@ struct WebDialog<Panel: View, Footer: View>: View {
 
   private var scroller: some View {
     WebHugHeight(limit: .infinity) {
-      WebScrollArea(fade: true) {
+      WebScrollArea(fade: !isWizard) {
         VStack(alignment: .leading, spacing: Zoom.px(16)) { panel }
           .frame(maxWidth: .infinity, alignment: .leading)
           .padding(.horizontal, Zoom.px(24))
-          .padding(.top, Zoom.px(hasHeader ? 4 : 24))
-          .padding(.bottom, Zoom.px(hasFooter && footerStyle == .bare ? 4 : 24))
+          .padding(.top, Zoom.px(isWizard ? 20 : hasHeader ? 4 : 24))
+          .padding(.bottom, Zoom.px(isWizard ? 20 : hasFooter && footerStyle == .bare ? 4 : 24))
       }
     }
+    .background { if isWizard { WebWizardSurface() } }
   }
 
   private var bar: some View {

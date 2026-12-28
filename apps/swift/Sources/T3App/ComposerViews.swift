@@ -206,8 +206,8 @@ struct ComposerView: View {
     .webDialog(isPresented: $addingSecret, width: 448) {
       AddSecretSheet(taken: secretNames) { name, value in await addSecret(name: name, value: value) }
     }
-    .sheet(isPresented: $addingProvider) {
-      if let app = assist.app { AddProviderSheet(model: app) { _ in addingProvider = false } }
+    .webDialog(isPresented: $addingProvider, width: 768) {
+      if let app = assist.app { AddProviderDialog(model: app, signsIn: true) { _ in } }
     }
     .onAppear {
       life.mounted = true

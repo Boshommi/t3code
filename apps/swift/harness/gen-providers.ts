@@ -52,6 +52,7 @@ const field = (model: ReturnType<typeof deriveProviderSettingsFields>[number], v
     ...(model.placeholder ? [`placeholder: ${quote(model.placeholder)}`] : []),
     ...(model.clearWhenEmpty === "persist" ? ["persistEmpty: true"] : []),
     ...(model.short ? ["short: true"] : []),
+    ...(model.signIn ? ["signIn: true"] : []),
     ...(model.secret ? ["secret: true"] : []),
     ...(model.acceptsSecretReference ? ["acceptsSecretReference: true"] : []),
     ...(model.options

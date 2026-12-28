@@ -26,6 +26,10 @@ public enum ProviderSetupPayload {
     ["instanceId": .string(instanceId), "flowId": .string(flowId)]
   }
 
+  public static func authRemoveMethod(instanceId: String, methodId: String) -> JSON {
+    ["instanceId": .string(instanceId), "methodId": .string(methodId)]
+  }
+
   public static func instance(_ instanceId: String) -> JSON { ["instanceId": .string(instanceId)] }
 
   public static func installCancel(instanceId: String, operationId: String) -> JSON {
@@ -63,6 +67,7 @@ public enum ProviderSetupPayload {
       ),
       ("provider.auth.cancel", authCancel(instanceId: "codex", flowId: "flow-1")),
       ("provider.auth.logout", instance("codex")),
+      ("provider.auth.removeMethod", authRemoveMethod(instanceId: "codex", methodId: "chatgpt-profile:1")),
       ("provider.install.subscribe", instance("codex")),
       ("provider.install.start", instance("codex")),
       ("provider.install.cancel", installCancel(instanceId: "codex", operationId: "op-1")),
