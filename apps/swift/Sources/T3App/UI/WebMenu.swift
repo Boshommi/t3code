@@ -27,6 +27,11 @@ struct WebMenuEntry {
   var staysOpen = false
   var action: @MainActor () -> Void = {}
   var submenu: (@MainActor () -> [WebMenuEntry])?
+  var submenuSearch: (@MainActor () -> WebMenuSearch)?
+  /// Muted text right after the title.
+  var suffix = ""
+  /// The detail in `text-xs`, cut at 128 px.
+  var smallDetail = false
   var custom: AnyView?
   /// At the row's end, as the shortcuts of a command.
   var trailing: AnyView?
@@ -138,10 +143,11 @@ struct WebMenuSub: WebMenuContent {
   private var entry: WebMenuEntry
 
   init(
-    _ title: String, icon: Lucide? = nil, detail: String? = nil, disabled: Bool = false,
-    @WebMenuBuilder content: @escaping @MainActor () -> [WebMenuEntry]
+    _ title: String, icon: Lucide? = nil, detail: String? = nil, smallDetail: Bool = false, disabled: Bool = false,
+    search: (@MainActor () -> WebMenuSearch)? = nil, @WebMenuBuilder content: @escaping @MainActor () -> [WebMenuEntry]
   ) {
     entry = WebMenuEntry(title: title, icon: icon, detail: detail, disabled: disabled, submenu: content)
+    (entry.submenuSearch, entry.smallDetail) = (search, smallDetail)
   }
 
   func image(@ViewBuilder _ image: () -> some View) -> WebMenuSub {
@@ -235,6 +241,8 @@ struct WebMenuOptions {
   var matchesAnchor = false
   var style = WebMenuStyle.menu
   var search: WebMenuSearch?
+  /// Read again whenever the rows are, for a submenu.
+  var liveSearch: (@MainActor () -> WebMenuSearch)?
   /// Limits the popup to 368 px, as comboboxes are.
   var maxHeight: CGFloat?
   /// Around the rows.
@@ -456,7 +464,8 @@ private struct WebMenuHost: View {
     model.parent = self
     model.entries = submenu()
     var options = options
-    options.search = nil
+    options.liveSearch = entries[index].submenuSearch
+    options.search = options.liveSearch?()
     if options.style == .combobox { options.style = .menu }
     (options.width, options.maxHeight, options.matchesAnchor) = (nil, nil, false)
     let context = options.style == .context
@@ -464,7 +473,8 @@ private struct WebMenuHost: View {
       kind: .menu,
       placement: WebPopupPlacement(
         side: .trailing, align: .start, offset: context ? 4 : 0, alignOffset: context ? 0 : -5, margin: context ? 4 : 5),
-      parent: window, content: AnyView(WebMenuList(model: model, options: options, content: submenu)), environment: environment,
+      parent: window, takesKeys: options.search != nil,
+      content: AnyView(WebMenuList(model: model, options: options, content: submenu)), environment: environment,
       anchor: { [weak self] in
         guard let self, let rows, let window = rows.window, let frame = frames[index] else { return nil }
         return window.convertToScreen(rows.convert(frame, to: nil))
@@ -589,8 +599,8 @@ private struct WebMenuList: View {
     let width = options.width.map { Zoom.px($0) - 2 }
     let least = max(options.matchesAnchor ? space.anchorWidth : 0, Zoom.px(options.minWidth)) - 2
     VStack(alignment: .leading, spacing: 0) {
-      if let search = options.search { WebMenuSearchRow(search: search, style: options.style, query: query) }
-      if entries.isEmpty, let search = options.search {
+      if let search = options.liveSearch?() ?? options.search { WebMenuSearchRow(search: search, style: options.style, query: query) }
+      if entries.isEmpty, let search = options.liveSearch?() ?? options.search {
         Text(search.empty).textStyle(.sm).foregroundStyle(Theme.mutedForeground)
           .padding(Zoom.px(8)).frame(maxWidth: .infinity)
       } else {
@@ -759,7 +769,7 @@ private struct WebMenuRow: View {
         if let font = entry.titleFont {
           Text(entry.title).font(font(14 * Zoom.shared.factor)).lineLimit(1).frame(height: Zoom.px(20))
         } else {
-          Text(entry.title).textStyle(.sm).lineLimit(1)
+          (Text(entry.title) + Text(entry.suffix).foregroundStyle(Theme.mutedForeground)).textStyle(.sm).lineLimit(1)
         }
         if let description = entry.description {
           Text(description).textStyle(.xs).foregroundStyle(Theme.mutedForeground)
@@ -767,9 +777,11 @@ private struct WebMenuRow: View {
       }
       .frame(maxWidth: .infinity, alignment: .leading)
       if let detail = entry.detail {
-        Text(detail).textStyle(context ? .xs : .sm).monospacedDigit().lineLimit(1).fixedSize()
-          .foregroundStyle(context ? Theme.mutedForeground : Theme.secondaryLabel)
-          .padding(.leading, Zoom.px(16))
+        let small = context || entry.smallDetail
+        Text(detail).textStyle(small ? .xs : .sm).monospacedDigit().lineLimit(1)
+          .foregroundStyle(small ? Theme.mutedForeground : Theme.secondaryLabel)
+          .modifier(WebMaxWidth(limit: entry.smallDetail ? 128 : nil))
+          .padding(.leading, entry.smallDetail ? 0 : Zoom.px(16))
       }
       if let badge = entry.badge {
         Text(badge).textStyle(.xs3).foregroundStyle(Theme.mutedForeground.opacity(0.45)).lineLimit(1).fixedSize()

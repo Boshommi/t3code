@@ -167,6 +167,10 @@ public final class RpcConnection: Sendable {
   /// Cancelling the caller fails the call with `CancellationError` and
   /// interrupts it on the server.
   public func call(_ tag: String, payload: JSON) async throws -> JSON {
+    if let sample = Self.samples[tag] {
+      if let failure = sample["$error"] { throw RpcError.failure(failure) }
+      return sample
+    }
     let id = nextRequestId()
     return try await withTaskCancellationHandler {
       try await withCheckedThrowingContinuation { continuation in
@@ -180,6 +184,12 @@ public final class RpcConnection: Sendable {
       interrupt(id)
     }
   }
+
+  /// `T3_RPC_SAMPLES=<json file>` answers the methods it names with its values (`{"$error": …}` fails), so
+  /// scripted checks can show made-up data and never reach a tracker.
+  private static let samples: [String: JSON] =
+    ProcessInfo.processInfo.environment["T3_RPC_SAMPLES"].flatMap { FileManager.default.contents(atPath: $0) }
+    .flatMap { try? JSON.parse($0) }?.object ?? [:]
 
   private func request(id: String, tag: String, payload: JSON) -> JSON {
     ["_tag": "Request", "id": .string(id), "tag": .string(tag), "payload": payload, "headers": []]

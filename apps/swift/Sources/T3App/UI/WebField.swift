@@ -68,6 +68,8 @@ struct WebInput<Trailing: View>: View {
   private let size: WebInputSize
   private let variant: Variant
   private let icon: Lucide?
+  /// Shows a spinner in the icon's place.
+  private let busy: Bool
   private let mono: Bool
   private let secure: Bool
   private let invalid: Bool
@@ -98,7 +100,8 @@ struct WebInput<Trailing: View>: View {
     let hasTrailing = Trailing.self != EmptyView.self
     HStack(spacing: 0) {
       if let icon {
-        Group { if busy { WebSpinner(size: 16) } else { Icon(icon, size: 16) } }.opacity(0.8).padding(.trailing, Zoom.px(size == .sm ? 4 : 6)).padding(.leading, size == .sm ? 0 : -Zoom.px(2))
+        ZStack { if busy { WebSpinner(size: 16) } else { Icon(icon, size: 16) } }
+          .opacity(0.8).padding(.trailing, Zoom.px(size == .sm ? 4 : 6)).padding(.leading, size == .sm ? 0 : -Zoom.px(2))
       }
       field
         .textFieldStyle(.plain)
@@ -348,6 +351,7 @@ struct WebTextArea: View {
   private let invalid: Bool
   private let highlight: ((String) -> [(NSRange, NSColor)])?
   private let onSubmit: (() -> Void)?
+  private let bare: Bool
   @State private var focused = false
   @State private var dragged: CGFloat?
   @State private var dragStart: CGFloat?
@@ -361,10 +365,30 @@ struct WebTextArea: View {
     self.placeholder = placeholder
     _text = text
     (self.size, self.rows, self.mono, self.invalid) = (size, rows, mono || size == .code, invalid)
-    (self.highlight, self.onSubmit) = (highlight, onSubmit)
+    (self.highlight, self.onSubmit, bare) = (highlight, onSubmit, false)
+  }
+
+  /// A card's own message field: no surface of its own (`px-3.5 pt-3 pb-1`).
+  init(bare placeholder: String, text: Binding<String>, rows: Int, onSubmit: @escaping () -> Void) {
+    self.placeholder = placeholder
+    _text = text
+    (size, self.rows, mono, invalid, highlight, self.onSubmit, bare) = (.default, rows, false, false, nil, onSubmit, true)
   }
 
   var body: some View {
+    if bare {
+      WebTextAreaView(
+        text: $text, placeholder: placeholder, placeholderColor: Theme.ns(.mutedForeground).opacity(0.7), mono: false,
+        inset: NSSize(width: Zoom.px(14), height: Zoom.px(4)), minimum: Zoom.px(CGFloat(rows ?? 2) * 20 + (rows == 2 ? 8 : 0)),
+        maximum: Zoom.px(248), fixed: nil, enabled: enabled, color: Theme.ns(.foreground), focus: { _ in }, onSubmit: onSubmit)
+        .padding(.top, Zoom.px(8))
+        .webDisabled(!enabled)
+    } else {
+      field
+    }
+  }
+
+  @ViewBuilder private var field: some View {
     let (inset, line, least): (NSSize, CGFloat, CGFloat) =
       switch size {
       case .sm: (NSSize(width: 9, height: 3), 20, 66)
@@ -418,6 +442,7 @@ struct WebTextArea: View {
 private struct WebTextAreaView: NSViewRepresentable {
   @Binding var text: String
   let placeholder: String
+  var placeholderColor: NSColor?
   let mono: Bool
   let inset: NSSize
   let minimum: CGFloat
@@ -464,7 +489,7 @@ private struct WebTextAreaView: NSViewRepresentable {
     context.coordinator.area = self
     context.coordinator.completion = context.environment.webTextCompletion
     guard let view = scroll.documentView as? AreaTextView else { return }
-    (view.focus, view.submit, view.placeholder) = (focus, onSubmit, placeholder)
+    (view.focus, view.submit, view.placeholder, view.placeholderColor) = (focus, onSubmit, placeholder, placeholderColor)
     view.setAccessibilityPlaceholderValue(placeholder)
     view.isEditable = enabled
     view.isSelectable = enabled
@@ -525,6 +550,7 @@ private struct WebTextAreaView: NSViewRepresentable {
     var focus: ((Bool) -> Void)?
     var submit: (() -> Void)?
     var placeholder = ""
+    var placeholderColor: NSColor?
     private var measured: (width: CGFloat, text: String, look: Look?, height: CGFloat)?
 
     func apply(_ look: Look, highlight: ((String) -> [(NSRange, NSColor)])?) {
@@ -552,7 +578,7 @@ private struct WebTextAreaView: NSViewRepresentable {
       super.draw(dirtyRect)
       guard string.isEmpty, !hasMarkedText() else { return }
       var attributes = typingAttributes
-      attributes[.foregroundColor] = look?.color.withAlphaComponent(0.5)
+      attributes[.foregroundColor] = placeholderColor ?? look?.color.withAlphaComponent(0.5)
       placeholder.draw(
         in: bounds.insetBy(dx: textContainerInset.width, dy: textContainerInset.height), withAttributes: attributes)
     }

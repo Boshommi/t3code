@@ -22,7 +22,7 @@ struct PullRequestLabelChip: View {
   var body: some View {
     let name = label["name"]?.string ?? ""
     WebBadge(
-      name, variant: Color(label: label["color"]?.string).map { .label($0) } ?? .secondary, size: size, more: more, maxWidth: maxWidth
+      name, variant: Color(label: label["color"]?.string).map { .label($0) } ?? .secondary, size: size, maxWidth: maxWidth, trailing: more > 0 ? "+\(more)" : nil
     )
     .webTooltip(label["description"]?.string)
   }

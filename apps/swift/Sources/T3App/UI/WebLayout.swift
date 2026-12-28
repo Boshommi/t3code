@@ -23,6 +23,8 @@ struct WebPage<Content: View>: View {
         .padding(.horizontal, Zoom.px(24)).padding(.top, Zoom.px(24)).padding(.bottom, Zoom.px(48))
         .frame(maxWidth: Zoom.px(width.rawValue))
         .frame(maxWidth: .infinity)
+        // `scrollbar-gutter-both`.
+        .padding(.horizontal, 6)
     }
     .webTopbarFade()
   }

@@ -54,6 +54,30 @@ private struct WebKeyEdge: Shape {
   }
 }
 
+/// `max-w-*` on a box as wide as its content: never wider than `limit` or the room there is. Without a limit it keeps its ideal size.
+struct WebMaxWidth: ViewModifier {
+  let limit: CGFloat?
+
+  func body(content: Content) -> some View {
+    if let limit { Hug(limit: Zoom.px(limit)) { content } } else { content.fixedSize() }
+  }
+
+  private struct Hug: Layout {
+    let limit: CGFloat
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+      guard let view = subviews.first else { return .zero }
+      let ideal = view.sizeThatFits(.unspecified)
+      let width = min(ideal.width, limit, max(0, proposal.width ?? .infinity))
+      return width < ideal.width ? CGSize(width: width, height: view.sizeThatFits(.init(width: width, height: nil)).height) : ideal
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+      subviews.first?.place(at: bounds.origin, proposal: .init(bounds.size))
+    }
+  }
+}
+
 /// `badge.tsx`: `WebBadge("Beta", variant: .info, size: .sm)`.
 struct WebBadge: View {
   enum Variant: Equatable {
@@ -79,16 +103,18 @@ struct WebBadge: View {
   var icon: Lucide?
   var variant = Variant.default
   var size = Size.default
-  /// "+2" after the title, for what a list leaves out.
-  var more = 0
+  /// `max-w-*`: a longer title is cut, also where there is less room.
   var maxWidth: CGFloat?
+  /// A count after the title, never cut.
+  var trailing: String?
   @Environment(\.colorScheme) private var scheme
 
   init(
-    _ title: String, icon: Lucide? = nil, variant: Variant = .default, size: Size = .default, more: Int = 0, maxWidth: CGFloat? = nil
+    _ title: String, icon: Lucide? = nil, variant: Variant = .default, size: Size = .default, maxWidth: CGFloat? = nil,
+    trailing: String? = nil
   ) {
-    (self.title, self.icon, self.variant, self.size) = (title, icon, variant, size)
-    (self.more, self.maxWidth) = (more, maxWidth)
+    (self.title, self.icon, self.variant, self.size, self.maxWidth) = (title, icon, variant, size, maxWidth)
+    self.trailing = trailing
   }
 
   var body: some View {
@@ -99,7 +125,7 @@ struct WebBadge: View {
     HStack(spacing: Zoom.px(4)) {
       if let icon { Icon(icon, size: 12).opacity(0.8) }
       if !title.isEmpty { Text(title).lineLimit(1).textStyle(.px(metrics.text), .medium) }
-      if more > 0 { Text(verbatim: "+\(more)").textStyle(.px(metrics.text), .medium).fixedSize() }
+      if let trailing { Text(trailing).textStyle(.px(metrics.text), .medium).fixedSize() }
     }
     .foregroundStyle(text)
     .padding(.horizontal, Zoom.px(metrics.padding))
@@ -108,8 +134,7 @@ struct WebBadge: View {
       shape.fill(fill)
       if variant == .outline { shape.strokeBorder(Theme.input) }
     }
-    .frame(maxWidth: maxWidth.map { Zoom.px($0) }, alignment: .leading)
-    .fixedSize()
+    .modifier(WebMaxWidth(limit: maxWidth))
   }
 
   private var colors: (Color, Color) {
