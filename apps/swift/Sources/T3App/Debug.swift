@@ -463,12 +463,15 @@ enum Debug {
 
   @MainActor private static func snapshot(to path: String, after delay: Double) {
     DispatchQueue.main.asyncAfter(deadline: .now() + delay) {
-      guard let view = NSApplication.shared.windows.first(where: \.isVisible)?.contentView?.superview,
-        let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds)
-      else { return }
-      view.cacheDisplay(in: view.bounds, to: rep)
-      try? rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: path))
-      trace("snapshot written to \(path)")
+      // The window, then each other visible one (sheets, popovers, panels) as `-w1`, `-w2`, …
+      for (index, window) in NSApplication.shared.windows.filter(\.isVisible).enumerated() {
+        guard let view = window.contentView?.superview, let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds)
+        else { continue }
+        view.cacheDisplay(in: view.bounds, to: rep)
+        let path = index == 0 ? path : path.replacingOccurrences(of: ".png", with: "-w\(index).png")
+        try? rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: path))
+        trace("snapshot written to \(path)")
+      }
     }
   }
 }
