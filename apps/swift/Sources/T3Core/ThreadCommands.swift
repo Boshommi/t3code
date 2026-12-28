@@ -187,6 +187,21 @@ public enum ThreadCommands {
     ])
   }
 
+  public static func watchPullRequest(threadId: String, host: String, repository: String, number: Int, watching: Bool) -> [String: JSON] {
+    command("thread.pull-request.watch", threadId, [
+      "host": .string(host), "repository": .string(repository), "number": .number(Double(number)), "watching": .bool(watching),
+    ])
+  }
+
+  /// Moves a thread to a branch and checkout; nil is the project's own checkout.
+  public static func move(threadId: String, branch: String?, worktreePath: String?, expecting: String? = nil) -> [String: JSON] {
+    var fields: [String: JSON] = [
+      "branch": branch.map(JSON.string) ?? .null, "worktreePath": worktreePath.map(JSON.string) ?? .null,
+    ]
+    if let expecting { fields["expectedBranch"] = .string(expecting) }
+    return command("thread.metadata.update", threadId, fields)
+  }
+
   /// One of each command with sample values, for schema checks.
   public static var catalog: [[String: JSON]] {
     let t = "thread-1"
@@ -224,6 +239,8 @@ public enum ThreadCommands {
       linkPullRequest(threadId: t, url: "https://github.com/pingdotgg/t3code/pull/123")!,
       linkPullRequest(threadId: t, url: "https://gitlab.com/group/sub/repo/-/merge_requests/7")!,
       unlinkPullRequest(threadId: t, host: "github.com", repository: "pingdotgg/t3code", number: 123),
+      watchPullRequest(threadId: t, host: "github.com", repository: "pingdotgg/t3code", number: 123, watching: false),
+      move(threadId: t, branch: "main", worktreePath: nil, expecting: "feat/a"),
     ] + composerCatalog
   }
 }

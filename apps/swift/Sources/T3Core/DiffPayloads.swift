@@ -4,12 +4,16 @@ import Foundation
 public enum GitPayload {
   /// commit, push, create_pr, commit_push, commit_push_pr.
   public static func stackedAction(
-    _ action: String, id: String, cwd: String, message: String? = nil, threadId: String? = nil, projectId: String? = nil
+    _ action: String, id: String, cwd: String, message: String? = nil, threadId: String? = nil, projectId: String? = nil,
+    paths: [String]? = nil, onNewBranch: Bool = false, expecting: String? = nil
   ) -> JSON {
     var input: [String: JSON] = ["actionId": .string(id), "cwd": .string(cwd), "action": .string(action)]
     if let message = message?.trimmingCharacters(in: .whitespacesAndNewlines), !message.isEmpty { input["commitMessage"] = .string(message) }
     if let threadId { input["threadId"] = .string(threadId) }
     if let projectId { input["projectId"] = .string(projectId) }
+    if let paths { input["filePaths"] = .array(paths.map(JSON.string)) }
+    if onNewBranch { input["featureBranch"] = true }
+    if let expecting { input["expectedBranch"] = .string(expecting) }
     return .object(input)
   }
 
@@ -33,6 +37,7 @@ public enum GitPayload {
       ("git.runStackedAction", stackedAction(action, id: "action", cwd: "/repo", message: " Fix it ", threadId: "thread", projectId: "project"))
     } + [
       ("git.runStackedAction", stackedAction("push", id: "action", cwd: "/repo", message: "  ")),
+      ("git.runStackedAction", stackedAction("commit", id: "action", cwd: "/repo", paths: ["a.ts"], onNewBranch: true, expecting: "main")),
       ("orchestration.getTurnDiff", turnDiff(threadId: "thread", turnCount: 3, ignoreWhitespace: false)),
       ("orchestration.getFullThreadDiff", threadDiff(threadId: "thread", turnCount: 3, ignoreWhitespace: true)),
     ]
