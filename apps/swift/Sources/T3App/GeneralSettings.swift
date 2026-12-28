@@ -289,8 +289,8 @@ struct RestoreDeviceDefaultsButton: View {
     let prefs = ClientPrefs.shared
     let changed = Self.settings.filter { !prefs.isDefault($0.key) }
     let (themes, fonts) = (ThemeStore.shared, FontSettings.shared)
-    let theme = themes.selectedId != ThemePalette.standard.id
-    let rows = SidebarRows.shared.layout != nil
+    let theme = themes.lightId != ThemePalette.standard.id || themes.darkId != ThemePalette.standard.id
+    let rows = SidebarRows.shared.customized
     let details = ThreadDetailsItems.shared.customized
     let labels = (theme ? ["Theme"] : []) + changed.map(\.label) + (rows ? ["Sidebar thread rows"] : []) + (details ? ["Thread details"] : [])
     WebButton("Restore device defaults", icon: .rotateCcw, variant: .ghostMuted, size: .xs) {

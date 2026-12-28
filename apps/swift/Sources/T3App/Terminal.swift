@@ -785,7 +785,7 @@ private struct TerminalRow: View {
   static func apply(to view: SwiftTerm.TerminalView) {
     let dark = view.effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
     view.installColors((dark ? Self.dark : Self.light).map(Self.color))
-    let colors = ThemeStore.shared.current.variables(dark: dark).root
+    let colors = ThemeStore.shared.current(dark: dark).variables(dark: dark).root
     view.nativeBackgroundColor = NSColor(colors[.terminalBackground]!)
     view.nativeForegroundColor = NSColor(colors[.terminalForeground]!)
     view.caretColor = NSColor(colors[.terminalCursor]!)
@@ -811,11 +811,15 @@ enum TerminalFont {
   /// Glyph-only fonts, usable only as a fallback after SF Mono.
   private static let symbols = ["Symbols Nerd Font Mono", "Symbols Nerd Font", "PowerlineSymbols"]
 
-  static func make(size: CGFloat) -> NSFont {
-    if !FontSettings.shared.terminalFamily.isEmpty,
-      let font = NSFontManager.shared.font(
-        withFamily: FontSettings.shared.terminalFamily, traits: [], weight: 5, size: size)
-    { return font }
+  /// Without separate fonts the terminal has the code font, at its size.
+  @MainActor static var current: NSFont {
+    let fonts = FontSettings.shared
+    let separate = UserDefaults.standard.bool(forKey: "typographyAdvanced")
+    return make(size: separate ? fonts.terminalSize : fonts.codeSize, family: separate ? fonts.terminalFamily : fonts.codeFamily)
+  }
+
+  static func make(size: CGFloat, family: String) -> NSFont {
+    if !family.isEmpty, let font = NSFontManager.shared.font(withFamily: family, traits: [], weight: 5, size: size) { return font }
     let families = NSFontManager.shared.availableFontFamilies
     let installed = Set(families)
     // A full Nerd Font is the face itself: SwiftTerm derives bold and italic
@@ -875,7 +879,7 @@ struct EmulatorView: NSViewRepresentable {
     // A zero frame would start a 1×1 terminal and resize the server's shell to it.
     let view = T3TerminalView(frame: NSRect(x: 0, y: 0, width: 800, height: 230))
     view.session = session
-    view.font = TerminalFont.make(size: FontSettings.shared.terminalSize)
+    view.font = TerminalFont.current
     TerminalTheme.apply(to: view)
     view.changeScrollback(10_000)
     view.optionAsMetaKey = true
@@ -957,5 +961,40 @@ struct EmulatorView: NSViewRepresentable {
       NSPasteboard.general.setString(String(decoding: content, as: UTF8.self), forType: .string)
     }
     func rangeChanged(source: SwiftTerm.TerminalView, startY: Int, endY: Int) {}
+  }
+}
+
+/// A terminal that only shows text, as tall as its lines.
+struct TerminalSampleView: NSViewRepresentable {
+  let text: [String]
+  let font: NSFont
+  /// Changes when the colors do.
+  let look: String
+
+  func makeCoordinator() -> Coordinator { Coordinator() }
+
+  func makeNSView(context: Context) -> Sample {
+    let view = Sample(frame: NSRect(x: 0, y: 0, width: 600, height: 200))
+    view.subviews.forEach { if $0 is NSScroller { $0.isHidden = true } }
+    return view
+  }
+
+  func updateNSView(_ view: Sample, context: Context) {
+    guard context.coordinator.shown != "\(look) \(font)" else { return }
+    context.coordinator.shown = "\(look) \(font)"
+    view.font = font
+    TerminalTheme.apply(to: view)
+    view.feed(text: "\u{1b}[?25l\u{1b}[2J\u{1b}[H" + text.joined(separator: "\r\n"))
+  }
+
+  func sizeThatFits(_ proposal: ProposedViewSize, nsView view: Sample, context: Context) -> CGSize? {
+    CGSize(width: proposal.replacingUnspecifiedDimensions().width, height: view.lineHeight * CGFloat(text.count))
+  }
+
+  final class Coordinator { var shown = "" }
+
+  final class Sample: SwiftTerm.TerminalView {
+    var lineHeight: CGFloat { ceil(font.ascender - font.descender + font.leading) }
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
   }
 }

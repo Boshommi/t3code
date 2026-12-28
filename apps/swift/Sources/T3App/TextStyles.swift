@@ -35,7 +35,7 @@ final class FontSettings: @unchecked Sendable {
 
   /// The web's stack: SF Mono where it is installed, else Menlo. The system's own monospaced font
   /// has the look of SF Mono but isn't available to a browser.
-  private static let monoFamily =
+  static let monoFamily =
     NSFontManager.shared.availableMembers(ofFontFamily: "SF Mono")?.isEmpty == false ? "SF Mono" : "Menlo"
 
   /// Empty for the system's interface font.

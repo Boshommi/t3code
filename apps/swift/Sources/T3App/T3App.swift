@@ -202,6 +202,10 @@ struct RootView: View {
       "thread.undo": { state.environments.contains { $0.undoLastAction() } },
       "usage.open": { settings(.usage) },
       "theme.select": { palette(.changeTheme) },
+      "themeEditor.toggle": {
+        ThemeEditorModel.shared.toggle()
+        return true
+      },
       "appearance.cycle": {
         let modes = ["system", "light", "dark"]
         let current = UserDefaults.standard.string(forKey: "appearance") ?? "system"

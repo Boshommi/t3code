@@ -1,8 +1,10 @@
 // Writes Sources/T3Core/ThemeData.swift: the web's built-in theme palettes, the Tailwind colors its
 // classes name, and the code colors of its highlighter themes.
 import * as NodeFS from "node:fs";
+import { getStandardThemeColors } from "@t3tools/shared/themeColors";
 import {
   BUILT_IN_THEMES,
+  RESERVED_THEME_IDS,
   THEME_COLOR_ROLES,
   type ThemeColors,
   type ThemeDefinition,
@@ -73,6 +75,11 @@ extension ThemePalette {
   public static let builtIn: [ThemePalette] = [
 ${themes.join("\n")}
   ]
+
+  /// The stock look as theme roles, which new themes start from.
+  public static let standardLight: [String: String] = ${palette(getStandardThemeColors("light"))}
+  public static let standardDark: [String: String] = ${palette(getStandardThemeColors("dark"))}
+  static let reservedIds: Set<String> = [${[...RESERVED_THEME_IDS].map(quote).join(", ")}]
 }
 
 enum ThemeData {

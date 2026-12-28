@@ -28,6 +28,8 @@ struct WebMenuEntry {
   var action: @MainActor () -> Void = {}
   var submenu: (@MainActor () -> [WebMenuEntry])?
   var custom: AnyView?
+  /// The title's own font at a size, as the font picker shows.
+  var titleFont: ((CGFloat) -> Font)?
 
   fileprivate var selectable: Bool { kind == .item && !disabled }
 }
@@ -752,7 +754,11 @@ private struct WebMenuRow: View {
           .padding(.horizontal, context || style == .combobox ? 0 : -Zoom.px(2))
       }
       VStack(alignment: .leading, spacing: 0) {
-        Text(entry.title).textStyle(.sm).lineLimit(1)
+        if let font = entry.titleFont {
+          Text(entry.title).font(font(14 * Zoom.shared.factor)).lineLimit(1).frame(height: Zoom.px(20))
+        } else {
+          Text(entry.title).textStyle(.sm).lineLimit(1)
+        }
         if let description = entry.description {
           Text(description).textStyle(.xs).foregroundStyle(Theme.mutedForeground)
         }

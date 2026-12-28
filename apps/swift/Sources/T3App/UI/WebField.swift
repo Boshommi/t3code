@@ -337,7 +337,8 @@ extension EnvironmentValues {
 /// `textarea.tsx`: grows with its text up to 256 px, and its corner drags it taller.
 /// `rows` sets the least number of lines shown. ⌘Return calls `onSubmit`.
 struct WebTextArea: View {
-  enum Size { case sm, `default`, lg }
+  /// `code` is 12 px monospaced, for JSON.
+  enum Size { case sm, `default`, lg, code }
 
   private let placeholder: String
   @Binding private var text: String
@@ -345,6 +346,7 @@ struct WebTextArea: View {
   private let rows: Int?
   private let mono: Bool
   private let invalid: Bool
+  private let highlight: ((String) -> [(NSRange, NSColor)])?
   private let onSubmit: (() -> Void)?
   @State private var focused = false
   @State private var dragged: CGFloat?
@@ -354,11 +356,12 @@ struct WebTextArea: View {
 
   init(
     _ placeholder: String = "", text: Binding<String>, size: Size = .default, rows: Int? = nil, mono: Bool = false,
-    invalid: Bool = false, onSubmit: (() -> Void)? = nil
+    invalid: Bool = false, highlight: ((String) -> [(NSRange, NSColor)])? = nil, onSubmit: (() -> Void)? = nil
   ) {
     self.placeholder = placeholder
     _text = text
-    (self.size, self.rows, self.mono, self.invalid, self.onSubmit) = (size, rows, mono, invalid, onSubmit)
+    (self.size, self.rows, self.mono, self.invalid) = (size, rows, mono || size == .code, invalid)
+    (self.highlight, self.onSubmit) = (highlight, onSubmit)
   }
 
   var body: some View {
@@ -367,15 +370,16 @@ struct WebTextArea: View {
       case .sm: (NSSize(width: 9, height: 3), 20, 66)
       case .default: (NSSize(width: 11, height: 5), 20, 70)
       case .lg: (NSSize(width: 11, height: 7), 20, 74)
+      case .code: (NSSize(width: 12, height: 12), 20, 176)
       }
     let minimum = Zoom.px(rows.map { CGFloat($0) * line + inset.height * 2 } ?? least)
     WebTextAreaView(
       text: $text, placeholder: placeholder, mono: mono, inset: NSSize(width: Zoom.px(inset.width), height: Zoom.px(inset.height)),
       minimum: minimum, maximum: Zoom.px(256), fixed: dragged, enabled: enabled,
-      color: Theme.ns(.foreground), focus: { focused = $0 },
+      color: Theme.ns(.foreground), style: size == .code ? .xs.leading(20) : .sm, highlight: highlight, focus: { focused = $0 },
       onSubmit: onSubmit)
       .padding(1)
-      .background { WebFieldSurface(shape: WebShape(radius: Zoom.px(8)), focused: focused, invalid: invalid) }
+      .background { WebFieldSurface(shape: WebShape(radius: Zoom.px(size == .code ? 12 : 8)), focused: focused, invalid: invalid) }
       .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height = $0 }
       .overlay(alignment: .bottomTrailing) { grip(minimum: minimum) }
       .webDisabled(!enabled)
@@ -421,6 +425,8 @@ private struct WebTextAreaView: NSViewRepresentable {
   let fixed: CGFloat?
   let enabled: Bool
   let color: NSColor
+  let style: TextStyle
+  let highlight: ((String) -> [(NSRange, NSColor)])?
   let focus: (Bool) -> Void
   let onSubmit: (() -> Void)?
 
@@ -464,7 +470,7 @@ private struct WebTextAreaView: NSViewRepresentable {
     view.isSelectable = enabled
     view.textContainerInset = inset
     view.insertionPointColor = color
-    let look = AreaTextView.Look(font: TextStyle.sm.nsFont(mono: mono), mono: mono, color: color)
+    let look = AreaTextView.Look(font: style.nsFont(mono: mono), style: style, mono: mono, color: color)
     let changed = view.string != text && !view.hasMarkedText()
     if changed {
       let caret = context.coordinator.completion?.caret.wrappedValue
@@ -473,7 +479,7 @@ private struct WebTextAreaView: NSViewRepresentable {
       if let caret, caret <= text.utf16.count { view.setSelectedRange(NSRange(location: caret, length: 0)) }
       context.coordinator.updating = false
     }
-    if changed || view.look != look { view.apply(look) }
+    if changed || view.look != look { view.apply(look, highlight: highlight) }
     view.needsDisplay = true
   }
 
@@ -501,6 +507,7 @@ private struct WebTextAreaView: NSViewRepresentable {
     func textDidChange(_ notification: Notification) {
       guard let view = notification.object as? AreaTextView else { return }
       area?.text = view.string
+      if let look = view.look, let highlight = area?.highlight { view.apply(look, highlight: highlight) }
       view.needsDisplay = true
       view.enclosingScrollView?.invalidateIntrinsicContentSize()
     }
@@ -509,6 +516,7 @@ private struct WebTextAreaView: NSViewRepresentable {
   final class AreaTextView: NSTextView {
     struct Look: Equatable {
       let font: NSFont
+      let style: TextStyle
       let mono: Bool
       let color: NSColor
     }
@@ -519,13 +527,14 @@ private struct WebTextAreaView: NSViewRepresentable {
     var placeholder = ""
     private var measured: (width: CGFloat, text: String, look: Look?, height: CGFloat)?
 
-    func apply(_ look: Look) {
+    func apply(_ look: Look, highlight: ((String) -> [(NSRange, NSColor)])?) {
       self.look = look
-      var attributes = TextStyle.sm.attributes(mono: look.mono)
+      var attributes = look.style.attributes(mono: look.mono)
       attributes[.foregroundColor] = look.color
       typingAttributes = attributes
       defaultParagraphStyle = attributes[.paragraphStyle] as? NSParagraphStyle
       textStorage?.setAttributes(attributes, range: NSRange(location: 0, length: string.utf16.count))
+      for (range, color) in highlight?(string) ?? [] { textStorage?.addAttribute(.foregroundColor, value: color, range: range) }
     }
 
     func height(width: CGFloat) -> CGFloat {

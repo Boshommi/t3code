@@ -76,7 +76,7 @@ struct HtmlPageView: View {
   @State private var width = HtmlPage.columnWidth
 
   var body: some View {
-    let theme = HtmlPageTheme(dark: colorScheme == .dark, palette: ThemeStore.shared.current)
+    let theme = HtmlPageTheme(dark: colorScheme == .dark, palette: ThemeStore.shared.current(dark: colorScheme == .dark))
     ZStack {
       if let url {
         HtmlPageWebView(url: url, theme: theme, contentHeight: $contentHeight)

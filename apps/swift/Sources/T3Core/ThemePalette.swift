@@ -2,7 +2,7 @@ import Foundation
 
 /// A theme as its file states it: CSS colors by role, for one or both appearances. Built-ins come
 /// from harness/gen-themes.ts; imported ones from a theme file of the web or desktop app.
-public struct ThemePalette: Codable, Identifiable, Equatable, Sendable {
+public struct ThemePalette: Codable, Identifiable, Hashable, Sendable {
   public let id: String
   public let label: String
   /// The appearance the theme was made for; the other may be missing.
@@ -11,10 +11,20 @@ public struct ThemePalette: Codable, Identifiable, Equatable, Sendable {
   public let dark: [String: String]?
   /// Code colors by Highlights token type, per appearance.
   public let syntax: [String: [String: String]]?
+  /// The extension it came from, whose themes share a card.
+  public var collection: Collection?
+  /// Made from two colors in the editor.
+  public var managed: Bool?
 
-  init(
+  public struct Collection: Codable, Hashable, Sendable {
+    public let id, label: String
+
+    public init(id: String, label: String) { (self.id, self.label) = (id, label) }
+  }
+
+  public init(
     id: String, label: String, appearance: String, light: [String: String]?, dark: [String: String]?,
-    syntax: [String: [String: String]]? = nil
+    syntax: [String: [String: String]]? = nil, collection: Collection? = nil, managed: Bool? = nil
   ) {
     self.id = id
     self.label = label
@@ -22,6 +32,8 @@ public struct ThemePalette: Codable, Identifiable, Equatable, Sendable {
     self.light = light
     self.dark = dark
     self.syntax = syntax
+    self.collection = collection
+    self.managed = managed
   }
 
   /// The stock look, which index.css paints without a theme.
@@ -43,45 +55,6 @@ public struct ThemePalette: Codable, Identifiable, Equatable, Sendable {
   /// The page's resolved colors in one appearance.
   public func variables(dark: Bool) -> ThemeVariables {
     ThemeVariables(colors: colors(dark: dark), themeId: id, dark: dark)
-  }
-
-  /// packages/shared/src/themeFile.ts `parseThemeFile`: `{version, id, name, appearance, colors, variants}`.
-  /// Missing roles come from the file's `canvas` and `accent` seeds, or from T3 Chat.
-  public static func parseFile(_ data: Data) -> ThemePalette? {
-    guard let file = try? JSON.parse(data), let name = file["name"]?.string?.trimmingCharacters(in: .whitespaces),
-      !name.isEmpty, let appearance = file["appearance"]?.string, appearance == "light" || appearance == "dark",
-      let colors = overrides(file["colors"])
-    else { return nil }
-    let slug = name.lowercased().replacing(/[^a-z0-9]+/, with: "-").trimmingCharacters(in: ["-"])
-    let id = file["id"]?.string ?? String(slug.prefix(48))
-    guard id.wholeMatch(of: /[a-z0-9][a-z0-9-]{0,47}/) != nil else { return nil }
-    var base = fallback(appearance)
-    if let canvas = file["canvas"]?.string.flatMap(CSSColor.init(css:)),
-      let accent = file["accent"]?.string.flatMap(CSSColor.init(css:))
-    {
-      base.merge(vivid(dark: appearance == "dark", canvas: canvas, accent: accent)) { _, seeded in seeded }
-    }
-    base.merge(colors) { _, own in own }
-    let other = appearance == "light" ? "dark" : "light"
-    let variant = overrides(file["variants"]?[other]).map { fallback(other).merging($0) { _, own in own } }
-    let syntax = file["syntax"]?.object?.compactMapValues { styles in
-      styles.object?.compactMapValues { $0["color"]?.string }
-    }
-    return ThemePalette(
-      id: id, label: name, appearance: appearance, light: appearance == "light" ? base : variant,
-      dark: appearance == "dark" ? base : variant, syntax: syntax)
-  }
-
-  /// `nil` for no colors at all, or one that is not a color.
-  private static func overrides(_ json: JSON?) -> [String: String]? {
-    guard let colors = json?.object, !colors.isEmpty else { return nil }
-    let parsed = colors.compactMapValues { value in value.string.flatMap { CSSColor(css: $0) == nil ? nil : $0 } }
-    return parsed.count == colors.count ? parsed : nil
-  }
-
-  /// `getDefaultThemeColors`.
-  private static func fallback(_ appearance: String) -> [String: String] {
-    (appearance == "dark" ? builtIn[0].dark : builtIn[0].light) ?? [:]
   }
 }
 
@@ -198,7 +171,7 @@ extension ThemePalette {
     ]
   }
 
-  private static func readableForeground(on background: CSSColor) -> CSSColor {
+  static func readableForeground(on background: CSSColor) -> CSSColor {
     let pairs = [(CSSColor(hex: 0xFFFAFF), CSSColor(hex: 0x241523)), (.white, .black)]
     let (light, dark) = pairs.first { max(background.contrast(with: $0.0), background.contrast(with: $0.1)) >= 4.5 } ?? pairs[1]
     return background.contrast(with: light) >= background.contrast(with: dark) ? light : dark

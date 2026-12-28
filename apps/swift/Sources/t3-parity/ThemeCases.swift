@@ -1,14 +1,19 @@
 import Foundation
 import T3Core
 
-/// harness/check-theme.ts: `{file}` gives the parsed theme's roles, `{theme, dark, contrast, blueOrange}`
+/// harness/check-theme.ts: `{file}` gives the parsed theme's roles, `{colors, role, value, dark}` those after an edit, `{theme, dark, contrast, blueOrange}`
 /// a built-in theme's tokens as `[r, g, b, a]` in sRGB.
 func themeResults(_ cases: JSON) -> JSON {
   .array((cases.array ?? []).map { testCase in
+    if let colors = testCase["colors"]?.object, let role = testCase["role"]?.string, let value = testCase["value"]?.string {
+      let edited = ThemePalette.updated(colors.compactMapValues(\.string), role: role, to: value, dark: testCase["dark"]?.bool ?? false)
+      return .object(edited.compactMapValues { CSSColor(css: $0).map(channels) })
+    }
     if let file = testCase["file"] {
-      guard let palette = ThemePalette.parseFile(Data(file.serialized().utf8)) else { return .null }
+      guard let palette = try? ThemePalette.parseImport(file.serialized()) else { return .null }
       let colors = { (dark: Bool) in JSON.object((palette.colors(dark: dark) ?? [:]).mapValues(channels)) }
-      return ["id": .string(palette.id), "light": colors(false), "dark": colors(true)]
+      let syntax = (palette.syntax ?? [:]).mapValues { JSON.object($0.mapValues(JSON.string)) }
+      return ["id": .string(palette.id), "light": colors(false), "dark": colors(true), "syntax": .object(syntax)]
     }
     let id = testCase["theme"]?.string
     let palette = ThemePalette.builtIn.first { $0.id == id } ?? .standard

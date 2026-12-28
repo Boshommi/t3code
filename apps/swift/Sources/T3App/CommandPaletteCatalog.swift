@@ -354,6 +354,9 @@ import T3Core
       PaletteItem(
         id: "action:change-theme", title: "Change theme", icon: .symbol(.palette),
         searchTerms: ["change theme", "appearance", "colors", "palette"], shortcut: "theme.select", action: .page(themePage)),
+      action(
+        "theme-editor", "Toggle theme editor", .palette, ["theme", "appearance", "colors", "palette", "customize"], shortcut: "themeEditor.toggle"
+      ) { ThemeEditorModel.shared.toggle() },
       PaletteItem(
         id: "action:change-appearance", title: "Change appearance", icon: .symbol(.monitor),
         searchTerms: ["change appearance", "light", "dark", "system", "mode", "toggle"], shortcut: "appearance.cycle",

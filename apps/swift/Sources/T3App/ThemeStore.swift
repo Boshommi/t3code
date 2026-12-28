@@ -7,10 +7,11 @@ import T3Core
 struct ThemeTokens {
   let root, sidebar: ThemeColorTable
 
-  init(_ palette: ThemePalette, contrast: Int, diffColors: String) {
-    let variables = { (dark: Bool) in
-      ThemeVariables(
-        colors: palette.colors(dark: dark), themeId: palette.id, dark: dark, contrast: Double(contrast),
+  init(light: ThemePalette, dark: ThemePalette, contrast: Int, diffColors: String) {
+    let variables = { (isDark: Bool) in
+      let palette = isDark ? dark : light
+      return ThemeVariables(
+        colors: palette.colors(dark: isDark), themeId: palette.id, dark: isDark, contrast: Double(contrast),
         blueOrangeDiffs: diffColors == "blue-orange")
     }
     let (light, dark) = (variables(false), variables(true))
@@ -33,7 +34,11 @@ extension ThemePalette {
 final class ThemeStore: @unchecked Sendable {
   static let shared = ThemeStore()
 
-  private(set) var selectedId: String
+  /// The themes of light and dark mode, which are the same unless each was picked on its own.
+  private(set) var lightId: String
+  private(set) var darkId: String
+  /// The theme editor's colors, painted while it is open.
+  var preview: ThemePalette? { didSet { repaint() } }
   private(set) var custom: [ThemePalette]
   private(set) var tokens: ThemeTokens
 
@@ -76,53 +81,77 @@ final class ThemeStore: @unchecked Sendable {
   private init() {
     let defaults = UserDefaults.standard
     let custom = defaults.data(forKey: "themeLibrary").flatMap { try? JSONDecoder().decode([ThemePalette].self, from: $0) } ?? []
-    let selected = defaults.string(forKey: "theme") ?? ThemePalette.standard.id
+    let light = defaults.string(forKey: "theme") ?? ThemePalette.standard.id
+    let dark = defaults.string(forKey: "themeDark") ?? light
     let contrast = defaults.object(forKey: "appearanceContrast") as? Int ?? 100
     let diffColors = defaults.string(forKey: "diffColorScheme") ?? "red-green"
     self.custom = custom
-    selectedId = selected
+    (lightId, darkId) = (light, dark)
     self.contrast = contrast
     self.diffColors = diffColors
-    tokens = ThemeTokens(
-      (ThemePalette.builtIn + custom).first { $0.id == selected } ?? .standard, contrast: contrast, diffColors: diffColors)
+    let palette = { (id: String) in (ThemePalette.builtIn + custom).first { $0.id == id } ?? .standard }
+    tokens = ThemeTokens(light: palette(light), dark: palette(dark), contrast: contrast, diffColors: diffColors)
   }
 
-  var current: ThemePalette { palette(selectedId) ?? .standard }
+  /// The theme of the appearance the app was last told to use.
+  var selectedId: String { Self.isDark ? darkId : lightId }
+
+  func current(dark: Bool) -> ThemePalette { preview ?? palette(dark ? darkId : lightId) ?? .standard }
+
+  private static var isDark: Bool {
+    let defaults = UserDefaults.standard
+    let mode = defaults.string(forKey: "appearance") ?? "system"
+    return mode == "dark" || mode == "system" && defaults.string(forKey: "AppleInterfaceStyle") == "Dark"
+  }
 
   /// Changes with anything drawn text and colors depend on, for views that cache them.
   var look: String {
     let fonts = FontSettings.shared
-    return "\(selectedId) \(contrast) \(diffColors) \(fonts.interfaceFamily) \(fonts.codeFamily) \(fonts.codeSize)"
+    return "\(lightId) \(darkId) \(preview?.hashValue ?? 0) \(contrast) \(diffColors) \(fonts.interfaceFamily) \(fonts.codeFamily) \(fonts.codeSize)"
   }
 
-  private func repaint() { tokens = ThemeTokens(current, contrast: contrast, diffColors: diffColors) }
+  private func repaint() {
+    tokens = ThemeTokens(light: current(dark: false), dark: current(dark: true), contrast: contrast, diffColors: diffColors)
+  }
 
   func palette(_ id: String) -> ThemePalette? { all.first { $0.id == id } }
 
+  /// Picks a theme, and with one made for a single appearance, that appearance.
   @MainActor func select(_ id: String) {
     guard let palette = palette(id) else { return }
-    selectedId = id
-    repaint()
-    UserDefaults.standard.set(id, forKey: "theme")
     if let only = palette.onlyAppearance { setAppearance(only) }
+    use(palette)
   }
 
-  /// Adds or replaces a theme from a web theme file and selects it.
-  @MainActor func importFile(_ url: URL) -> Bool {
-    guard let data = try? Data(contentsOf: url), let palette = ThemePalette.parseFile(data),
-      ThemePalette.builtIn.allSatisfy({ $0.id != palette.id }), palette.id != ThemePalette.standard.id
-    else { return false }
-    custom.removeAll { $0.id == palette.id }
-    custom.append(palette)
-    saveCustom()
-    select(palette.id)
-    return true
+  /// For light and dark mode, or for the one the theme has.
+  @MainActor func use(_ palette: ThemePalette) {
+    guard let only = palette.onlyAppearance else { return assign(light: palette.id, dark: palette.id) }
+    use(palette.id, dark: only == "dark")
   }
 
-  @MainActor func remove(_ id: String) {
-    custom.removeAll { $0.id == id }
+  @MainActor func use(_ id: String, dark: Bool) { assign(light: dark ? lightId : id, dark: dark ? id : darkId) }
+
+  @MainActor private func assign(light: String, dark: String) {
+    (lightId, darkId) = (light, dark)
+    UserDefaults.standard.set(light, forKey: "theme")
+    UserDefaults.standard.set(light == dark ? nil : dark, forKey: "themeDark")
+    repaint()
+  }
+
+  /// Adds themes, or replaces the ones with their ids in place.
+  @MainActor func save(_ themes: [ThemePalette]) {
+    for theme in themes {
+      if let index = custom.firstIndex(where: { $0.id == theme.id }) { custom[index] = theme } else { custom.append(theme) }
+    }
     saveCustom()
-    if selectedId == id { select(ThemePalette.standard.id) }
+    repaint()
+  }
+
+  @MainActor func remove(_ ids: Set<String>) {
+    custom.removeAll { ids.contains($0.id) }
+    saveCustom()
+    let standard = ThemePalette.standard.id
+    assign(light: ids.contains(lightId) ? standard : lightId, dark: ids.contains(darkId) ? standard : darkId)
   }
 
   @MainActor func setAppearance(_ value: String) {

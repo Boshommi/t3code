@@ -53,7 +53,7 @@ struct SettingsDialog: ViewModifier {
     var through: [String: () -> Bool] = [:]
     for (command, run) in handlers {
       switch command {
-      case "commandPalette.toggle", "usage.open", "theme.select", "appearance.cycle", "sidebar.toggle": through[command] = run
+      case "commandPalette.toggle", "usage.open", "theme.select", "themeEditor.toggle", "appearance.cycle", "sidebar.toggle": through[command] = run
       case "navigation.back":
         through[command] = {
           settings.close()
@@ -488,7 +488,7 @@ private struct SettingsPageView: View {
     let (state, model) = (scope.state, scope.model)
     switch page {
     case .general: GeneralSettingsView(state: state)
-    case .appearance: AppearanceSettingsView()
+    case .appearance: AppearanceSettingsView(state: state)
     case .chat: ChatSettingsView()
     case .diffs: DiffsSettingsView()
     case .snapShot: SnapShotSettingsView()
