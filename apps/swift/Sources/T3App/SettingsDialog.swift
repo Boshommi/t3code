@@ -208,7 +208,7 @@ private struct SettingsNav: View {
 
   private var results: [SettingsCatalog.SearchItem] {
     let pages = Dictionary(uniqueKeysWithValues: (groups.flatMap(\.pages) + [.diagnostics]).map { ($0.rawValue, $0.title) })
-    return SettingsCatalog.search(query, pages: pages, hidden: SettingsSearchLimits.hidden(state))
+    return SettingsCatalog.search(query, pages: pages, hidden: SettingsSearchLimits.missing)
   }
 
   var body: some View {
@@ -510,7 +510,17 @@ private struct SettingsPageView: View {
   }
 }
 
-/// Rows the search leaves out because this Mac or its servers don't have them.
-@MainActor enum SettingsSearchLimits {
-  static func hidden(_ state: AppState) -> Set<String> { [] }
+/// The web's settings this app doesn't have, by their search id.
+enum SettingsSearchLimits {
+  static let missing: Set<String> = [
+    "host-request-notifications", "navigation-entries", "usage-limits-show-used", "language", "update-track", "welcome-page",
+    "html-preview-width", "effort-display", "math-rendering", "word-wrap", "font-smoothing", "environment-identification", "composer-context",
+    "shared-panel-width", "proactive-panels", "diff-layout", "default-diff-file-state",
+    "composer-rich-text", "send-shortcut", "resize-image-attachments", "skills-in-slash-menu", "file-link-open-target", "tool-call-visibility",
+    "screen-reader-announcements", "screen-reader-window-title",
+    "boring-sidebar", "boring-sidebar-multiline", "thread-group-tint", "broadcast-mode", "thread-popout-windows", "fold-background-updates",
+    "snap-shot-flash", "snap-shot-animations",
+    "browser-recording-key-presses", "browser-recording-mouse-presses", "browser-auto-show-floating-preview",
+    "load-balancing", "pull-request-routing", "publish-agent-activity",
+  ]
 }

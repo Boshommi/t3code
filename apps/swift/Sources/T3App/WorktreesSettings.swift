@@ -200,7 +200,7 @@ private struct WorktreeCleanupSection: View {
       let patch = SettingsCatalog.projectPatch(
         target.model.serverSettings, projectIds: [id],
         fields: ["worktreeCleanup": ["mode": "custom", "rules": .object(kept.merging(rules) { $1 })]])
-      Task { await target.model.updateSettings(patch) }
+      Task { await target.model.saveSettings(patch) }
     }
   }
 }

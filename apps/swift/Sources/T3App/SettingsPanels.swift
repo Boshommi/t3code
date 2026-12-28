@@ -69,17 +69,6 @@ extension AppModel {
     }
     return .object(object)
   }
-
-  func settingToggle(_ key: String) -> Binding<Bool> {
-    Binding(
-      get: { self.serverSettings[key]?.bool ?? false },
-      set: { value in Task { await self.updateSettings(SettingsPatch.set(key, .bool(value))) } })
-  }
-}
-
-extension AppModel {
-  /// Older servers report no value for a setting they don't have.
-  func hasSetting(_ key: String) -> Bool { serverSettings[key] != nil }
 }
 
 /// Server values are Effect `Option`s on the wire: `{_tag: "Some", value}`.

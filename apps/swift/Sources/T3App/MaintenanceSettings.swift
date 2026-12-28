@@ -182,7 +182,7 @@ private struct BackgroundActivityDialog: View {
     }
   }
 
-  private func save(_ payload: JSON) { Task { await model.updateSettings(payload) } }
+  private func save(_ payload: JSON) { Task { await model.saveSettings(payload) } }
 
   private func row(_ title: String, _ detail: String, @ViewBuilder control: () -> some View) -> some View {
     HStack(spacing: Zoom.px(12)) {

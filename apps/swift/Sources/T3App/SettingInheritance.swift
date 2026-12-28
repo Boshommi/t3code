@@ -140,7 +140,7 @@ struct SettingInheritance: View {
           Button("Clear all") {
             for (model, projectId) in overriding {
               let patch = SettingsCatalog.clearPatch(model.serverSettings, projectIds: [projectId], keys: [key], field: field)
-              Task { await model.updateSettings(patch) }
+              Task { await model.saveSettings(patch) }
             }
           }
           .buttonStyle(.webInline(.muted))

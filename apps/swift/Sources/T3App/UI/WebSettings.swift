@@ -423,17 +423,6 @@ struct SettingsAdvanced<Content: View>: View {
   }
 }
 
-struct SettingsSwitch: View {
-  @Binding var isOn: Bool
-
-  var body: some View { WebSwitch(isOn: $isOn) }
-}
-
-extension View {
-  /// Until a page's `Picker` becomes a `WebSelect`: a menu picker that reads as a plain value.
-  func settingsPicker() -> some View { labelsHidden().pickerStyle(.menu).fixedSize().tint(Theme.foreground) }
-}
-
 /// `SettingsLoadingNotice`.
 struct SettingsLoadingNotice: View {
   var body: some View {
@@ -491,17 +480,6 @@ struct SettingsTextField: View {
       await commit(draft)
       self.draft = nil
       committing = false
-    }
-  }
-}
-
-/// `actionError` from the last settings write.
-struct SettingsErrorRow: View {
-  let model: AppModel
-
-  var body: some View {
-    if let error = model.actionError {
-      Text(error).textStyle(.xs).foregroundStyle(Theme.error).textSelection(.enabled).padding(.horizontal, Zoom.px(16))
     }
   }
 }

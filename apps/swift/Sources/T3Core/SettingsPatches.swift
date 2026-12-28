@@ -73,14 +73,6 @@ public enum SettingsPatch {
     ])
   }
 
-  /// Entries replace the project's whole override set, so this sends the stored
-  /// entry with one key changed. `nil` inherits the environment value.
-  public static func projectOverride(current: JSON?, projectId: String, key: String, value: JSON?) -> JSON {
-    var entry = current?.object ?? [:]
-    entry[key] = value
-    return set("projectSettingsOverrides", [projectId: entry.isEmpty ? .null : .object(entry)])
-  }
-
   public static func favorite(provider: String, model: String, _ favorite: Bool) -> JSON {
     set("setModelFavorites", [["provider": .string(provider), "model": .string(model), "favorite": .bool(favorite)]])
   }
@@ -144,8 +136,6 @@ public enum SettingsPatch {
       set(["branchNamingMode": "custom", "branchNamePrefix": "me", "branchNameInstructions": "Use ticket ids"]),
       set("sourceControlWriterModelSelection", codex), set("sourceControlWriterModelSelection", .null),
       set("reviewGuidesEnabled", true), set("reviewGuideModelSelection", codex), set("reviewGuideInstructions", "Focus on risk"),
-      projectOverride(current: ["defaultThreadEnvMode": "worktree"], projectId: "p1", key: "defaultModelSelection", value: codex),
-      projectOverride(current: ["defaultThreadEnvMode": "worktree"], projectId: "p1", key: "defaultThreadEnvMode", value: nil),
       observability(traces: "http://localhost:4318/v1/traces", metrics: "", logs: ""),
       favorite(provider: "codex", model: "gpt-5", true), hidden(provider: "codex", models: ["gpt-4"], true),
       hidden(provider: "codex", models: ["gpt-4", "gpt-5"], false), modelOrder(provider: "codex", ["gpt-5", "gpt-4"]),

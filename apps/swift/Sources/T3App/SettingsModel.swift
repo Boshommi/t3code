@@ -236,7 +236,7 @@ extension Notification.Name {
     for model in models {
       let ids = targets.filter { $0.model === model }.compactMap(\.projectId)
       let payload = payload(model.serverSettings, ids)
-      Task { await model.updateSettings(payload) }
+      Task { await model.saveSettings(payload) }
     }
   }
 

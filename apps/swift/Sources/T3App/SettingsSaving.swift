@@ -113,27 +113,6 @@ struct SettingsIconButton: View {
   }
 }
 
-/// The small outlined button of a section's title.
-struct SettingsGhostButton<Label: View>: View {
-  var icon: Lucide?
-  let action: () -> Void
-  @ViewBuilder let label: Label
-
-  var body: some View {
-    Button(action: action) {
-      HStack(spacing: Zoom.px(4)) {
-        if let icon { Icon(icon, size: 14).foregroundStyle(Theme.mutedForeground) }
-        label
-      }
-    }
-    .buttonStyle(.web(.outline, size: .xs))
-  }
-}
-
-extension SettingsGhostButton where Label == Text {
-  init(title: String, action: @escaping () -> Void) { self.init(icon: nil, action: action) { Text(title) } }
-}
-
 /// "More actions" at the end of a row.
 struct SettingsMoreMenu: View {
   let name: String

@@ -257,7 +257,7 @@ import T3Core
 
   /// Every setting by name; its page is the text beside it.
   var settingsItems: [PaletteItem] {
-    let hidden = SettingsSearchLimits.hidden(state)
+    let hidden = SettingsSearchLimits.missing
     return SettingsCatalog.searchItems.filter { !hidden.contains($0.id) }.compactMap { item in
       guard let page = SettingsPage(named: item.page) else { return nil }
       return PaletteItem(
