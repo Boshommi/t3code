@@ -263,20 +263,6 @@ struct SourceControlSettingsView: View {
   }
 }
 
-/// Settings → Integrations.
-struct IntegrationsSettingsView: View {
-  let model: AppModel
-
-  var body: some View {
-    SettingsSection("Browser") {
-      SettingsToggleRow(
-        "Agent browser access", description: "Allow agents to use the shared browser. Applies when an agent session next starts.",
-        isOn: model.settingToggle("enableAgentBrowserAccess"))
-    }
-    SettingsErrorRow(model: model)
-  }
-}
-
 /// Settings → Projects: names and per-project new-thread defaults.
 struct ProjectsSettingsView: View {
   let model: AppModel

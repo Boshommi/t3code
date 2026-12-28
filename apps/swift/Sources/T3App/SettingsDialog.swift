@@ -498,7 +498,7 @@ private struct SettingsPageView: View {
     case .providers: ProvidersSettingsView(model: model, projectIds: scope.projectIds)
     case .tools: ToolsSettingsView(model: model, projectIds: scope.projectIds)
     case .threads: ThreadsSettingsView(scope: scope)
-    case .browser: IntegrationsSettingsView(model: model)
+    case .browser: BrowserSettingsView(scope: scope)
     case .scheduledTasks:
       ScheduledTasksView(model: model)
       WorkflowRunsSection(model: model)

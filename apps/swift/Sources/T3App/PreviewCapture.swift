@@ -44,8 +44,6 @@ final class PageRecorder {
   private var timer: Timer?
   private var pending = false
 
-  static let frameRate = 30.0
-
   init(webView: WKWebView) throws {
     self.webView = webView
     let url = try Artifacts.url(kind: "recording", ext: "mp4")
@@ -54,7 +52,7 @@ final class PageRecorder {
     func even(_ value: CGFloat) -> CGFloat { CGFloat(Int(min(value * scale, 3840)) & ~1) }
     let size = CGSize(width: max(2, even(webView.bounds.width)), height: max(2, even(webView.bounds.height)))
     frames = try FrameWriter(url: url, size: size)
-    timer = Timer.scheduledTimer(withTimeInterval: 1 / Self.frameRate, repeats: true) { [weak self] _ in
+    timer = Timer.scheduledTimer(withTimeInterval: 1 / ClientPrefs.number("browserRecordingFrameRate"), repeats: true) { [weak self] _ in
       MainActor.assumeIsolated { self?.capture() }
     }
   }

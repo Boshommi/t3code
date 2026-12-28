@@ -249,7 +249,7 @@ struct ServerTabView: View {
   }
 
   private func navigate(_ text: String) {
-    if let url = Preview.address(text) { stream.send(["type": "navigate", "url": .string(url)]) }
+    if let url = BrowserPrefs.address(text) { stream.send(["type": "navigate", "url": .string(url)]) }
   }
 
   private func save(_ download: ServerTabStream.Download) {

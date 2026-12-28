@@ -74,6 +74,7 @@ struct SettingsRow<Status: View, Control: View>: View {
   private var key: String?
   private var field: String?
   private var accessory: AnyView?
+  private var children: AnyView?
   @Environment(\.settingsScope) private var scope
   @State private var hovering = false
 
@@ -102,7 +103,25 @@ struct SettingsRow<Status: View, Control: View>: View {
     return row
   }
 
+  /// Something under the whole row, inside it.
+  func below(_ view: some View) -> Self {
+    var row = self
+    row.children = AnyView(view)
+    return row
+  }
+
   var body: some View {
+    VStack(alignment: .leading, spacing: 0) {
+      main
+      children
+    }
+    .padding(.horizontal, Zoom.px(16)).padding(.top, Zoom.px(12)).padding(.bottom, Zoom.px(children == nil ? 12 : 4))
+    .contentShape(Rectangle())
+    .onHover { if key != nil { hovering = $0 } }
+    .settingsTarget(title)
+  }
+
+  @ViewBuilder private var main: some View {
     let lock = key.flatMap { key in scope?.lock(key) }
     SettingsRowLayout(stacked: stacked) {
       VStack(alignment: .leading, spacing: Zoom.px(4)) {
@@ -132,10 +151,6 @@ struct SettingsRow<Status: View, Control: View>: View {
       .frame(maxWidth: .infinity, alignment: .leading)
       if Control.self != EmptyView.self { HStack(spacing: Zoom.px(8)) { control }.settingsLock(lock) }
     }
-    .padding(.horizontal, Zoom.px(16)).padding(.vertical, Zoom.px(12))
-    .contentShape(Rectangle())
-    .onHover { if key != nil { hovering = $0 } }
-    .settingsTarget(title)
   }
 }
 

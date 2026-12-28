@@ -144,11 +144,12 @@ final class PreviewModel {
 
   /// Server tabs reach the environment's own localhost, so only hosted tabs are forwarded.
   func open(_ input: String, profileId: String? = nil, runtime: String? = nil) async {
-    var url = Preview.address(input)
+    var url = BrowserPrefs.address(input)
     if let normalized = url, runtime == nil { url = await resolve(normalized) }
     do {
       let snapshot = try await connection.call(
-        "preview.open", payload: Preview.open(threadId: threadId, url: url, profileId: profileId, runtime: runtime))
+        "preview.open", payload: Preview.open(
+          threadId: threadId, url: url, profileId: profileId, runtime: runtime, defaults: BrowserPrefs.newTab))
       selected = snapshot["tabId"]?.string
       error = nil
     } catch {
@@ -203,6 +204,7 @@ final class PreviewModel {
         threadId: self.threadId, tabId: tabId, status: status, canGoBack: back, canGoForward: forward)
       Task { _ = try? await self.connection.call("preview.reportStatus", payload: payload) }
     }
+    (browser.zoom, browser.appearance) = (BrowserPrefs.zoom, BrowserPrefs.appearance)
     browser.resolve = { [weak self] url in await self?.resolve(url) ?? url }
     browser.viewport = LocalBrowser.size(of: tab["viewport"])
     browser.onDownload = { [weak self] result in
@@ -298,6 +300,35 @@ actor TicketCache {
 }
 
 
+/// The device's browser defaults (Settings → Browser).
+enum BrowserPrefs {
+  static func address(_ text: String) -> String? {
+    Preview.address(text, engine: ClientPrefs.string("browserSearchEngine"), custom: ClientPrefs.string("browserCustomSearchUrl"))
+  }
+
+  /// What `preview.open` is told about a tab opened here.
+  static var newTab: [String: JSON] {
+    var tab: [String: JSON] = [:]
+    let viewport = ClientPrefs.json("browserDefaultViewport")
+    if viewport["_tag"]?.string != "fill" { tab["viewport"] = viewport }
+    if zoom != 1 { tab["zoomFactor"] = .number(zoom) }
+    if appearance != "system" { tab["colorScheme"] = .string(appearance) }
+    return tab
+  }
+
+  static var zoom: Double { ClientPrefs.number("browserDefaultZoomFactor") }
+  static var appearance: String { ClientPrefs.string("browserDefaultAppearance") }
+
+  /// Whether the link opens in this thread's browser; clicks with one of `keys` held go to the default browser.
+  @MainActor static func open(_ link: String, threadId: String, keys: NSEvent.ModifierFlags = [.command, .control, .shift, .option]) -> Bool {
+    guard ClientPrefs.string("browserLinkTarget") == "app", link.range(of: "^https?://", options: [.regularExpression, .caseInsensitive]) != nil,
+      NSEvent.modifierFlags.isDisjoint(with: keys)
+    else { return false }
+    NotificationCenter.default.post(name: .openInPreview, object: nil, userInfo: ["threadId": threadId, "url": link])
+    return true
+  }
+}
+
 /// The user's browser profiles for views, which update when one is added or removed.
 @MainActor @Observable final class BrowserProfileStore {
   static let shared = BrowserProfileStore()
@@ -336,11 +367,19 @@ enum BrowserProfiles {
     return id
   }
 
-  @MainActor static func remove(_ id: String, environment: String) {
+  @MainActor static func rename(_ id: String, _ name: String) {
+    user = user.map { $0.id == id ? (id, name) : $0 }
+    BrowserProfileStore.shared.reload()
+  }
+
+  @MainActor static func remove(_ id: String) {
     user.removeAll { $0.id == id }
     BrowserProfileStore.shared.reload()
-    if defaultId == id { defaultId = "default" }
-    WKWebsiteDataStore.remove(forIdentifier: identifier(id, environment: environment)) { _ in }
+    if defaultId == id { ClientPrefs.shared.reset("browserDefaultProfileId") }
+  }
+
+  @MainActor static func clear(_ id: String, environment: String) async {
+    await dataStore(id, environment: environment).removeData(ofTypes: WKWebsiteDataStore.allWebsiteDataTypes(), modifiedSince: .distantPast)
   }
 
   /// `preview.reportProfiles`, so agents' `profileId` and `preview_status` know them.
@@ -441,7 +480,7 @@ final class LocalBrowser: NSObject, WKNavigationDelegate, WKUIDelegate {
 
   /// The address bar: forwarded first when the environment is remote.
   func navigate(_ text: String) {
-    guard let normalized = Preview.address(text) else { return }
+    guard let normalized = BrowserPrefs.address(text) else { return }
     Task { load(await resolve?(normalized) ?? normalized) }
   }
 
@@ -576,8 +615,9 @@ struct PreviewPanel: View {
       WebMenuSub("Remove profile") {
         for profile in store.user {
           WebMenuItem(profile.name) {
-            BrowserProfiles.remove(profile.id, environment: model.environmentKey)
             Task {
+              await BrowserProfiles.clear(profile.id, environment: model.environmentKey)
+              BrowserProfiles.remove(profile.id)
               await BrowserProfiles.report(to: model.connection)
               _ = try? await model.connection.call("preview.clearProfile", payload: Preview.clearProfile(profile.id))
             }

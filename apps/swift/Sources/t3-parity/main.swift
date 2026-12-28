@@ -591,6 +591,19 @@ if arguments.first == "keybindings", arguments.count == 2 {
   exit(0)
 }
 
+// `t3-parity addresses <texts.json>` resolves address bar input, for harness/check-addresses.ts.
+if arguments.first == "addresses", arguments.count == 2 {
+  let texts = try JSON.parse(Data(contentsOf: URL(fileURLWithPath: arguments[1]))).array ?? []
+  let results = texts.map { text -> JSON in
+    let text = text.string ?? ""
+    return [
+      "url": Preview.address(text, engine: "duckduckgo", custom: "").map(JSON.string) ?? .null, "template": .bool(Preview.isSearchTemplate(text)),
+    ]
+  }
+  print(JSON.array(results).serialized())
+  exit(0)
+}
+
 // `t3-parity chat-canvas <cases.json>` lays out each case, for harness/check-chat-canvas.ts.
 if arguments.first == "chat-canvas", arguments.count == 2 {
   let cases = try JSON.parse(Data(contentsOf: URL(fileURLWithPath: arguments[1]))).array ?? []

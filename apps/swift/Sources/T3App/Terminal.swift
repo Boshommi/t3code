@@ -422,12 +422,13 @@ final class TerminalModel {
 
   func activate(_ id: String) { active = id }
 
-  /// URLs open in this thread's browser panel; paths open in the preferred editor.
+  /// URLs open where Settings → Browser says; paths open in the preferred editor.
   func open(link: String) {
     var target = link
     if target.hasPrefix("file://") { target = URL(string: target)?.path ?? target }
     if target.range(of: "^[a-zA-Z][a-zA-Z0-9+.-]*://", options: .regularExpression) != nil {
-      NotificationCenter.default.post(name: .openInPreview, object: nil, userInfo: ["threadId": threadId, "url": target])
+      // A terminal link always takes a ⌘-click.
+      if !BrowserPrefs.open(target, threadId: threadId, keys: [.control, .shift, .option]), let url = URL(string: target) { NSWorkspace.shared.open(url) }
       return
     }
     let resolved = Self.resolvePath(target, cwd: cwd)

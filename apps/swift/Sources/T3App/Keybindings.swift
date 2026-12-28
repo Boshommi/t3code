@@ -660,7 +660,7 @@ private struct WhenNodeEditor: View {
       }
   }
 
-  private func not(isOn: Bool, _ set: @escaping (Bool) -> Void) -> some View {
+  private func not(isOn: Bool, _ set: @escaping @MainActor (Bool) -> Void) -> some View {
     WebToggle("Not", isOn: Binding(get: { isOn }, set: set), variant: .outline, size: .compact).frame(minWidth: Zoom.px(40))
   }
 

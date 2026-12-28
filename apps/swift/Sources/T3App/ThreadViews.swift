@@ -226,7 +226,7 @@ struct ThreadView: View {
           connection: connection, prompts: prompts, jump: jump(to:), onFollowing: { following = $0 },
           citeSource: context.environmentId.isEmpty ? nil : (context.environmentId, model.threadId),
           onCite: cite, onAsk: askInSideChat,
-          openLink: { links.open($0) },
+          openLink: { links.open($0) || BrowserPrefs.open($0, threadId: model.threadId) },
           linkMenu: { href in
             guard let path = DiffLink.path(href, cwd: context.cwd), let turn = model.latestTurn(changing: path) else { return links.menu(href) }
             let diff = TranscriptMenuItem(title: "Open Diff") { showDiff(DiffTarget(scope: .turn(checkpointId: turn.checkpointId), path: turn.path)) }

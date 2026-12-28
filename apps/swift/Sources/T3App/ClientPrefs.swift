@@ -26,6 +26,7 @@ import T3Core
 
   // MARK: Reading without observing
 
+  nonisolated static func json(_ key: String) -> JSON { value(key) }
   nonisolated static func bool(_ key: String) -> Bool { value(key).bool ?? false }
   nonisolated static func string(_ key: String) -> String { value(key).string ?? "" }
   nonisolated static func number(_ key: String) -> Double { value(key).number ?? 0 }

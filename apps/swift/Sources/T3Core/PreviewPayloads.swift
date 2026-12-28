@@ -44,25 +44,52 @@ public enum Preview {
     return (loopback ? "http://" : "https://") + text
   }
 
-  /// What the address bar goes to: an address, or a search for anything else (preview.ts `resolveAddressBarInput`).
-  public static func address(_ input: String, search: String = "https://duckduckgo.com/?q=") -> String? {
+  private static let searchTemplates = [
+    "duckduckgo": "https://duckduckgo.com/?q=%s", "google": "https://www.google.com/search?q=%s",
+    "bing": "https://www.bing.com/search?q=%s", "brave": "https://search.brave.com/search?q=%s",
+    "kagi": "https://kagi.com/search?q=%s", "ecosia": "https://www.ecosia.org/search?q=%s",
+  ]
+
+  /// `isValidSearchUrlTemplate`: an http(s) URL with `%s` after its host.
+  public static func isSearchTemplate(_ template: String) -> Bool {
+    guard template.contains("%s") else { return false }
+    let parts = ["a", "b"].map { URLComponents(string: template.replacingOccurrences(of: "%s", with: $0)) }
+    guard let first = parts[0], let second = parts[1], ["http", "https"].contains(first.scheme?.lowercased()), first.host?.isEmpty == false
+    else { return false }
+    return first.host == second.host && first.user == second.user && first.password == second.password && first.port == second.port
+  }
+
+  /// `resolveAddressBarInput`: an address, or a search for text that is none.
+  public static func address(_ input: String, engine: String, custom: String) -> String? {
     let text = input.trimmingCharacters(in: .whitespacesAndNewlines)
-    guard !text.isEmpty else { return nil }
-    func matches(_ pattern: String) -> Bool { text.range(of: pattern, options: [.regularExpression, .caseInsensitive]) != nil }
-    let host = #"([a-z\d-]+\.)*localhost\.?|\d{1,3}(\.\d{1,3}){3}|\[[\da-f:.]+\]"#
+    let isMatch = { (text: String, pattern: String) in text.range(of: pattern, options: [.regularExpression, .caseInsensitive]) != nil }
+    if text.isEmpty || isMatch(text, #"^([a-z][a-z\d+.-]*://|https?:/)"#) { return normalize(text) }
+    let localhost = #"([a-z\d]([a-z\d-]*[a-z\d])?\.)*localhost\.?"#
+    let host = #"(\#(localhost)|\d{1,3}(\.\d{1,3}){3}|\[[\da-f:.]+\])"#
     let isAddress =
-      matches("^[a-z][a-z0-9+.-]*://") || !matches(#"\s"#)
-      && (matches("^(\(host))(:\\d+)?([/?#]|$)") || matches(#"^[^/?#:@\s]+:\d+([/?#]|$)"#) || matches(#"^[^./?#:@\s]+(\.[^./?#:@\s]+)+\.?([/?#]|$)"#))
-    if isAddress { return normalize(text) }
-    var allowed = CharacterSet.alphanumerics
+      if isMatch(text, #"\s"#) {
+        isMatch(text, #"^(\#(localhost)|\#(host):\d+)[/?#]"#)
+      } else if isMatch(text, #"^[a-z][a-z\d+.-]*:"#), !isMatch(text, #"^[^/?#:@]+:\d+([/?#]|$)"#) {
+        false
+      } else if isMatch(text, #"^[^\s@:/?#\\]+@([^\s@:/?#\\.]+\.)+\p{L}[^\s@:/?#\\.]*\.?$"#), !isMatch(text, "localhost\\.?$") {
+        false
+      } else {
+        isMatch(text, #"^(//)?([^/?#@]*@)?([^/?#]*:\d+|\#(host)|[^./?#]+(\.[^./?#]+)+\.?)([/?#]|$)"#)
+      }
+    if isAddress { return normalize(text.hasPrefix("//") ? String(text.dropFirst(2)) : text) }
+    let template = searchTemplates[engine] ?? (isSearchTemplate(custom) ? custom : searchTemplates["duckduckgo"]!)
+    var allowed = CharacterSet.alphanumerics.intersection(CharacterSet(charactersIn: Unicode.Scalar(0)..."\u{7F}"))
     allowed.insert(charactersIn: "-_.!~*'()")
-    return search + (text.addingPercentEncoding(withAllowedCharacters: allowed) ?? text)
+    return template.replacingOccurrences(of: "%s", with: text.addingPercentEncoding(withAllowedCharacters: allowed) ?? text)
   }
 
   /// `preview.open`. Without `runtime` this client hosts the tab (the desktop
   /// runtime); `"server"` runs it in the environment's browser.
-  public static func open(threadId: String, url: String?, profileId: String? = nil, runtime: String? = nil) -> JSON {
-    var input: [String: JSON] = ["threadId": .string(threadId)]
+  public static func open(
+    threadId: String, url: String?, profileId: String? = nil, runtime: String? = nil, defaults: [String: JSON] = [:]
+  ) -> JSON {
+    var input = defaults
+    input["threadId"] = .string(threadId)
     if let url, !url.isEmpty { input["url"] = .string(clip(url, 2048)) }
     if let profileId { input["profileId"] = .string(profileId) }
     if let runtime { input["runtime"] = .string(runtime) }
