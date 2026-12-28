@@ -220,7 +220,15 @@ enum Debug {
     let height = window.contentView?.bounds.height ?? 0
     func walk(_ element: NSObject, _ depth: Int) {
       guard depth < 60, let item = element as? NSAccessibilityProtocol else { return }
-      let text = [item.accessibilityLabel(), item.accessibilityTitle(), item.accessibilityValue() as? String]
+      // macOS 27 can answer the label with an attributed string, which traps in the bridged getter.
+      func string(_ selector: Selector) -> String? {
+        guard element.responds(to: selector), let value = element.perform(selector)?.takeUnretainedValue() else { return nil }
+        return value as? String ?? (value as? NSAttributedString)?.string
+      }
+      let text = [
+        string(#selector(NSAccessibilityProtocol.accessibilityLabel)), string(#selector(NSAccessibilityProtocol.accessibilityTitle)),
+        string(NSSelectorFromString("accessibilityValue")),
+      ]
         .compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " / ")
       let screen = item.accessibilityFrame()
       let local = window.convertFromScreen(screen)
