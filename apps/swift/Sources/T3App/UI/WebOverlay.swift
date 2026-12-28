@@ -659,6 +659,31 @@ private struct WebAutoFocus: ViewModifier {
 // MARK: - Confirm
 
 /// The web's `LocalApi.confirm`: asks in an alert dialog and waits for the answer. Questions wait for each other.
+extension WebOverlay {
+  /// Presents `content` over the window in use until it calls `answer`; nil when closed or no window is open.
+  static func ask<Answer: Sendable>(
+    role: WebOverlayRole, width: CGFloat?, @ViewBuilder content: (@escaping (Answer) -> Void) -> some View
+  ) async -> Answer? {
+    guard let window = front else { return nil }
+    var overlay: WebOverlay?
+    let result = await withCheckedContinuation { (waiting: CheckedContinuation<Answer?, Never>) in
+      var waiting: CheckedContinuation<Answer?, Never>? = waiting
+      let answer = { (value: Answer?) in
+        waiting?.resume(returning: value)
+        waiting = nil
+      }
+      // No SwiftUI view presents it, so nothing hands the window's appearance down.
+      let dark = window.effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+      overlay = WebOverlay(
+        role: role, width: width, in: window, content: AnyView(content { answer($0) }.environment(\.colorScheme, dark ? .dark : .light))
+      ) { answer(nil) }
+      if overlay == nil { answer(nil) }
+    }
+    overlay?.close()
+    return result
+  }
+}
+
 @MainActor enum WebConfirm {
   private static var queue: Task<Bool, Never>?
 
@@ -674,16 +699,9 @@ private struct WebAutoFocus: ViewModifier {
   }
 
   private static func show(_ message: String, variant: WebButtonVariant, confirm: String) async -> Bool {
-    guard let window = WebOverlay.front else { return false }
     let copy = copy(message)
-    var overlay: WebOverlay?
-    let answer = await withCheckedContinuation { (waiting: CheckedContinuation<Bool, Never>) in
-      var waiting: CheckedContinuation<Bool, Never>? = waiting
-      let answer = { (value: Bool) in
-        waiting?.resume(returning: value)
-        waiting = nil
-      }
-      let content = WebDialog(copy.title, description: copy.description, footer: {
+    return await WebOverlay.ask(role: .alert, width: nil) { answer in
+      WebDialog(copy.title, description: copy.description, footer: {
         WebDialogClose()
         if variant == .default {
           WebDialogAction(confirm) { answer(true) }
@@ -691,13 +709,7 @@ private struct WebAutoFocus: ViewModifier {
           WebButton(confirm, variant: variant) { answer(true) }
         }
       })
-      // No SwiftUI view presents it, so nothing hands the window's appearance down.
-      let dark = window.effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
-      overlay = WebOverlay(role: .alert, width: nil, in: window, content: AnyView(content.environment(\.colorScheme, dark ? .dark : .light))) { answer(false) }
-      if overlay == nil { answer(false) }
-    }
-    overlay?.close()
-    return answer
+    } ?? false
   }
 
   /// `resolveConfirmDialogCopy`.

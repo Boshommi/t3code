@@ -445,6 +445,7 @@ final class AppModel {
           let scopes = (session["permissions"] ?? session["scopes"])?.array
         else { return }
         self?.sessionScopes = Set(scopes.compactMap(\.string))
+        if let self { AppNotices.permissions(self, session: session) }
       }
       // New-thread defaults and the environment's default theme read these.
       if let settings = try? await connection.call("server.getSettings", payload: [:]) { self?.serverSettings = settings }
@@ -643,6 +644,15 @@ final class AppModel {
       actionError = "No model to send with. Enable a provider in Settings › Providers, then pick a model."
       return false
     }
+    if draftUsesWorktree, draftBaseRef != nil {
+      switch await WorktreeLayoutApproval.ensure(self, projectId: projectId) {
+      case .proceed: break
+      case .cancelled: return false
+      case .blocked(let message):
+        actionError = message
+        return false
+      }
+    }
     let threadId = draftThreadId
     // Another draft can start while this one launches; a failed launch keeps its id and saved keys.
     draftThreadId = UUID().uuidString.lowercased()
@@ -723,6 +733,8 @@ final class AppModel {
         hostPressure = HostPressure(config["hostPressure"])
         replaceConfig(config)
         providers = ProviderOption.catalog(config)
+        AppNotices.hostFreeze(self)
+        AppNotices.keybindings(self, issues: config["issues"], reloaded: false)
       }
     case "providerStatuses": if let list = event["payload"]?["providers"] { applyProviders(list) }
     case "settingsUpdated": if let settings = event["payload"]?["settings"] { serverSettings = settings }
@@ -731,6 +743,7 @@ final class AppModel {
       if next != hostPressure { hostPressure = next }
     case "keybindingsUpdated":
       if let list = event["payload"]?["keybindings"] { config = config.setting("keybindings", list) }
+      AppNotices.keybindings(self, issues: event["payload"]?["issues"], reloaded: true)
     case "usageLimitSourcesUpdated":
       if let list = event["payload"]?["sources"] { config = config.setting("usageLimitSources", list) }
     default: break

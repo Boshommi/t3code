@@ -202,28 +202,12 @@ private struct ModeCard: View {
 struct SshPasswordPrompt: View {
   let target: String
   let retrying: Bool
-  let answer: (String?) -> Void
+  let answer: (String) -> Void
   @State private var password = ""
 
   /// Asks over the window in use; nil when cancelled.
   @MainActor static func ask(_ target: String, retrying: Bool) async -> String? {
-    guard let window = WebOverlay.front else { return nil }
-    var overlay: WebOverlay?
-    let secret = await withCheckedContinuation { (waiting: CheckedContinuation<String?, Never>) in
-      var waiting: CheckedContinuation<String?, Never>? = waiting
-      let answer = { (value: String?) in
-        waiting?.resume(returning: value)
-        waiting = nil
-      }
-      let dark = window.effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
-      overlay = WebOverlay(
-        role: .dialog, width: 448, in: window,
-        content: AnyView(SshPasswordPrompt(target: target, retrying: retrying, answer: answer).environment(\.colorScheme, dark ? .dark : .light))
-      ) { answer(nil) }
-      if overlay == nil { answer(nil) }
-    }
-    overlay?.close()
-    return secret
+    await WebOverlay.ask(role: .dialog, width: 448) { SshPasswordPrompt(target: target, retrying: retrying, answer: $0) }
   }
 
   var body: some View {

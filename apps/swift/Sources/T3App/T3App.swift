@@ -338,7 +338,13 @@ private struct AddEnvironmentDialogs: ViewModifier {
       .onReceive(NotificationCenter.default.publisher(for: .addServer)) { _ in adding = true }
       .onReceive(NotificationCenter.default.publisher(for: .showT3Connect)) { _ in connecting = true }
       .task {
-        if Debug.environment["T3_OPEN_DIALOG"] == "ssh-password" { _ = await SshPasswordPrompt.ask("devbox", retrying: false) }
+        switch Debug.environment["T3_OPEN_DIALOG"] {
+        case "ssh-password": _ = await SshPasswordPrompt.ask("devbox", retrying: false)
+        case "worktree-commands":
+          let sample: [JSON] = [["kind": "create", "command": "./scripts/worktree.sh create"], ["kind": "remove", "command": "./scripts/worktree.sh remove"]]
+          _ = await WebOverlay.ask(role: .alert, width: 672) { answer in WorktreeLayoutApproval(project: "t3code", commands: sample) { answer(true) } }
+        default: break
+        }
       }
   }
 }
