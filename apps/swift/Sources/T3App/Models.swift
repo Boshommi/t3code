@@ -597,6 +597,7 @@ final class AppModel {
       let result = try await connection.call("orchestration.launchThread", payload: input)
       actionError = nil
       draftProjectId = nil
+      await IssueDraftLink.attach(to: result["threadId"]?.string ?? threadId, prompt: trimmed, connection: connection)
       open(threadId: result["threadId"]?.string ?? threadId)
       return true
     } catch {
@@ -1084,6 +1085,8 @@ final class ThreadModel {
   var worktreePath: String?
   var parentThreadId: String?
   var pullRequestLinks: [PullRequestLink] = []
+  /// `thread.issues`: `ThreadIssueLink`s, for `ThreadIssueRows`.
+  var issueLinks: [JSON] = []
   var branch: String?
   var subagents: [SubagentSummary] = []
   /// `rows` with each finished turn's work folded behind one "Worked for" row.
@@ -1228,6 +1231,8 @@ final class ThreadModel {
           checks: link["snapshot"]?["checksState"]?.string)
       }
     if links != pullRequestLinks { pullRequestLinks = links }
+    let nextIssues = projection["thread"]?["issues"]?.array ?? []
+    if nextIssues != issueLinks { issueLinks = nextIssues }
     let nextBranch = projection["thread"]?["branch"]?.string
     if nextBranch != branch { branch = nextBranch }
     if nextSubagents != subagents { subagents = nextSubagents }

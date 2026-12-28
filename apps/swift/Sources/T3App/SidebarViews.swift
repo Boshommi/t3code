@@ -226,6 +226,9 @@ struct SidebarView: View {
   @ViewBuilder private var moreMenu: some View {
     Button("Archived Threads…") { showingArchived = true }
     Button("Pull Requests…") { showingPullRequests = true }
+    if state.environments.contains(where: \.servesIssues) {
+      Button("Issues") { NotificationCenter.default.post(name: .showIssues, object: nil) }
+    }
     if section != nil {
       Divider()
       Button("Project Settings…") { NotificationCenter.default.post(name: .showSettings, object: SettingsPage.projects) }
@@ -314,6 +317,9 @@ struct SidebarView: View {
       renaming = thread
     }
     action("Regenerate Title", .regenerateTitle, thread)
+    if state.environment(thread.environment)?.servesIssues == true {
+      Button("Link Issue…") { NotificationCenter.default.post(name: .linkIssue, object: thread) }
+    }
     action("Mark as Unread", .markUnread, thread)
     Divider()
     Menu("Copy") {
@@ -584,6 +590,11 @@ struct SidebarFooter: View {
         }
         SidebarIconButton(icon: "arrow.triangle.pull", label: "Pull requests") {
           NotificationCenter.default.post(name: .showPullRequests, object: nil)
+        }
+        if model.servesIssues {
+          SidebarIconButton(icon: "smallcircle.filled.circle", label: "Issues") {
+            NotificationCenter.default.post(name: .showIssues, object: nil)
+          }
         }
         SidebarIconButton(icon: "chart.bar", label: "Usage") {
           NotificationCenter.default.post(name: .showSettings, object: SettingsPage.usage)

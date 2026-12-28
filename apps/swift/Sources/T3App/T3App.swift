@@ -73,6 +73,8 @@ struct T3App: App {
         item("Command Palette…", "commandPalette.toggle")
         item("Find in Thread", "chat.find")
         item("Usage", "usage.open")
+        Button("Issues") { NotificationCenter.default.post(name: .showIssues, object: nil) }
+          .disabled(!state.environments.contains(where: \.servesIssues))
         item("Cycle Appearance", "appearance.cycle")
         item("Themes…", "theme.select")
         Divider()
@@ -91,6 +93,8 @@ struct T3App: App {
         item("Settle or Unsettle", "thread.settle")
         item("Pin or Unpin", "thread.pin")
         item("Copy Reference", "thread.copyReference")
+        Button("Link Issue…") { NotificationCenter.default.post(name: .linkIssue, object: nil) }
+          .disabled(state.current?.thread == nil || state.current?.servesIssues != true)
         item("Open in Editor", "editor.openFavorite")
         Divider()
         ForEach(1...9, id: \.self) { index in
@@ -273,6 +277,7 @@ struct RootView: View {
         }
       }
       .background(TrafficLights(height: TitleBar.height))
+      .environment(model)
       .environment(\.rpcConnection, model.viewConnection)
       .environment(\.serverCapabilities, model.config["environment"]?["capabilities"] ?? .null)
       .environment(\.environmentConnected, model.phase == .live)
@@ -291,6 +296,11 @@ struct RootView: View {
         if let tag = before.tag, state.selectionTag != tag { state.select(tag: tag) }
       }
       .modifier(ScriptedPullRequest(model: model))
+      .modifier(IssuesEntry(state: state, model: model))
+      .modifier(IssueLinkSheet(state: state))
+      // Settings covers the window's content; what was just asked for replaces the thread behind it.
+      .onReceive(NotificationCenter.default.publisher(for: .showIssues)) { _ in (beforeSettings, settingsPage) = (nil, nil) }
+      .onReceive(NotificationCenter.default.publisher(for: .closeSettings)) { _ in settingsPage = nil }
       .onReceive(NotificationCenter.default.publisher(for: .showSettings)) { note in
         settingsPage = note.object as? SettingsPage ?? settingsPage ?? .general
       }
@@ -323,6 +333,8 @@ struct RootView: View {
       SettingsDetail(
         state: state, page: page, model: settingsModel, environmentKey: $settingsEnvironment,
         projectKey: $settingsProject, close: { settingsPage = nil })
+    } else if IssuesPresenter.shared.isOpen {
+      IssuesPage(state: state)
     } else if let thread = model.thread {
       ThreadView(
         model: thread, providers: model.providers,

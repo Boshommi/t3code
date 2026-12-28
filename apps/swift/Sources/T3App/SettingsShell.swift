@@ -59,7 +59,7 @@ enum SettingsPage: String, CaseIterable, Identifiable {
     case .providers: "codex claude cursor binary path home launch arguments models environment variables update"
     case .integrations: "browser"
     case .scheduledTasks: "schedule webhook cron"
-    case .sourceControl: "git github token branch commit pull request review"
+    case .sourceControl: "git github token branch commit pull request review issue tracker linear jira"
     case .storage: "database cleanup vacuum"
     case .connections: "pair devices qr link"
     case .archive: "archived threads"
@@ -238,7 +238,9 @@ struct SettingsDetail: View {
           ? model.sections.first { $0.id == projectKey }?.members.map(\.projectId) ?? [] : [])
     case .integrations: IntegrationsSettingsView(model: model)
     case .scheduledTasks: ScheduledTasksView(model: model)
-    case .sourceControl: SourceControlSettingsView(model: model)
+    case .sourceControl:
+      SourceControlSettingsView(model: model)
+      IssueTrackerSettingsSection(model: model)
     case .storage: StorageSettingsView(model: model)
     case .connections: ConnectionsSettingsView(model: model)
     case .archive: EmptyView()

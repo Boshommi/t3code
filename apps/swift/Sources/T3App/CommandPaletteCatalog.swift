@@ -246,6 +246,20 @@ import T3Core
           searchTerms: ["pull requests", "prs", "pr", "github", "review", "merge", "branch"],
           action: .run { perform { NotificationCenter.default.post(name: .showPullRequests, object: nil) } }))
     }
+    if state.environments.contains(where: \.servesIssues) {
+      items.append(
+        PaletteItem(
+          id: "action:issues", title: "Open issues", icon: .symbol("smallcircle.filled.circle"),
+          searchTerms: ["issues", "issue", "bugs", "tracker", "github", "triage"],
+          action: .run { perform { NotificationCenter.default.post(name: .showIssues, object: nil) } }))
+    }
+    if let model, model.servesIssues, let thread = model.thread {
+      items.append(
+        PaletteItem(
+          id: "action:link-issue", title: "Link or unlink an issue", subtitle: .text(thread.title),
+          icon: .symbol("link.badge.plus"), searchTerms: ["issue", "link", "unlink", "attach", "tracker", "ticket"],
+          action: .run { perform { NotificationCenter.default.post(name: .linkIssue, object: nil) } }))
+    }
     items.append(
       PaletteItem(
         id: "action:usage", title: "Open usage", icon: .symbol("chart.bar"),
