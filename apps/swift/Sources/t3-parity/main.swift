@@ -431,6 +431,9 @@ if arguments.first == "issues", arguments.count == 2 {
     "grants": .array(grants), "workflows": .array(workflows),
   ]
   print(result.serialized())
+  exit(0)
+}
+
 // `t3-parity organise-payloads` and `organise <cases.json>`, for harness/check-organise.ts.
 if arguments.first == "organise-payloads" {
   print(Organise.payloads.serialized())
