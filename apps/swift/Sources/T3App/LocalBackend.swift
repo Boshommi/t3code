@@ -2,6 +2,7 @@ import AppKit
 import CryptoKit
 import Darwin
 import Foundation
+import T3Core
 import T3Net
 import os
 
@@ -32,6 +33,10 @@ final class LocalBackend {
   private(set) var home = ""
   private(set) var port = 0
   private(set) var pid: pid_t?
+  /// Set while the starting server upgrades its database, which can take minutes.
+  private(set) var upgrade: DatabaseUpgrade?
+  /// The Node.js and server entry of the last launch, for the `t3` launcher.
+  private(set) var runtime: (node: String, entry: String)?
 
   var server: ServerAddress? {
     port == 0 ? nil : ServerAddress(httpBase: URL(string: "http://127.0.0.1:\(port)")!)
@@ -49,12 +54,21 @@ final class LocalBackend {
   /// after launch, for example after sleep, is still accepted.
   @ObservationIgnored private let secret = (0..<32).map { _ in String(format: "%02x", UInt8.random(in: 0...255)) }
     .joined()
+  /// Fresh per launch; see `provesReadiness`.
+  @ObservationIgnored private var readinessSecret = ""
   @ObservationIgnored private var exitSource: DispatchSourceProcess?
   @ObservationIgnored private var restartAttempt = 0
   @ObservationIgnored private var restartTask: Task<Void, Never>?
   @ObservationIgnored private var stopping = false
   @ObservationIgnored private var startAfterStop = false
   @ObservationIgnored private var generation = 0
+  /// Where this launch's output starts in the log.
+  @ObservationIgnored private var logStart: UInt64 = 0
+  /// A failure this app decided on, which outranks the exit it caused.
+  @ObservationIgnored private var verdict: String?
+
+  /// How long a start may take, not counting a database upgrade (`DEFAULT_BACKEND_READINESS_TIMEOUT`).
+  private static let readinessTimeout: Duration = .seconds(180)
 
   init() {
     NotificationCenter.default.addObserver(
@@ -93,11 +107,7 @@ final class LocalBackend {
       phase = .off
       return
     }
-    kill(child, SIGTERM)
-    Task {
-      try? await Task.sleep(for: .seconds(5))
-      if self.pid == child { kill(child, SIGKILL) }
-    }
+    terminate(child)
   }
 
   /// Applies changed settings: stops the running server, then starts again.
@@ -111,9 +121,12 @@ final class LocalBackend {
     generation += 1
     let generation = generation
     phase = .starting
+    upgrade = nil
+    verdict = nil
     Task {
       do {
         let (node, entry) = try await Self.resolveRuntime()
+        runtime = (node, entry)
         guard generation == self.generation, !stopping else { return }
         if port == 0 { port = try Self.choosePort() }
         // A server from a just-quit app holds the port and the T3 home for up
@@ -148,7 +161,11 @@ final class LocalBackend {
     guard pipe(&ends) == 0 else { throw LocalBackendError("Cannot create the bootstrap pipe.") }
     defer { close(ends[0]) }
     let exposure = readExposure()
-    let bootstrap: [String: Any] = [
+    // PATH stays unprepared here, so the envelope omits `shellEnvironmentPrepared`
+    // and the server reads it from the login shell.
+    let readiness = (0..<32).map { _ in String(format: "%02x", UInt8.random(in: 0...255)) }.joined()
+    readinessSecret = readiness
+    var bootstrap: [String: Any] = [
       "mode": "desktop",
       "noBrowser": true,
       "port": port,
@@ -156,9 +173,12 @@ final class LocalBackend {
       "host": exposure.host,
       "desktopBootstrapToken": credential(),
       "desktopBootstrapSecret": secret,
+      "desktopReadinessSecret": readiness,
       "tailscaleServeEnabled": exposure.tailscale,
       "tailscaleServePort": exposure.tailscalePort,
     ]
+    let monitor = Bundle.main.resourceURL?.appendingPathComponent("server/t3-resource-monitor").path
+    if let monitor, manager.isExecutableFile(atPath: monitor) { bootstrap["resourceMonitorPath"] = monitor }
     // Written up front: the line fits the pipe buffer, and EOF follows it.
     var line = try JSONSerialization.data(withJSONObject: bootstrap)
     line.append(0x0A)
@@ -169,6 +189,7 @@ final class LocalBackend {
     // The server prefers these over the envelope (apps/server/src/cli/config.ts).
     for name in Self.overridingEnvironment { environment[name] = nil }
     if let shim = installCliShim(node: node, entry: entry) { environment["T3CODE_CLI_PATH"] = shim }
+    environment["T3CODE_DESKTOP_HOST_SCOPE"] = hostScope()
 
     var actions: posix_spawn_file_actions_t?
     posix_spawn_file_actions_init(&actions)
@@ -195,6 +216,7 @@ final class LocalBackend {
     var argv = arguments.map { strdup($0) } + [nil]
     var envp = environmentLines.map { strdup($0) } + [nil]
     defer { (argv + envp).forEach { free($0) } }
+    logStart = (try? manager.attributesOfItem(atPath: logPath))?[.size] as? UInt64 ?? 0
     appendLog("=== starting \(arguments.joined(separator: " ")) on \(exposure.host):\(port), home \(home) ===")
     var child: pid_t = 0
     let result = posix_spawn(&child, node, &actions, &attributes, &argv, &envp)
@@ -228,6 +250,17 @@ final class LocalBackend {
       }
       return
     }
+    upgrade = nil
+    if let verdict {
+      phase = .failed(verdict)
+      return
+    }
+    // SERVER_EXIT_CODE_INCOMPATIBLE_DATABASE: the same build cannot do better next time.
+    if code == 76 {
+      phase = .failed(
+        "This version of T3 Code does not support the database’s migration history. Use the build that last wrote to the database or install a compatible update.")
+      return
+    }
     // SERVER_EXIT_CODE_STATE_DIR_OWNED: another server holds this T3 home. It
     // may be one still shutting down, so retry a few times before giving up.
     if code == 78, restartAttempt >= 6 {
@@ -237,7 +270,13 @@ final class LocalBackend {
     }
     let delay = min(10, 0.5 * pow(2, Double(restartAttempt)))
     restartAttempt += 1
-    phase = .failed("The local server \(reason). Restarting in \(delay.formatted()) s. Log: \(logPath)")
+    // SERVER_EXIT_CODE_MANAGED_POLICY: said at once; the policy may change, so it keeps trying.
+    let problem =
+      code == 77 ? "Your organization’s managed policy stopped T3 Code from starting." : "The local server \(reason)."
+    // One crash explains itself on the retry; a run of them needs its output.
+    let output = restartAttempt >= 3 && code != 78 ? Self.lastLines(outputTail()) : ""
+    phase = .failed(
+      "\(problem) Restarting in \(delay.formatted()) s. Log: \(logPath)" + (output.isEmpty ? "" : "\n\n\(output)"))
     restartTask = Task {
       try? await Task.sleep(for: .seconds(delay))
       guard !Task.isCancelled, !stopping else { return }
@@ -249,18 +288,74 @@ final class LocalBackend {
     guard let server else { return }
     var request = URLRequest(url: server.httpBase.appendingPathComponent(".well-known/t3/environment"))
     request.timeoutInterval = 1
+    let clock = ContinuousClock()
+    var deadline = clock.now + Self.readinessTimeout
+    var attempt = 0
     while pid == child, !stopping {
       if let (_, response) = try? await Self.probeSession.data(for: request),
-        (response as? HTTPURLResponse)?.statusCode == 200
+        (response as? HTTPURLResponse)?.statusCode == 200, await provesReadiness(server)
       {
         guard pid == child else { return }
         restartAttempt = 0
+        upgrade = nil
         phase = .ready
         onReady?(server, credential())
         return
       }
+      attempt += 1
+      if attempt.isMultiple(of: 5) {
+        let next = DatabaseUpgrade(output: outputTail(), previous: upgrade)
+        if next != upgrade { upgrade = next }
+        // An upgrade takes as long as the database is large.
+        if next != nil { deadline = clock.now + Self.readinessTimeout }
+      }
+      if clock.now > deadline {
+        let output = Self.lastLines(outputTail())
+        verdict =
+          "The local server did not start within 3 minutes. Restart it in Settings → Server. Log: \(logPath)"
+          + (output.isEmpty ? "" : "\n\n\(output)")
+        terminate(child)
+        return
+      }
       try? await Task.sleep(for: .milliseconds(100))
     }
+  }
+
+  /// Another server on this port answers with a different proof. Servers from
+  /// before the proof have no such route, so only a wrong proof fails.
+  private func provesReadiness(_ server: ServerAddress) async -> Bool {
+    let challenge = UUID().uuidString
+    var components = URLComponents(
+      url: server.httpBase.appendingPathComponent(".well-known/t3/desktop-readiness"), resolvingAgainstBaseURL: false)!
+    components.queryItems = [URLQueryItem(name: "challenge", value: challenge)]
+    var request = URLRequest(url: components.url!)
+    request.timeoutInterval = 2
+    guard let (data, response) = try? await Self.probeSession.data(for: request) else { return false }
+    let proof = String(decoding: data, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
+    guard (response as? HTTPURLResponse)?.statusCode == 200, proof.wholeMatch(of: #/[0-9a-f]{64}/#) != nil else { return true }
+    return proof == Self.hmac("t3-desktop-readiness:\(challenge)", secret: readinessSecret)
+  }
+
+  private func terminate(_ child: pid_t) {
+    kill(child, SIGTERM)
+    Task {
+      try? await Task.sleep(for: .seconds(5))
+      if self.pid == child { kill(child, SIGKILL) }
+    }
+  }
+
+  /// The end of what this launch has written, like the desktop's output tail.
+  private func outputTail() -> String {
+    guard let handle = FileHandle(forReadingAtPath: logPath) else { return "" }
+    defer { try? handle.close() }
+    let end = (try? handle.seekToEnd()) ?? 0
+    try? handle.seek(toOffset: max(min(logStart, end), end > 4_000 ? end - 4_000 : 0))
+    return String(decoding: (try? handle.readToEnd()) ?? Data(), as: UTF8.self)
+  }
+
+  private static func lastLines(_ output: String) -> String {
+    output.replacing(#/\u{1b}\[[0-9;]*m/#, with: "").split(separator: "\n").filter { !$0.contains("=== ") }.suffix(8)
+      .joined(separator: "\n")
   }
 
   /// At quit the server gets the desktop app's 5 s grace before SIGKILL; a
@@ -295,15 +390,27 @@ final class LocalBackend {
   private static let overridingEnvironment = [
     "T3CODE_HOME", "T3CODE_PORT", "T3CODE_MODE", "T3CODE_NO_BROWSER", "T3CODE_HOST", "T3CODE_DESKTOP_WS_URL",
     "T3CODE_DESKTOP_LAN_ACCESS", "T3CODE_DESKTOP_LAN_HOST", "T3CODE_DESKTOP_HTTPS_ENDPOINTS",
-    "T3CODE_TAILSCALE_SERVE", "T3CODE_TAILSCALE_SERVE_PORT", "T3CODE_BOOTSTRAP_FD", "T3CODE_CLI_PATH",
+    "T3CODE_DESKTOP_HOST_SCOPE", "T3CODE_DESKTOP_SHELL_DISCOVERY_PENDING", "T3CODE_TAILSCALE_SERVE", "T3CODE_TAILSCALE_SERVE_PORT", "T3CODE_BOOTSTRAP_FD", "T3CODE_CLI_PATH",
     "ELECTRON_RUN_AS_NODE",
   ]
 
   private func credential() -> String {
     let window = Int64(Date().timeIntervalSince1970 * 1000) / 43_200_000
-    let code = HMAC<SHA256>.authenticationCode(
-      for: Data("t3-desktop-bootstrap:\(window)".utf8), using: SymmetricKey(data: Data(secret.utf8)))
-    return code.map { String(format: "%02x", $0) }.joined()
+    return Self.hmac("t3-desktop-bootstrap:\(window)", secret: secret)
+  }
+
+  private static func hmac(_ message: String, secret: String) -> String {
+    HMAC<SHA256>.authenticationCode(for: Data(message.utf8), using: SymmetricKey(data: Data(secret.utf8)))
+      .map { String(format: "%02x", $0) }.joined()
+  }
+
+  /// Names this Mac in usage records, shared with the desktop app (`DesktopBackendConfiguration.ts`).
+  private func hostScope() -> String? {
+    let path = (home as NSString).appendingPathComponent("userdata/desktop-host-scope")
+    let saved = (try? String(contentsOfFile: path, encoding: .utf8))?.trimmingCharacters(in: .whitespacesAndNewlines)
+    if let saved, saved.wholeMatch(of: #/[0-9a-f]{32}/#) != nil { return saved }
+    let scope = (0..<16).map { _ in String(format: "%02x", UInt8.random(in: 0...255)) }.joined()
+    return (try? scope.write(toFile: path, atomically: true, encoding: .utf8)) == nil ? nil : scope
   }
 
   /// Network access and Tailscale Serve, as the desktop app saved them for this T3 home.
@@ -384,10 +491,15 @@ final class LocalBackend {
   /// Node for its own path skips version-manager shims that would sit between
   /// this app and the server.
   private nonisolated static func loginShellNode() async -> String? {
+    await loginShell("node -p process.execPath")?.split(separator: "\n").last { $0.hasPrefix("/") }.map(String.init)
+  }
+
+  /// What the user's login shell prints for `command`.
+  nonisolated static func loginShell(_ command: String) async -> String? {
     let shell = getpwuid(getuid()).map { String(cString: $0.pointee.pw_shell) } ?? "/bin/zsh"
     let process = Process()
     process.executableURL = URL(fileURLWithPath: shell)
-    process.arguments = ["-ilc", "node -p process.execPath"]
+    process.arguments = ["-ilc", command]
     let output = Pipe()
     process.standardOutput = output
     process.standardError = FileHandle.nullDevice
@@ -410,8 +522,7 @@ final class LocalBackend {
       let child = process.processIdentifier
       DispatchQueue.global().asyncAfter(deadline: .now() + 10) { if process.isRunning { kill(child, SIGKILL) } }
     }
-    guard let data else { return nil }
-    return String(decoding: data, as: UTF8.self).split(separator: "\n").last { $0.hasPrefix("/") }.map(String.init)
+    return data.map { String(decoding: $0, as: UTF8.self) }
   }
 
   /// `<home>/bin/t3`, the command the server shows for its CLI. Same file and
@@ -419,36 +530,8 @@ final class LocalBackend {
   /// last owns it; a `t3` neither app wrote is left alone.
   private func installCliShim(node: String, entry: String) -> String? {
     guard let resources = Bundle.main.resourceURL?.path, entry.hasPrefix(resources) else { return nil }
-    let path = (home as NSString).appendingPathComponent("bin/t3")
-    let marker = "Written by T3 Code: runs the desktop app's bundled t3 CLI."
-    func word(_ value: String) -> String { "'\(value.replacingOccurrences(of: "'", with: "'\"'\"'"))'" }
-    let content = """
-      #!/bin/sh
-      # \(marker)
-      export T3CODE_CLI_PATH=\(word(path))
-      home=\(word(home))
-      export T3CODE_HOME="${T3CODE_HOME:-$home}"
-      app=\(word(node))
-      if [ ! -x "$app" ]; then
-        echo "T3 Code has moved or been removed. Open the app once to update this command." >&2
-        exit 127
-      fi
-      exec "$app" \(word(entry)) "$@"
-
-      """
-    if let existing = try? String(contentsOfFile: path, encoding: .utf8) {
-      if !existing.contains(marker) { return nil }
-      if existing == content { return path }
-    }
-    do {
-      try FileManager.default.createDirectory(
-        atPath: (path as NSString).deletingLastPathComponent, withIntermediateDirectories: true)
-      try content.write(toFile: path, atomically: true, encoding: .utf8)
-      try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: path)
-      return path
-    } catch {
-      return nil
-    }
+    let command = CliCommand(t3Home: home, userHome: NSHomeDirectory(), path: "", shell: "")
+    return command.writeLauncher(node: node, entry: entry) ? command.launcher : nil
   }
 }
 

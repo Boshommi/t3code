@@ -3,11 +3,14 @@
 # stable identity for notifications, the keychain and the Dock.
 set -eu
 cd "$(dirname "$0")/.."
-swift build -c release --product T3App
+# Xcode 27's default build system compiles SwiftTerm's Metal shaders, which needs
+# the separately downloaded Metal toolchain; the native one copies their source.
+swift build --build-system native -c release --product T3App
 APP=".build/T3 Code (Swift).app"
 rm -r "$APP" 2>/dev/null || true
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp .build/release/T3App "$APP/Contents/MacOS/T3App"
+cp -R .build/release/SwiftTerm_SwiftTerm.bundle "$APP/Contents/Resources/"
 # The Dock icon, built from Resources/AppIcon-1024.png at every size macOS asks for.
 ICONSET=.build/AppIcon.iconset
 rm -r "$ICONSET" 2>/dev/null || true
@@ -63,9 +66,19 @@ if [ "${T3_BUNDLE_SERVER:-1}" = 1 ]; then
   fi
   SERVER="$APP/Contents/Resources/server"
   mkdir -p "$SERVER"
-  rsync -a --exclude '*.map' ../server/dist/ "$SERVER/dist/"
-  # The web client, for browsers that reach this server over the network.
-  if [ -d ../web/dist ]; then rsync -a ../web/dist/ "$SERVER/dist/client/"; fi
+  # The web client, for browsers that reach this server over the network. A
+  # fresh `vp run --filter @t3tools/web build` wins over the copy an earlier
+  # server build left in dist/client.
+  if [ -f ../web/dist/index.html ]; then
+    rsync -a --exclude '*.map' --exclude /client ../server/dist/ "$SERVER/dist/"
+    rsync -a --exclude '*.map' ../web/dist/ "$SERVER/dist/client/"
+  else
+    rsync -a --exclude '*.map' ../server/dist/ "$SERVER/dist/"
+    [ -f "$SERVER/dist/client/index.html" ] || echo "warning: no web client; build apps/web first" >&2
+  fi
+  # Optional, as in the desktop app: `vp run build:resource-monitor` makes it.
+  MONITOR=../../native/resource-monitor/target/release/t3-resource-monitor
+  if [ -x "$MONITOR" ]; then cp "$MONITOR" "$SERVER/t3-resource-monitor"; fi
   cp -R "$RUNTIME/node_modules" "$SERVER/node_modules"
   cp "$(node -p process.execPath)" "$SERVER/node"
 fi

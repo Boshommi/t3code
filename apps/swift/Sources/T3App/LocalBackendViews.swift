@@ -41,6 +41,7 @@ struct LocalServerSettingsView: View {
         }
         .controlSize(.small)
       }
+      CliCommandRow(backend: backend)
     }
   }
 }
@@ -51,7 +52,7 @@ struct LocalBackendStatus: View {
   var body: some View {
     switch backend.phase {
     case .off: Text("Off").foregroundStyle(Theme.mutedForeground)
-    case .starting: Text("Starting the local server…").foregroundStyle(Theme.mutedForeground)
+    case .starting: Text(backend.upgrade?.label ?? "Starting the local server…").foregroundStyle(Theme.mutedForeground)
     case .ready:
       Text("Running on port \(String(backend.port))\(backend.pid.map { ", pid \($0)" } ?? "") · \(backend.home)")
         .foregroundStyle(Theme.success).textSelection(.enabled)
