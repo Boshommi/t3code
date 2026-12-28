@@ -8,6 +8,7 @@ public struct UserInputQuestion: Equatable, Identifiable, Sendable {
     /// Absent on questions answered by label.
     public let wireValue: String?
     public let description: String
+    public let preview: String
     public var value: String { wireValue ?? label }
     public var id: String { value }
   }
@@ -41,7 +42,8 @@ public struct UserInputQuestion: Equatable, Identifiable, Sendable {
     question = json["question"]?.string ?? ""
     options = (json["options"]?.array ?? []).compactMap { option in
       guard let label = option["label"]?.string else { return nil }
-      return Option(label: label, wireValue: option["value"]?.string, description: option["description"]?.string ?? "")
+      return Option(label: label, wireValue: option["value"]?.string, description: option["description"]?.string ?? "",
+        preview: option["preview"]?.string ?? "")
     }
     multiSelect = json["multiSelect"]?.bool ?? false
     allowCustomAnswer = json["allowCustomAnswer"]?.bool ?? true

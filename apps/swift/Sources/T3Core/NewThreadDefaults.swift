@@ -9,6 +9,8 @@ public struct NewThreadDefaults: Equatable {
   public let runtimeMode: String
   /// `local` or `worktree`.
   public let envMode: String
+  /// Whether a new worktree starts from the branch's latest remote commit.
+  public let startsFromOrigin: Bool
 
   /// `settings` is `server.getSettings`; `project` the shell project, whose
   /// legacy `defaultModelSelection` / `defaultThreadEnvMode` still count until
@@ -47,7 +49,8 @@ public struct NewThreadDefaults: Equatable {
         env = "local"
       }
     }
-    return NewThreadDefaults(modelSelection: model, runtimeMode: runtime, envMode: env)
+    let origin = overrides["newWorktreesStartFromOrigin"]?.bool ?? settings["newWorktreesStartFromOrigin"]?.bool ?? false
+    return NewThreadDefaults(modelSelection: model, runtimeMode: runtime, envMode: env, startsFromOrigin: origin)
   }
 
   /// settings.ts `resolveProjectProviderInstanceEnabled`.

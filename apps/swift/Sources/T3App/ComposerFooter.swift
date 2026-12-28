@@ -61,12 +61,14 @@ struct ComposerModelTrigger: View, @MainActor Equatable {
 /// The round send, queue, steer or stop button (ComposerPrimaryActions.tsx).
 struct ComposerSendStyle: ButtonStyle {
   var stop = false
+  var size: CGFloat = 32
 
-  func makeBody(configuration: Configuration) -> some View { Look(configuration: configuration, stop: stop) }
+  func makeBody(configuration: Configuration) -> some View { Look(configuration: configuration, stop: stop, size: size) }
 
   private struct Look: View {
     let configuration: Configuration
     let stop: Bool
+    let size: CGFloat
     @State private var hovering = false
     @Environment(\.isEnabled) private var enabled
 
@@ -74,7 +76,7 @@ struct ComposerSendStyle: ButtonStyle {
       let fill =
         stop ? Theme.destructive.opacity(hovering && enabled ? 1 : 0.9)
         : !enabled ? Theme.foreground.opacity(0.12) : hovering ? Theme.messageActionHover : Theme.messageAction
-      let side = Zoom.px(32)
+      let side = Zoom.px(size)
       configuration.label
         .foregroundStyle(stop ? .white : enabled ? Theme.messageActionForeground : Theme.mutedForeground)
         .frame(width: side, height: side)

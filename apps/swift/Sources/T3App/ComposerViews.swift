@@ -69,6 +69,8 @@ struct ComposerView: View {
   @State private var picker: ModelPickerModel?
   @State private var permissionsOpen = false
   @State private var dropping = false
+  /// The question being answered here; the prompt waits behind it.
+  @State private var question: QuestionFlow?
   @AppStorage("followUpBehavior") private var followUp = "steer"
   @Environment(\.rpcConnection) private var connection
   @Environment(\.environmentConnected) private var connected
@@ -82,6 +84,7 @@ struct ComposerView: View {
   }
 
   private var placeholder: String {
+    if let question { return question.placeholder }
     if let approval = thread?.composer.approvals.first {
       return approval.live && approval.supportsFeedback
         ? "Send feedback to decline this request" : "Send a message to decline and redirect the agent"
@@ -97,7 +100,7 @@ struct ComposerView: View {
 
   /// The token being typed at the caret, with its place in the draft.
   private var token: (sigil: Character, query: String, range: NSRange)? {
-    guard caret > 0, caret <= draft.utf16.count, let end = String.Index(draft.utf16.index(draft.startIndex, offsetBy: caret), within: draft)
+    guard question == nil, caret > 0, caret <= draft.utf16.count, let end = String.Index(draft.utf16.index(draft.startIndex, offsetBy: caret), within: draft)
     else { return nil }
     let head = String(draft[..<end])
     guard let found = ComposerTokens.activeToken(head) else { return nil }
@@ -105,7 +108,7 @@ struct ComposerView: View {
   }
 
   private var completion: String? {
-    guard focused, drawer == nil, caret == draft.utf16.count, token == nil else { return nil }
+    guard question == nil, focused, drawer == nil, caret == draft.utf16.count, token == nil else { return nil }
     return ComposerTokens.completion(corpus, typed: draft)
   }
 
@@ -131,6 +134,7 @@ struct ComposerView: View {
     VStack(spacing: 0) {
       if let handoff { HandoffDivider(handoff: handoff, providers: providers).padding(.bottom, Zoom.px(8)) }
       ComposerDock {
+        if let question { ComposerDrawer { QuestionPanel(flow: question, modifier: focused ? "⌥" : "") } }
         if let thread { ComposerNotices(thread: thread) }
       } tab: {
         if !stash.entries.isEmpty, drawer == nil, !suggesting { StashTab(count: stash.entries.count) { open(.stash) } }
@@ -195,22 +199,33 @@ struct ComposerView: View {
       restoreDraft()
       takeInbox()
     }
-    .onDisappear { life.mounted = false }
+    .onDisappear {
+      life.mounted = false
+      question?.stop()
+    }
+    .onChange(of: thread?.pendingRequests.first { if case .input = $0.kind { true } else { false } }, initial: true) { _, request in
+      guard question?.request != request else { return }
+      question?.stop()
+      question = thread.flatMap { thread in request.flatMap { QuestionFlow(request: $0, thread: thread) } }
+      question?.listen()
+      if question != nil { drawer = nil }
+    }
     .task { if let connection { await stash.run(connection) } }
   }
 
   private var box: some View {
     VStack(alignment: .leading, spacing: 0) {
       VStack(alignment: .leading, spacing: Zoom.px(12)) {
-        if !images.isEmpty { ComposerAttachments(images: $images) }
+        if !images.isEmpty, question == nil { ComposerAttachments(images: $images) }
         ComposerEditor(
-          text: $draft, caret: $caret, handle: editor, placeholder: placeholder, completion: completion, chips: chips,
-          skills: Set((provider?.skills ?? []).map(\.name)), editable: true, focus: { focused = $0 }, key: key,
+          text: question.map { flow in Binding { flow.custom } set: { flow.custom = $0 } } ?? $draft, caret: $caret, handle: editor,
+          placeholder: placeholder, completion: completion, chips: question == nil ? chips : [:],
+          skills: question == nil ? Set((provider?.skills ?? []).map(\.name)) : [], editable: question?.question.allowCustomAnswer != false, focus: { focused = $0 }, key: key,
           attach: attach, dragging: { dropping = $0 })
       }
       .padding([.horizontal, .top], Zoom.px(17))
       .padding(.bottom, Zoom.px(8))
-      if !keys.isEmpty {
+      if !keys.isEmpty, question == nil {
         PastedKeyChips(keys: $keys, taken: secretNames, busy: securing) { key in
           keys.removeAll { $0.id == key.id }
           insert(key.original)
@@ -247,8 +262,8 @@ struct ComposerView: View {
 
   private var footer: some View {
     HStack(spacing: Zoom.px(8)) {
-      attachButton
-      if !keys.isEmpty {
+      if question == nil { attachButton }
+      if question == nil, !keys.isEmpty {
         WebButton(keys.count == 1 ? "Secure key" : "Secure all (\(keys.count))", size: .xs, loading: securing) { secureKeys() }
           .disabled(securing || PastedKeyChips.duplicates(keys, taken: secretNames))
       }
@@ -272,12 +287,31 @@ struct ComposerView: View {
           .layoutPriority(-1)
           .background { pickerAnchor(settings) }
       }
-      WebButton(icon: .mic, label: "Start voice input", variant: .ghost, size: .iconSm) { dictate() }
-        .webTooltip("Start voice input", describes: false)
-      primaryAction
+      if let question {
+        QuestionActions(flow: question, connected: connected) { micButton.disabled(!question.question.allowCustomAnswer) }
+        if running { stopButton(size: 28).padding(.leading, -Zoom.px(2)) }
+      } else {
+        micButton
+        primaryAction
+      }
     }
-    .frame(height: Zoom.px(32))
+    .frame(height: Zoom.px(question == nil ? 32 : 28))
+    .padding(.top, question == nil ? 0 : Zoom.px(8))
     .padding([.horizontal, .bottom], Zoom.px(9))
+  }
+
+  private var micButton: some View {
+    WebButton(icon: .mic, label: "Start voice input", variant: .ghost, size: .iconSm) { dictate() }
+      .webTooltip("Start voice input", describes: false)
+  }
+
+  private func stopButton(size: CGFloat = 32) -> some View {
+    Button(action: onStop) {
+      RoundedRectangle(cornerRadius: Zoom.px(1.5)).frame(width: Zoom.px(8), height: Zoom.px(8))
+    }
+    .buttonStyle(ComposerSendStyle(stop: true, size: size))
+    .webTooltip("Interrupt", shortcut: Shortcuts.shared.label("thread.stop", when: ["turnRunning"]), describes: false)
+    .accessibilityLabel("Stop generation")
   }
 
   private var attachButton: some View {
@@ -334,12 +368,7 @@ struct ComposerView: View {
   /// so the prompt stays here until it reconnects.
   @ViewBuilder private var primaryAction: some View {
     if running, !canSend {
-      Button(action: onStop) {
-        RoundedRectangle(cornerRadius: Zoom.px(1.5)).frame(width: Zoom.px(8), height: Zoom.px(8))
-      }
-      .buttonStyle(ComposerSendStyle(stop: true))
-      .webTooltip("Interrupt", shortcut: Shortcuts.shared.label("thread.stop", when: ["turnRunning"]), describes: false)
-      .accessibilityLabel("Stop generation")
+      stopButton()
     } else {
       let mode = delivery(alternate: false)
       let label = !connected ? "Environment disconnected"
@@ -470,6 +499,10 @@ struct ComposerView: View {
   }
 
   private func key(_ key: ComposerKey) -> Bool {
+    if let question {
+      if key == .submit { question.advance() }
+      return key == .submit
+    }
     let stashing = drawer == .stash
     if stashing || suggesting {
       let count = stashing ? stash.entries.count : suggestions.count

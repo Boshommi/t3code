@@ -347,7 +347,11 @@ final class AppModel {
   /// The group the draft's thread starts in, from a group heading's New Thread.
   var draftGroup: ThreadGroup?
   var draftBaseRef: String?
-  var draftBranches: [String] = []
+  var draftBranches: [BranchRef] = []
+  /// Another worktree that already holds the picked branch, where the thread then runs.
+  var draftWorktreePath: String?
+  var draftStartsFromOrigin = false
+  var draftBranchBusy = false
   var actionError: String?
   /// Archived threads by project, loaded on demand like Settings → Archived.
   var archived: [ProjectSection]?
@@ -361,7 +365,7 @@ final class AppModel {
   @ObservationIgnored private lazy var shellPublisher = Coalescer(interval: .milliseconds(250)) {
     [weak self] in self?.publishShell()
   }
-  @ObservationIgnored private var connection: RpcConnection?
+  @ObservationIgnored private(set) var connection: RpcConnection?
   /// For views that load signed assets (attachment previews).
   var viewConnection: RpcConnection? { connection }
   @ObservationIgnored private var shellTask: Task<Void, Never>?
@@ -545,12 +549,11 @@ final class AppModel {
   @ObservationIgnored private var scriptedDraftDone = false
 
   /// `T3_DRAFT_PROJECT` + `T3_DRAFT_TEXT` (+ optional `T3_DRAFT_INSTANCE`)
-  /// launch one new thread through the same path as the composer.
+  /// launch one new thread through the same path as the composer. Without a text the draft only opens.
   private func scriptedDraft() {
-    guard !scriptedDraftDone, !providers.isEmpty, let projectId = Debug.environment["T3_DRAFT_PROJECT"],
-      let text = Debug.environment["T3_DRAFT_TEXT"]
-    else { return }
+    guard !scriptedDraftDone, !providers.isEmpty, let projectId = Debug.environment["T3_DRAFT_PROJECT"] else { return }
     scriptedDraftDone = true
+    guard let text = Debug.environment["T3_DRAFT_TEXT"] else { return startDraft(projectId: projectId) }
     startDraft(projectId: projectId)
     if let instance = Debug.environment["T3_DRAFT_INSTANCE"],
       let model = providers.first(where: { $0.id == instance })?.models.first
@@ -585,6 +588,8 @@ final class AppModel {
     draftUsesWorktree = defaults.envMode == "worktree"
     draftBaseRef = nil
     draftBranches = []
+    draftWorktreePath = nil
+    draftStartsFromOrigin = defaults.startsFromOrigin
     Task { await loadDraftBranches(projectId: projectId) }
   }
 
@@ -609,14 +614,13 @@ final class AppModel {
     Task { try? await connection?.call("shell.openInEditor", payload: ["cwd": .string(cwd), "editor": .string(editor)]) }
   }
 
-  private func loadDraftBranches(projectId: String) async {
+  func loadDraftBranches(projectId: String) async {
     guard let connection, let root = project(projectId)?["workspaceRoot"]?.string else { return }
     let result = try? await connection.call(
-      "vcs.listRefs", payload: ["cwd": .string(root), "refKind": "local", "limit": 200])
+      "vcs.listRefs", payload: ["cwd": .string(root), "limit": 200])
     guard draftProjectId == projectId, let refs = result?["refs"]?.array else { return }
-    draftBranches = refs.compactMap { $0["name"]?.string }
-    let current = refs.first { $0["current"]?.bool == true } ?? refs.first { $0["isDefault"]?.bool == true }
-    draftBaseRef = current?["name"]?.string ?? draftBranches.first
+    draftBranches = refs.compactMap(BranchRef.init)
+    draftBaseRef = (draftBranches.first(where: \.current) ?? draftBranches.first(where: \.isDefault) ?? draftBranches.first)?.name
   }
 
   /// packages/client-runtime/src/operations/commands.ts `startThreadTurn` with a
@@ -655,8 +659,11 @@ final class AppModel {
       "runtimeMode": .string(draftSettings.runtimeMode),
       "interactionMode": .string(draftSettings.interactionMode),
       "workspaceStrategy": draftUsesWorktree && draftBaseRef != nil
-        ? ["type": "worktree", "baseRef": .string(draftBaseRef!)]
-        : ["type": "root"],
+        ? ["type": "worktree", "baseRef": .string(draftBaseRef!), "startFromOrigin": .bool(draftStartsFromOrigin)]
+        : draftWorktreePath.map { path in
+          JSON.object(["type": "existing_worktree", "worktreePath": .string(path)])
+            .setting("branch", draftBaseRef.map(JSON.string) ?? .null)
+        } ?? ["type": "root"],
       "initialMessage": .object([
         "messageId": .string(messageId), "text": .string(trimmed), "attachments": .array(attachments),
       ].merging(context) { _, new in new }),

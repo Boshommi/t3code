@@ -18,6 +18,8 @@ struct WebMenuEntry {
   var shortcut: String?
   var detail: String?
   var description: String?
+  /// A faint word at the row's end, as branch pickers have.
+  var badge: String?
   var destructive = false
   var disabled = false
   var mark = Mark.none
@@ -51,12 +53,13 @@ struct WebMenuItem: WebMenuContent {
 
   init(
     _ title: String, icon: Lucide? = nil, iconColor: Color? = nil, shortcut: String? = nil, detail: String? = nil,
-    description: String? = nil, role: ButtonRole? = nil, disabled: Bool = false, staysOpen: Bool = false,
-    action: @escaping @MainActor () -> Void
+    description: String? = nil, badge: String? = nil, role: ButtonRole? = nil, selected: Bool = false, disabled: Bool = false,
+    staysOpen: Bool = false, action: @escaping @MainActor () -> Void
   ) {
     entry = WebMenuEntry(
       title: title, icon: icon, iconColor: iconColor, shortcut: shortcut, detail: detail, description: description,
-      destructive: role == .destructive, disabled: disabled, staysOpen: staysOpen, action: action)
+      badge: badge, destructive: role == .destructive, disabled: disabled, mark: selected ? .selected(true) : .none,
+      staysOpen: staysOpen, action: action)
   }
 
   /// Puts any small view in the icon's place.
@@ -230,6 +233,10 @@ struct WebMenuOptions {
   var search: WebMenuSearch?
   /// Limits the popup to 368 px, as comboboxes are.
   var maxHeight: CGFloat?
+  /// Around the rows.
+  var inset = CGSize(width: 4, height: 4)
+  /// Stays under the scrolling rows.
+  var footer: AnyView?
 }
 
 enum WebMenuStyle { case menu, context, combobox }
@@ -581,7 +588,7 @@ private struct WebMenuList: View {
           ScrollViewReader { reader in
             ScrollView(.vertical) {
               rows(entries)
-                .padding(Zoom.px(4))
+                .padding(.horizontal, Zoom.px(options.inset.width)).padding(.vertical, Zoom.px(options.inset.height))
                 .coordinateSpace(.named(WebMenuTracker.space))
                 .overlay { WebMenuTracker(model: model) }
             }
@@ -595,6 +602,7 @@ private struct WebMenuList: View {
           }
         }
       }
+      options.footer
     }
     .frame(minWidth: width ?? least, maxWidth: width ?? options.maxWidth.map(Zoom.px))
     .fixedSize(horizontal: true, vertical: false)
@@ -749,6 +757,9 @@ private struct WebMenuRow: View {
           .foregroundStyle(context ? Theme.mutedForeground : Theme.secondaryLabel)
           .padding(.leading, Zoom.px(16))
       }
+      if let badge = entry.badge {
+        Text(badge).textStyle(.xs3).foregroundStyle(Theme.mutedForeground.opacity(0.45)).lineLimit(1).fixedSize()
+      }
       if let shortcut = entry.shortcut {
         Text(shortcut).tracking(1.2 * Zoom.shared.factor).textStyle(.xs, .medium).foregroundStyle(Theme.secondaryLabel).lineLimit(1)
       }
@@ -897,13 +908,15 @@ struct WebCombobox<Label: View>: View {
   init(
     search: String, empty: String = "No results found.", query: Binding<String>? = nil, busy: Bool = false,
     width: CGFloat = 256, side: WebSide = .bottom, align: WebAlign = .start, isOpen: Binding<Bool>? = nil,
+    inset: CGSize = CGSize(width: 4, height: 4), footer: AnyView? = nil,
     @WebMenuBuilder content: @escaping @MainActor () -> [WebMenuEntry], @ViewBuilder label: () -> Label
   ) {
     menu = WebMenu(
       placement: WebPopupPlacement(side: side, align: align),
       options: WebMenuOptions(
         width: width, matchesAnchor: true, style: .combobox,
-        search: WebMenuSearch(placeholder: search, empty: empty, query: query, busy: busy), maxHeight: 368),
+        search: WebMenuSearch(placeholder: search, empty: empty, query: query, busy: busy), maxHeight: 368,
+        inset: inset, footer: footer),
       isOpen: isOpen, content: content, label: label)
   }
 

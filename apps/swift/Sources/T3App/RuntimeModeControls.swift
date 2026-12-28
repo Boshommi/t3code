@@ -81,7 +81,7 @@ struct ComposerControlStyle: ButtonStyle {
         .lineLimit(1)
         .foregroundStyle(lit ? Theme.foreground : small ? Theme.mutedForeground : Theme.foreground.opacity(0.8))
         .environment(\.composerControlLit, lit)
-        .padding(.horizontal, Zoom.px(small ? 7 : 9))
+        .padding(.horizontal, Zoom.px(small ? 8 : 9))
         .frame(height: Zoom.px(small ? 24 : 28))
         .background(lit ? Theme.accent : .clear, in: rounded(Zoom.px(8)))
         .contentShape(Rectangle())
@@ -106,7 +106,7 @@ struct RuntimeModeControl: View {
   var body: some View {
     let current = RuntimeMode.named(mode)
     Button { isOpen.wrappedValue.toggle() } label: {
-      HStack(spacing: Zoom.px(place == .strip ? 4 : 6)) {
+      HStack(spacing: Zoom.px(6)) {
         Icon(current.icon, size: place == .composer ? 16 : place == .picker ? 14 : 12).foregroundStyle(Theme.mutedForeground)
         Text(current.label)
         if place == .picker { Icon(.chevronUp, size: 12).foregroundStyle(Theme.mutedForeground) }

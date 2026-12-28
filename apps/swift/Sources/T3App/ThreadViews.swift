@@ -92,7 +92,7 @@ struct ThreadView: View {
           row.revision, row.kind, row.title, row.streaming, running, hasWorktree, extras.revertTargets[row.id],
           extras.resumableRunId == row.runId, row.handoff == nil && row.user?.modelSwitch == nil ? 0 : providers.count,
           expanded.contains(row.id), model.isPinned(row, environmentId: context.environmentId),
-          row.kind == .card || row.kind == .line ? cardState : 0, row.request?.id == numberedRequest)
+          row.kind == .card || row.kind == .line ? cardState : 0)
         segments += self.segments(for: row, version: version)
       }
     }
@@ -108,11 +108,6 @@ struct ThreadView: View {
     model.startup.map { startup in
       TimelineNotice.starting(provider: providers.first { $0.id == startup.instanceId }?.name, phase: startup.phase)
     }
-  }
-
-  /// The question that number keys answer: the oldest one waiting.
-  private var numberedRequest: String? {
-    model.pendingRequests.first { if case .input = $0.kind { !$0.gone } else { false } }?.id
   }
 
   private static func hash(_ values: AnyHashable?...) -> Int { values.hashValue }
@@ -226,12 +221,13 @@ struct ThreadView: View {
         }
         ThreadNow(thread: model)
         ForEach(model.childRequests) { ChildRequestView(request: $0, parent: model, open: openThread) }
-        ForEach(model.pendingRequests) { request in
+        // The composer itself shows the question.
+        ForEach(model.pendingRequests.filter { if case .approval = $0.kind { true } else { false } }) { request in
           if let position = model.timeline.lastIndex(where: { $0.id == request.itemId }) {
             // The card sits on its timeline row; this points there while it is out of view.
             if !following || position < model.timeline.count - 4 { RequestAttentionRow(request: request) { jump(to: request.itemId) } }
           } else {
-            RequestCard(request: request, thread: model, takesKeys: request.id == numberedRequest)
+            RequestCard(request: request, thread: model)
               .frame(maxWidth: Theme.chatContentMaxWidth)
           }
         }
@@ -593,7 +589,8 @@ struct ThreadView: View {
         menu: [TranscriptMenuItem(title: "Show Changes", run: open)])]
     }
     if let request = row.request {
-      return [widget { RequestCard(request: request, thread: model, takesKeys: request.id == numberedRequest) }]
+      if case .input = request.kind { return [] }
+      return [widget { RequestCard(request: request, thread: model) }]
     }
     if row.kind == .card { return [widget { requestCard(row) }] }
     if let line = row.line {
@@ -795,6 +792,7 @@ struct DraftView: View {
   var serverLabel: String?
   @State private var showingDetails = true
   @State private var showingDetailsPopover = false
+  @State private var choosingBranch = false
   @State private var canvasSize = CGSize.zero
   @AppStorage("preferredEditor") private var preferredEditor = ""
 
@@ -823,7 +821,8 @@ struct DraftView: View {
         .multilineTextAlignment(.center).lineLimit(2)
       VStack(spacing: 0) {
         composer
-        if !model.draftBranches.isEmpty { branchStrip }
+        DraftToolbar(model: model, serverLabel: serverLabel, choosingBranch: $choosingBranch)
+          .padding(.horizontal, Zoom.px(16))
       }
     }
     // The thread view's lane, clear of the details card; the composer overhangs it by 16.
@@ -855,10 +854,14 @@ struct DraftView: View {
     .shortcutHandlers([
       "composer.workspace": {
         guard !model.draftBranches.isEmpty else { return false }
-        model.draftUsesWorktree.toggle()
+        model.chooseDraftWorkspace(worktree: !model.draftUsesWorktree)
         return true
       },
-      "composer.branch": { Shortcuts.shared.click("composer.branch") },
+      "composer.branch": {
+        guard !model.draftBranches.isEmpty else { return false }
+        choosingBranch = true
+        return true
+      },
     ])
   }
 
@@ -880,40 +883,6 @@ struct DraftView: View {
       onRuntimeMode: { model.draftSettings.runtimeMode = $0 },
       onInteractionMode: { model.draftSettings.interactionMode = $0 })
       .id("\(model.key)new:\(projectId)")
-  }
-
-  /// BranchToolbar.tsx under the composer: where the thread runs, and the
-  /// branch a new worktree starts from.
-  private var branchStrip: some View {
-    HStack(spacing: Zoom.px(12)) {
-      Menu {
-        Picker("Workspace", selection: $model.draftUsesWorktree) {
-          Label("Local checkout", icon: .folder).tag(false)
-          Label("New worktree", icon: .folderGit2).tag(true)
-        }
-        .pickerStyle(.inline)
-      } label: {
-        Label(
-          model.draftUsesWorktree ? "New worktree" : "Local checkout",
-          icon: model.draftUsesWorktree ? .folderGit2 : .folder)
-      }
-      Spacer(minLength: 0)
-      if model.draftUsesWorktree {
-        Menu {
-          Picker("From branch", selection: Binding(get: { model.draftBaseRef ?? "" }, set: { model.draftBaseRef = $0 })) {
-            ForEach(model.draftBranches, id: \.self) { Text($0).tag($0) }
-          }
-          .pickerStyle(.inline)
-        } label: {
-          Label(model.draftBaseRef ?? "Branch", icon: .gitBranch)
-        }
-        .shortcutAnchor("composer.branch")
-      }
-    }
-    .menuStyle(.button).buttonStyle(.plain).menuIndicator(.visible).fixedSize(horizontal: false, vertical: true)
-    .font(.scaled(12)).foregroundStyle(Theme.mutedForeground)
-    .padding(.horizontal, Zoom.px(28))
-    .padding(.top, Zoom.px(8))
   }
 
   /// The draft's details card: where the thread will run.
