@@ -1167,7 +1167,7 @@ final class ThreadModel {
   }
   /// Replaced on reconnect (`resubscribe`); the published state stays meanwhile.
   private(set) var connection: RpcConnection
-  @ObservationIgnored private let capabilities: JSON
+  @ObservationIgnored let capabilities: JSON
   @ObservationIgnored private var task: Task<Void, Never>?
   @ObservationIgnored private var activeRunId: String?
   @ObservationIgnored private let environment: String

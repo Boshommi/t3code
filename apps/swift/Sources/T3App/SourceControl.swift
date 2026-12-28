@@ -289,7 +289,7 @@ struct SourceControlView: View {
     .padding(Zoom.px(12))
     .frame(width: Zoom.px(460))
     .sheet(item: $reviewing) { reviewing in
-      PullRequestDetailView(model: PullRequestModel(ref: reviewing, connection: thread.connection)) { self.reviewing = nil }
+      PullRequestDetailView(ref: reviewing, connection: thread.connection, environment: thread.capabilities) { self.reviewing = nil }
     }
     .alert("Link pull request", isPresented: $linking) {
       TextField("https://github.com/owner/repo/pull/123", text: $linkURL)
