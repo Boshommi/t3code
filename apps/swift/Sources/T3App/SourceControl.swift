@@ -289,7 +289,7 @@ struct SourceControlView: View {
             ForEach(model.files) { file in
               Button { diff = DiffTarget(scope: .unstaged, path: file.path) } label: {
                 HStack {
-                  Text(file.path).font(.ui(.caption).monospaced()).lineLimit(1).truncationMode(.middle)
+                  Text(file.path).font(.scaled(10, design: .monospaced)).lineLimit(1).truncationMode(.middle)
                   Spacer()
                   Text("+\(file.insertions)").foregroundStyle(.green).font(.ui(.caption))
                   Text("−\(file.deletions)").foregroundStyle(.red).font(.ui(.caption))
@@ -324,7 +324,7 @@ struct SourceControlView: View {
           Text("This session cannot change source control.").font(.ui(.caption)).foregroundStyle(.secondary)
         }
         if !model.progress.isEmpty {
-          Text(model.progress.suffix(6).joined(separator: "\n")).font(.ui(.caption).monospaced()).foregroundStyle(.secondary)
+          Text(model.progress.suffix(6).joined(separator: "\n")).font(.scaled(10, design: .monospaced)).foregroundStyle(.secondary)
         }
       }
       if let error = model.error { Text(error).font(.ui(.caption)).foregroundStyle(.red).textSelection(.enabled) }

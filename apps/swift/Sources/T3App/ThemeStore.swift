@@ -89,6 +89,12 @@ final class ThemeStore: @unchecked Sendable {
 
   var current: ThemePalette { palette(selectedId) ?? .standard }
 
+  /// Changes with anything drawn text and colors depend on, for views that cache them.
+  var look: String {
+    let fonts = FontSettings.shared
+    return "\(selectedId) \(contrast) \(diffColors) \(fonts.interfaceFamily) \(fonts.codeFamily) \(fonts.codeSize)"
+  }
+
   private func repaint() { tokens = ThemeTokens(current, contrast: contrast, diffColors: diffColors) }
 
   func palette(_ id: String) -> ThemePalette? { all.first { $0.id == id } }

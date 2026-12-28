@@ -85,7 +85,7 @@ struct SourceView: NSViewRepresentable {
       let origin = view.enclosingScrollView?.contentView.bounds.origin
       let reload = shown != nil
       shown = (version, zoom)
-      let font = NSFont.monospacedSystemFont(ofSize: Zoom.px(12), weight: .regular)
+      let font = FontSettings.shared.nsFont(Zoom.px(12), mono: true)
       let paragraph = NSMutableParagraphStyle()
       paragraph.tabStops = []
       paragraph.defaultTabInterval = font.maximumAdvancement.width * 4

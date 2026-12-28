@@ -33,11 +33,21 @@ final class FontSettings: @unchecked Sendable {
 
   private func save(_ value: Any, _ key: String) { UserDefaults.standard.set(value, forKey: key) }
 
+  /// The web's stack: SF Mono where it is installed, else Menlo. The system's own monospaced font
+  /// has the look of SF Mono but isn't available to a browser.
+  private static let monoFamily =
+    NSFontManager.shared.availableMembers(ofFontFamily: "SF Mono")?.isEmpty == false ? "SF Mono" : "Menlo"
+
+  /// Empty for the system's interface font.
+  func family(mono: Bool) -> String {
+    mono ? (codeFamily.isEmpty ? Self.monoFamily : codeFamily) : interfaceFamily
+  }
+
   /// `size` is in points on screen, zoom included.
   func nsFont(_ size: CGFloat, weight: NSFont.Weight = .regular, mono: Bool = false) -> NSFont {
-    let family = mono ? codeFamily : interfaceFamily
+    let family = family(mono: mono)
     if !family.isEmpty, let font = Self.font(family, size: size, weight: weight) { return font }
-    return mono ? .monospacedSystemFont(ofSize: size, weight: weight) : .systemFont(ofSize: size, weight: weight)
+    return .systemFont(ofSize: size, weight: weight)
   }
 
   private static func font(_ family: String, size: CGFloat, weight: NSFont.Weight) -> NSFont? {
@@ -89,28 +99,36 @@ struct TextStyle: Hashable, Sendable {
     paragraph.minimumLineHeight = line
     paragraph.maximumLineHeight = line
     // TextKit puts the spare height above the glyphs; CSS splits it.
-    let box = LineBox(font: font, lineHeight: line)
-    return [.font: font, .paragraphStyle: paragraph, .baselineOffset: line - box.baseline + font.descender]
+    let baseline = cssBaseline(font, lineHeight: line)
+    return [.font: font, .paragraphStyle: paragraph, .baselineOffset: line - baseline + font.descender]
   }
 }
 
-/// Where a line of text sits in a CSS line box, on screen.
-struct LineBox {
-  /// From the top of the box to the baseline.
-  let baseline: CGFloat
-  /// What SwiftUI's own line box needs around it to match.
-  let top, bottom, spacing: CGFloat
+/// Where the baseline sits in a CSS line box: Blink rounds ascent and descent to whole pixels and
+/// gives the odd pixel of what is left to the bottom.
+private func cssBaseline(_ font: NSFont, lineHeight: CGFloat) -> CGFloat {
+  let ascent = font.ascender.rounded()
+  return ascent + ((lineHeight - ascent + font.descender.rounded()) / 2).rounded(.down)
+}
 
-  init(font: NSFont, lineHeight: CGFloat) {
-    // Blink rounds ascent and descent to device pixels and gives the line's odd half pixel to the
-    // bottom; SwiftUI rounds each up to a point.
-    let device = { (value: CGFloat) in (value * 2).rounded() / 2 }
-    let ascent = device(font.ascender), descent = device(-font.descender)
-    baseline = ascent + (lineHeight - ascent - descent).rounded(.down) / 2
-    let natural = font.ascender.rounded() + (-font.descender).rounded() + font.leading.rounded()
-    top = baseline - font.ascender.rounded()
-    spacing = lineHeight - natural
-    bottom = spacing - top
+/// The height SwiftUI gives a line of a font, which no AppKit metric predicts at every size.
+@MainActor private enum NaturalLine {
+  private struct Key: Hashable {
+    let family: String
+    let size: CGFloat
+    let mono: Bool
+  }
+  private static var heights: [Key: CGFloat] = [:]
+
+  static func height(_ size: CGFloat, mono: Bool) -> CGFloat {
+    let settings = FontSettings.shared
+    let size = size * Zoom.shared.factor
+    let key = Key(family: settings.family(mono: mono), size: size, mono: mono)
+    if let known = heights[key] { return known }
+    let font = Font.scaled(size / Zoom.shared.factor, design: mono ? .monospaced : .default)
+    let height = NSHostingView(rootView: Text("Ag").font(font)).fittingSize.height
+    heights[key] = height
+    return height
   }
 }
 
@@ -121,11 +139,14 @@ private struct TextStyleModifier: ViewModifier {
   let mono: Bool
 
   func body(content: Content) -> some View {
-    let box = LineBox(font: style.nsFont(mono: mono), lineHeight: style.lineHeight * Zoom.shared.factor)
+    let font = style.nsFont(mono: mono)
+    let line = style.lineHeight * Zoom.shared.factor
+    let spacing = line - NaturalLine.height(style.size, mono: mono)
+    let top = cssBaseline(font, lineHeight: line) - font.ascender.rounded()
     content
       .font(style.font(weight, mono: mono))
-      .lineSpacing(box.spacing)
-      .padding(.top, box.top).padding(.bottom, box.bottom)
+      .lineSpacing(spacing)
+      .padding(.top, top).padding(.bottom, spacing - top)
   }
 }
 

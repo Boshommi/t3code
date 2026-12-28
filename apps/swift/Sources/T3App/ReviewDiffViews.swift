@@ -67,7 +67,7 @@ struct ReviewDiffList<Lead: View, HeaderEnd: View, RowView: View>: View {
         HStack(spacing: Zoom.px(6)) {
           Image(systemName: folded ? "chevron.right" : "chevron.down").imageScale(.small).frame(width: Zoom.px(12))
           Text(file.oldPath.map { "\($0) → \(file.path)" } ?? file.path)
-            .font(.ui(.callout).monospaced().bold()).lineLimit(1).truncationMode(.middle)
+            .font(.scaled(12, weight: .bold, design: .monospaced)).lineLimit(1).truncationMode(.middle)
           DiffCounts(additions: file.additions, deletions: file.deletions)
         }
         .contentShape(Rectangle())

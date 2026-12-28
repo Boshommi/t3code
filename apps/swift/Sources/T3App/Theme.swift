@@ -92,8 +92,7 @@ extension Font {
   /// `Font.system(size:)` at the current zoom, in the chosen interface or code font.
   static func scaled(_ size: CGFloat, weight: Font.Weight = .regular, design: Font.Design = .default) -> Font {
     let size = size * Zoom.shared.factor
-    let fonts = FontSettings.shared
-    let family = design == .monospaced ? fonts.codeFamily : design == .default ? fonts.interfaceFamily : ""
+    let family = FontSettings.shared.family(mono: design == .monospaced)
     return family.isEmpty ? .system(size: size, weight: weight, design: design) : .custom(family, fixedSize: size).weight(weight)
   }
 

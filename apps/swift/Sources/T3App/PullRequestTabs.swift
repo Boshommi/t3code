@@ -78,7 +78,7 @@ struct PullRequestArtifactsTab: View {
                   Text(item["name"]?.string ?? "").font(.ui(.headline))
                   Spacer()
                   if let author = item["author"]?.string { Text(author) }
-                  if let sha = item["commitSha"]?.string { Text(sha.prefix(7)).monospaced() }
+                  if let sha = item["commitSha"]?.string { Text(sha.prefix(7)).font(Theme.Text.mono) }
                 }
                 .foregroundStyle(.secondary)
                 if let markdown = item["markdown"]?.string {
@@ -156,7 +156,7 @@ struct PullRequestGuideTab: View {
       MarkdownView(text: stop["summary"]?.string ?? "")
       ForEach(Array((stop["files"]?.array ?? []).enumerated()), id: \.offset) { _, file in
         HStack(alignment: .firstTextBaseline) {
-          Button(file["path"]?.string ?? "") { openFile(file["path"]?.string ?? "") }.buttonStyle(.link).monospaced()
+          Button(file["path"]?.string ?? "") { openFile(file["path"]?.string ?? "") }.buttonStyle(.link).font(Theme.Text.mono)
           if let note = file["note"]?.string { Text(note).foregroundStyle(.secondary) }
         }
         .font(.ui(.callout))

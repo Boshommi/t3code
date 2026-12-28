@@ -161,7 +161,7 @@ struct PullRequestFilesTab: View {
 
     var body: some View {
       HStack {
-        Text(path).monospaced().lineLimit(1).truncationMode(.middle)
+        Text(path).font(Theme.Text.mono).lineLimit(1).truncationMode(.middle)
         Text("too large to show with the rest").foregroundStyle(.secondary)
         if model.withheldReadable {
           Button("Load") {

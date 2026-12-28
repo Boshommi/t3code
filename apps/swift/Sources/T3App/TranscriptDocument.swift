@@ -374,7 +374,7 @@ struct TranscriptDocument: NSViewRepresentable {
       textView.frame.size.width = clip.width
       textView.textContainerInset = NSSize(width: lane.x, height: 0)
       container.size = NSSize(width: max(lane.width, 1), height: .greatestFiniteMagnitude)
-      let next = TranscriptStyle(laneWidth: lane.width, zoom: layout.zoom, theme: ThemeStore.shared.selectedId)
+      let next = TranscriptStyle(laneWidth: lane.width, zoom: layout.zoom, theme: ThemeStore.shared.look)
       guard next != style else { return false }
       // A live resize reflows the text as it is; bubbles and widgets catch up when it settles.
       if style != nil, next.zoom == style?.zoom, next.theme == style?.theme, scrollView.inLiveResize {

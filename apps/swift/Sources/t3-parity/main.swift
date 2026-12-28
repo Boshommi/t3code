@@ -157,6 +157,12 @@ if arguments.first == "composer-payloads" {
   exit(0)
 }
 
+// `t3-parity theme cases.json`: each case's colors as the page and the sidebar get them.
+if arguments.first == "theme", let path = arguments.dropFirst().first {
+  print(themeResults(try JSON.parse(Data(contentsOf: URL(fileURLWithPath: path)))).serialized())
+  exit(0)
+}
+
 // `t3-parity order [dir]` checks the order-key port.
 if arguments.first == "order" {
   let dir = URL(fileURLWithPath: arguments.dropFirst().first ?? "fixtures/order", isDirectory: true)

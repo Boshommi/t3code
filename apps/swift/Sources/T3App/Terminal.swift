@@ -597,7 +597,7 @@ enum TerminalFont {
     if let nerd, let font = NSFontManager.shared.font(withFamily: nerd, traits: [], weight: 5, size: size) {
       return font
     }
-    let base = NSFont.monospacedSystemFont(ofSize: size, weight: .regular)
+    let base = FontSettings.shared.nsFont(size, mono: true)
     let cascade = symbols.filter(installed.contains).map { NSFontDescriptor(fontAttributes: [.family: $0]) }
     guard !cascade.isEmpty else { return base }
     return NSFont(descriptor: base.fontDescriptor.addingAttributes([.cascadeList: cascade]), size: size) ?? base

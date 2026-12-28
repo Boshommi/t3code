@@ -16,6 +16,7 @@ public enum ThemeToken: Int, CaseIterable, Sendable {
   case sidebarRowHover, sidebarRowActive, sidebarRowSelected, sidebarStageFade
   case commandSelected, commandHighlight
   case composerSurface, composerOutline, composerHighlight
+  case dropdownBorder, dialogBorder, dialogBackdrop
   case code, codeForeground, diffAddition, diffDeletion, diffAdditionForeground, diffDeletionForeground
   case diffAddedIcon, diffDeletedIcon, diffModifiedIcon
   case diffContext, diffHover, diffSeparator, diffBuffer
@@ -280,6 +281,10 @@ public struct ThemeVariables: Sendable {
     v[.composerSurface] = surface
     v[.composerOutline] = base[.foreground]!.mix(level.borderBoost, outline)
     v[.composerHighlight] = composerHighlight
+    let edge = v[.foreground]!.opacity(0.1)
+    v[.dropdownBorder] = base[.foreground]!.mix(level.borderBoost, edge)
+    v[.dialogBorder] = base[.foreground]!.mix(level.borderBoost, dark ? CSSColor.white.opacity(0.08) : edge)
+    v[.dialogBackdrop] = v[.background]!.opacity(dark ? 0.64 : 0.6)
 
     if blueOrange {
       v[.diffAddition] = dark ? tw("blue-400") : tw("blue-600")

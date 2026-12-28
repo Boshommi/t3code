@@ -110,7 +110,7 @@ struct PullRequestConversation: View {
         HStack(spacing: Zoom.px(6)) {
           Image(systemName: "smallcircle.filled.circle").foregroundStyle(.secondary)
           Button(String((commit["oid"]?.string ?? "").prefix(7))) { openCommit(commit["oid"]?.string ?? "") }
-            .buttonStyle(.link).monospaced().help("Show this commit's changes")
+            .buttonStyle(.link).font(Theme.Text.mono).help("Show this commit's changes")
           Text(commit["messageHeadline"]?.string ?? "").lineLimit(1)
           Spacer()
           Text(author?["login"]?.string ?? author?["name"]?.string ?? "").foregroundStyle(.secondary)

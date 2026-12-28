@@ -102,6 +102,9 @@ extension ThemeScope {
   static var composerSurface: Color { color(.composerSurface) }
   static var composerOutline: Color { color(.composerOutline) }
   static var composerHighlight: Color { color(.composerHighlight) }
+  static var dropdownBorder: Color { color(.dropdownBorder) }
+  static var dialogBorder: Color { color(.dialogBorder) }
+  static var dialogBackdrop: Color { color(.dialogBackdrop) }
 
   static var code: Color { color(.code) }
   static var codeForeground: Color { color(.codeForeground) }

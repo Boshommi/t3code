@@ -116,7 +116,7 @@ struct SettingsSidebar: View {
           .onSubmit { if let first = pages.first ?? hits.first?.page { open(first) } }
           .onExitCommand { query = "" }
         if query.isEmpty {
-          Text("/").font(Theme.Text.xs2.monospaced()).foregroundStyle(Theme.mutedForeground)
+          Text("/").font(TextStyle.xs2.font(mono: true)).foregroundStyle(Theme.mutedForeground)
             .padding(.horizontal, 5).frame(height: 18)
             .overlay { RoundedRectangle(cornerRadius: 4).strokeBorder(Theme.border) }
         } else {

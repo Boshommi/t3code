@@ -557,7 +557,7 @@ private struct ProviderAdvisoryButton: View {
                 .frame(maxWidth: .infinity)
             }
             HStack(spacing: 4) {
-              Text(command).font(.system(size: 11, design: .monospaced)).lineLimit(1).truncationMode(.middle).textSelection(.enabled)
+              Text(command).font(.scaled(11, design: .monospaced)).lineLimit(1).truncationMode(.middle).textSelection(.enabled)
               Spacer(minLength: 0)
               SettingsIconButton(icon: "doc.on.doc", label: "Copy command") {
                 NSPasteboard.general.clearContents()

@@ -11,9 +11,7 @@ struct TranscriptStyle: Equatable {
   func px(_ value: CGFloat) -> CGFloat { (value * zoom).rounded() }
 
   func font(_ size: CGFloat, weight: NSFont.Weight = .regular, mono: Bool = false) -> NSFont {
-    mono
-      ? .monospacedSystemFont(ofSize: size * zoom, weight: weight)
-      : .systemFont(ofSize: size * zoom, weight: weight)
+    FontSettings.shared.nsFont(size * zoom, weight: weight, mono: mono)
   }
 }
 
@@ -87,7 +85,7 @@ struct TranscriptMenuItem {
       var attributes: [NSAttributedString.Key: Any] = [:]
       if let intent = run.inlinePresentationIntent {
         if intent.contains(.code) {
-          runFont = .monospacedSystemFont(ofSize: font.pointSize * 0.9, weight: .regular)
+          runFont = FontSettings.shared.nsFont(font.pointSize * 0.9, mono: true)
           attributes[.transcriptCode] = NSObject()
         }
         if intent.contains(.stronglyEmphasized) { runFont = NSFontManager.shared.convert(runFont, toHaveTrait: .boldFontMask) }
