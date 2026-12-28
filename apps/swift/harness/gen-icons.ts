@@ -215,6 +215,11 @@ for (const file of NodeFS.readdirSync(ICONS).toSorted()) {
   }
   outlines.push(fill ? `${name}|${stroke}|${fill}` : `${name}|${stroke}`);
 }
+// The app's own icon, drawn like Lucide's (components/UserExclamationIcon.tsx).
+const own = NodeFS.readFileSync(NodePath.join(WEB, "src/components/UserExclamationIcon.tsx"), "utf8");
+outlines.push(
+  `user-exclamation|${[...own.matchAll(/ d: "([^"]+)"/g)].map(([, d]) => normalize(d!)).join("")}`,
+);
 const nameOf = (component: unknown, label: string) => {
   const name = canonical.get(component);
   if (!name) throw new Error(`No outline for ${label}`);

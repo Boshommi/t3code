@@ -6,13 +6,15 @@ import Foundation
 public enum MarkdownBlock: Equatable, Sendable {
   case heading(level: Int, text: String)
   case paragraph(String)
-  /// `marker` is `•`, `1.`, or `[ ]` / `[x]` for a GFM task item.
-  case listItem(marker: String, indent: Int, text: String)
+  /// `marker` is `•`, `1.`, or `[ ]` / `[x]` for a GFM task item. `loose`: a blank line sits above it in its list.
+  case listItem(marker: String, indent: Int, text: String, loose: Bool = false)
   case quote(String)
   /// `language` is the fence info string's first word, lowercased, or empty.
   case code(language: String, text: String)
   case table(Table)
   case rule
+  /// A block other than an item's first paragraph, inside a list item `depth` lists deep.
+  indirect case nested(depth: Int, MarkdownBlock)
 
   public struct Table: Equatable, Sendable {
     public enum Alignment: Sendable { case leading, center, trailing }
@@ -33,6 +35,8 @@ public enum MarkdownBlock: Equatable, Sendable {
   public struct Checkpoint: Sendable {
     public let utf8Offset: Int
     public let blocks: [MarkdownBlock]
+    /// The columns where the open lists' item text starts.
+    var lists: [Int] = []
   }
 
   private struct Fence {
@@ -54,11 +58,19 @@ public enum MarkdownBlock: Equatable, Sendable {
     var fence: Fence?
     // A plain line right after a list item continues it (CommonMark laziness).
     var listOpen = false
+    var afterBlank = resume != nil
+    /// The columns where the open lists' item text starts, outermost first.
+    var lists = checkpoint.lists
+
+    func add(_ block: MarkdownBlock) { blocks.append(lists.isEmpty ? block : .nested(depth: lists.count, block)) }
+
+    /// Blocks starting left of an item's text are outside that item.
+    func leaveLists(_ indent: Int) { lists.removeLast(lists.count - lists.prefix { $0 <= indent }.count) }
 
     func flush() {
-      if !paragraph.isEmpty { blocks.append(.paragraph(paragraph.joined(separator: "\n"))) }
-      if !quote.isEmpty { blocks.append(.quote(quote.joined(separator: "\n"))) }
-      if let table { blocks.append(.table(table)) }
+      if !paragraph.isEmpty { add(.paragraph(paragraph.joined(separator: "\n"))) }
+      if !quote.isEmpty { add(.quote(quote.joined(separator: "\n"))) }
+      if let table { add(.table(table)) }
       paragraph = []
       quote = []
       table = nil
@@ -73,21 +85,25 @@ public enum MarkdownBlock: Equatable, Sendable {
       let next = lineEnd == source.endIndex ? nil : source.index(after: lineEnd)
       let trimmed = line.drop(while: { $0 == " " })
       let indent = line.count - trimmed.count
+      // After a blank line, a plain line belongs to the item it is indented under.
+      if fence == nil, !trimmed.isEmpty, !listOpen, paragraph.isEmpty, quote.isEmpty, table == nil { leaveLists(indent) }
 
+      defer { afterBlank = trimmed.isEmpty }
       if let open = fence {
         if closesFence(trimmed, open) {
-          blocks.append(.code(language: open.language, text: open.lines.joined(separator: "\n")))
+          add(.code(language: open.language, text: open.lines.joined(separator: "\n")))
           fence = nil
         } else {
           fence!.lines.append(line.dropFirst(min(open.indent, indent)))
         }
       } else if let opened = openFence(trimmed, indent: indent) {
         flush()
+        leaveLists(indent)
         fence = opened
       } else if trimmed.isEmpty {
         flush()
         if let next {
-          checkpoint = Checkpoint(utf8Offset: source.utf8.distance(from: source.startIndex, to: next), blocks: blocks)
+          checkpoint = Checkpoint(utf8Offset: source.utf8.distance(from: source.startIndex, to: next), blocks: blocks, lists: lists)
         }
       } else if table != nil, trimmed.contains("|") {
         table!.rows.append(fitted(cells(trimmed), to: table!.header.count))
@@ -98,25 +114,34 @@ public enum MarkdownBlock: Equatable, Sendable {
         flush()
         table = Table(alignments: alignments, header: cells(header), rows: [])
       } else if !paragraph.isEmpty, let level = setextLevel(trimmed) {
-        blocks.append(.heading(level: level, text: paragraph.joined(separator: "\n")))
+        add(.heading(level: level, text: paragraph.joined(separator: "\n")))
         paragraph = []
       } else if isRule(trimmed) {
         flush()
-        blocks.append(.rule)
+        leaveLists(indent)
+        add(.rule)
       } else if let level = heading(trimmed) {
         flush()
-        blocks.append(.heading(level: level, text: headingText(trimmed.dropFirst(level + 1))))
+        leaveLists(indent)
+        add(.heading(level: level, text: headingText(trimmed.dropFirst(level + 1))))
       } else if let (marker, text) = listItem(trimmed) {
         flush()
-        blocks.append(.listItem(marker: marker, indent: indent / 2, text: text))
+        leaveLists(indent)
+        let inList = if case .listItem = blocks.last { true } else { !lists.isEmpty }
+        blocks.append(.listItem(marker: marker, indent: lists.count, text: text, loose: afterBlank && inList))
+        let content = marker == "[x]" || marker == "[ ]" ? "- " : trimmed.prefix(while: { $0 != " " }) + " "
+        lists.append(indent + content.count)
         listOpen = true
       } else if trimmed.hasPrefix(">") {
-        if quote.isEmpty { flush() }
+        if quote.isEmpty {
+          flush()
+          leaveLists(indent)
+        }
         quote.append(trimmed.dropFirst().drop(while: { $0 == " " }))
       } else if !quote.isEmpty {
         quote.append(trimmed)
-      } else if listOpen, case .listItem(let marker, let level, let text) = blocks.last {
-        blocks[blocks.count - 1] = .listItem(marker: marker, indent: level, text: text + "\n" + trimmed)
+      } else if listOpen, case .listItem(let marker, let level, let text, let loose) = blocks.last {
+        blocks[blocks.count - 1] = .listItem(marker: marker, indent: level, text: text + "\n" + trimmed, loose: loose)
       } else {
         if table != nil { flush() }
         // CommonMark drops a paragraph line's leading spaces; kept, every
@@ -126,7 +151,7 @@ public enum MarkdownBlock: Equatable, Sendable {
       guard let next else { break }
       lineStart = next
     }
-    if let open = fence { blocks.append(.code(language: open.language, text: open.lines.joined(separator: "\n"))) }
+    if let open = fence { add(.code(language: open.language, text: open.lines.joined(separator: "\n"))) }
     flush()
     return (blocks, checkpoint)
   }

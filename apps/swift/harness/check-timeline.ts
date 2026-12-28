@@ -1,8 +1,10 @@
 // Checks the transcript's T3Core ports against the TypeScript they come from:
 // question answers, approval text, provider errors and links.
 import * as NodeFS from "node:fs";
+import * as NodeModule from "node:module";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
+import * as NodeURL from "node:url";
 import { runParity } from "./parity.ts";
 
 const runtime = new URL("../../../packages/client-runtime/src/", import.meta.url).href;
@@ -155,6 +157,76 @@ for (const text of [
     input: { text },
     expected: onePassword.definition.isReference(text),
   });
+
+// The web's modules import as Vite resolves them: "~/" and no file extensions.
+const web = new URL("../../web/src/", import.meta.url).href;
+NodeModule.registerHooks({
+  resolve(specifier, context, next) {
+    const base = specifier.startsWith("~/")
+      ? web + specifier.slice(2)
+      : specifier.startsWith(".") && context.parentURL?.startsWith(web)
+        ? new URL(specifier, context.parentURL).href
+        : null;
+    const found = ["", ".ts", ".tsx", "/index.ts"]
+      .map((ending) => `${base}${ending}`)
+      .find((url) => base && NodeFS.statSync(NodeURL.fileURLToPath(url), { throwIfNoEntry: false })?.isFile());
+    return next(found ?? specifier, context);
+  },
+});
+const { deriveTimelineEntriesFromVisibleTurnItems } = await import(`${web}session-logic.ts`);
+const { summarizeToolGroup, toolGroupSummaryKind } = await import(`${runtime}work-log/presentation.ts`);
+const { toolGroupSummaryIconName, workEntryIconName } = await import(`${runtime}work-log/entryIcon.ts`);
+const { DateTime } = await import(NodeURL.pathToFileURL(NodeModule.createRequire(`${runtime}index.ts`).resolve("effect")).href);
+
+const steps: any[] = [
+  { type: "command_execution", input: "vp test run", exitCode: 0 },
+  { type: "command_execution", input: "/bin/zsh -lc 'ls -la'", exitCode: 1 },
+  { type: "file_change", fileName: "src/a.ts", changes: [{ path: "/w/demo/src/a.ts", operation: "add" }] },
+  { type: "file_change", fileName: "src/a.ts", changes: [{ path: "/w/demo/src/a.ts" }, { path: "/w/demo/src/b.ts" }] },
+  { type: "file_search", pattern: "clamp", results: [] },
+  { type: "web_search", patterns: ["swift textkit"], results: [] },
+  { type: "dynamic_tool", toolName: "Read", input: { file_path: "/w/demo/package.json" }, output: "{}" },
+  { type: "dynamic_tool", toolName: "Grep", input: { pattern: "clamp", path: "src" }, output: "" },
+  { type: "dynamic_tool", toolName: "mcp__github__create_issue", input: { title: "x" }, output: null },
+  { type: "dynamic_tool", toolName: "preview_click", input: {}, output: null },
+  { type: "dynamic_tool", toolName: "device_open", input: {}, output: null },
+  { type: "reasoning", text: "Look at\n the module" },
+];
+/** The app draws these with their Lucide names, as TimelineToolActivityIcon does. */
+const lucide: Record<string, string> = { browser: "app-window", device: "smartphone" };
+const iconName = (name: string) => lucide[name] ?? name;
+const row = (step: any, index: number, status: string) => {
+  const at = DateTime.makeUnsafe(1_700_000_000_000 + index * 1000);
+  const ids = { id: `item-${index}`, threadId: "t", runId: "r", nodeId: null, providerThreadId: null, providerTurnId: null };
+  const item = {
+    ...ids, nativeItemRef: null, parentItemId: null, ordinal: index, title: null, startedAt: at, completedAt: status === "running" ? null : at,
+    updatedAt: at, status, ...step,
+  };
+  return { sourceThreadId: "t", sourceItemId: ids.id, threadId: "t", position: index, visibility: "local", item };
+};
+const groups = [
+  ...steps.flatMap((step) => ["running", "completed", "failed", "cancelled"].map((status) => [[step, status]])),
+  ...["failed", "cancelled"].flatMap((status) =>
+    steps.map((step) => [[{ ...step, toolNonExecutionKind: "declined" }, status]]),
+  ),
+  ...steps.map((step, index) => [step, steps[(index + 3) % steps.length], steps[(index + 7) % steps.length], step].map((each) => [each, "completed"])),
+  steps.map((step) => [step, "completed"]),
+];
+for (const group of groups) {
+  const rows = group.map(([step, status], index) => row(step, index, status as string));
+  const entries = deriveTimelineEntriesFromVisibleTurnItems({ visibleTurnItems: rows, optimisticMessages: [] })
+    .filter((entry: any) => entry.kind === "work")
+    .map((entry: any) => entry.entry);
+  cases.push({
+    kind: "work",
+    input: { items: rows.map(({ item }) => item) },
+    expected: {
+      icons: entries.map((entry: any) => iconName(workEntryIconName(entry))),
+      summary: summarizeToolGroup(entries).summary,
+      summaryIcon: iconName(toolGroupSummaryIconName(toolGroupSummaryKind(entries))),
+    },
+  });
+}
 
 const file = NodePath.join(
   NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "t3-timeline-")),

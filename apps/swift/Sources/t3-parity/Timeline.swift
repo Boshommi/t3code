@@ -22,6 +22,12 @@ func timelineAnswer(_ test: JSON) -> JSON {
   case "failure":
     let failure = TimelineNotice.failure(input) { _ in nil }
     return ["title": .string(failure.title), "message": .string(failure.message)]
+  case "work":
+    let entries = (input["items"]?.array ?? []).map { WorkEntry($0, cwd: nil) }
+    return [
+      "icons": .array(entries.map { .string($0.icon) }), "summary": .string(WorkEntry.summary(entries)),
+      "summaryIcon": .string(WorkEntry.summaryIcon(entries)),
+    ]
   case "secret":
     return .bool(AnswerSecretSource.isReference(input["text"]?.string ?? ""))
   case "threadLink":

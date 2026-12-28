@@ -29,6 +29,7 @@ public struct ThreadDetailsState: Equatable, Sendable {
     public let unresponsive: Bool
     /// The run already ended; the Stop targeted its background work.
     public let background: Bool
+    public let requestedAt: Double?
   }
 
   /// `runs` (statuses only) and `subagents`, for `SubagentOverview`.
@@ -173,7 +174,10 @@ public struct ThreadDetailsState: Equatable, Sendable {
     }
     guard let request else { return nil }
     let unresponsive = request["unresponsiveAt"].map { !$0.isNull } == true
-    return active == nil && !unresponsive ? nil : Stop(runId: runId, unresponsive: unresponsive, background: active == nil)
+    guard active != nil || unresponsive else { return nil }
+    return Stop(
+      runId: runId, unresponsive: unresponsive, background: active == nil,
+      requestedAt: (request["startedAt"]?.string ?? request["updatedAt"]?.string).flatMap(Sidebar.parse))
   }
 }
 

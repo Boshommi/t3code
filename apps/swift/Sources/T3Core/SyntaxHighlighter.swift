@@ -8,6 +8,7 @@ import Foundation
 public enum SyntaxHighlighter {
   public enum Kind: CaseIterable, Sendable {
     case plain, keyword, string, comment, number, type, function, property, tag, variable, added, removed, meta
+    case punctuation, `operator`
   }
 
   /// Consecutive spans covering the whole code, by UTF-8 end offset.
@@ -51,6 +52,10 @@ public enum SyntaxHighlighter {
     var stringKeys = false
     /// `key:` at the start of a line is a key (YAML).
     var lineKeys = false
+    /// Built-in types, spelled in lower case.
+    var types: Set<String> = []
+    /// Other names have the variable color.
+    var names = false
 
     static func named(_ language: String) -> Grammar? {
       switch language {
@@ -67,7 +72,7 @@ public enum SyntaxHighlighter {
           ),
           constants: ["true", "false", "null", "undefined", "NaN", "Infinity"],
           quotes: [UInt8(ascii: "\""), UInt8(ascii: "'"), UInt8(ascii: "`")], multilineQuotes: [UInt8(ascii: "`")],
-          attributes: true)
+          attributes: true, types: words("any bigint boolean never number object string symbol unknown void"), names: true)
       case "py", "python", "python3":
         return Grammar(
           keywords: words(
@@ -202,7 +207,7 @@ public enum SyntaxHighlighter {
           identifier()
         } else {
           index += 1
-          emit(.plain, to: index)
+          emit(punctuation.contains(byte) ? .punctuation : byte > space && byte < 0x7F ? .operator : .plain, to: index)
         }
       }
     }
@@ -223,10 +228,16 @@ public enum SyntaxHighlighter {
         kind = .plain
       } else if at(index) == openParen {
         kind = .function
-      } else if isUpper(bytes[start]) {
+      } else if isUpper(bytes[start]) || grammar.types.contains(word) {
         kind = .type
       } else {
-        kind = .plain
+        let role = grammar.names ? parameter(from: start) : nil
+        emit(role != nil || !grammar.names ? .plain : .variable, to: index)
+        if role == .typed {
+          index += at(index) == colon ? 1 : 2
+          emit(.operator, to: index)
+        }
+        return
       }
       emit(kind, to: index)
     }
@@ -256,6 +267,21 @@ public enum SyntaxHighlighter {
         if at(next) == colon { kind = .property }
       }
       emit(kind, to: index)
+    }
+
+    private enum Parameter { case typed, bare }
+
+    /// Whether the name that starts at `start` and ends here is a parameter: `(name: T`, `(name?: T` or `(name) =>`.
+    private func parameter(from start: Int) -> Parameter? {
+      var before = start - 1
+      while before >= 0, isSpace(bytes[before]) { before -= 1 }
+      guard before >= 0, bytes[before] == UInt8(ascii: "(") || bytes[before] == UInt8(ascii: ",") else { return nil }
+      if at(index) == colon || (at(index) == UInt8(ascii: "?") && at(index + 1) == colon) { return .typed }
+      var after = index
+      guard at(after) == UInt8(ascii: ")") else { return nil }
+      after += 1
+      while isSpace(at(after)) { after += 1 }
+      return at(after) == equals && at(after + 1) == UInt8(ascii: ">") ? .bare : nil
     }
 
     mutating func variable() {
@@ -344,10 +370,10 @@ public enum SyntaxHighlighter {
 
     mutating func tag() {
       index += 1
-      emit(.plain, to: index)
+      emit(.punctuation, to: index)
       if at(index) == slash || at(index) == bang || at(index) == question {
         index += 1
-        emit(.plain, to: index)
+        emit(.punctuation, to: index)
       }
       while isIdentifier(at(index)) || at(index) == dash || at(index) == colon || at(index) == dot { index += 1 }
       emit(.tag, to: index)
@@ -361,11 +387,11 @@ public enum SyntaxHighlighter {
           emit(.property, to: index)
         } else {
           index += 1
-          emit(.plain, to: index)
+          emit(.punctuation, to: index)
         }
       }
       index = min(index + 1, bytes.count)
-      emit(.plain, to: index)
+      emit(.punctuation, to: index)
     }
 
     // MARK: CSS
@@ -390,7 +416,7 @@ public enum SyntaxHighlighter {
         } else if byte == openBrace || byte == closeBrace {
           depth = max(0, depth + (byte == openBrace ? 1 : -1))
           index += 1
-          emit(.plain, to: index)
+          emit(.punctuation, to: index)
         } else if isDigit(byte) || (byte == hash && depth > 0) {
           index += 1
           while isIdentifier(at(index)) || at(index) == dot || at(index) == percent { index += 1 }
@@ -412,7 +438,7 @@ public enum SyntaxHighlighter {
           emit(kind, to: index)
         } else {
           index += 1
-          emit(.plain, to: index)
+          emit(byte > space ? .punctuation : .plain, to: index)
         }
       }
     }
@@ -427,6 +453,8 @@ private let openParen = UInt8(ascii: "("), openBrace = UInt8(ascii: "{"), closeB
 private let lessThan = UInt8(ascii: "<"), greaterThan = UInt8(ascii: ">")
 private let slash = UInt8(ascii: "/"), bang = UInt8(ascii: "!"), question = UInt8(ascii: "?")
 private let ampersand = UInt8(ascii: "&"), semicolon = UInt8(ascii: ";"), percent = UInt8(ascii: "%")
+
+private let punctuation = Set("()[]{},;:.\"'`".utf8)
 
 private func isSpace(_ byte: UInt8) -> Bool { byte == space || byte == tab }
 private func isDigit(_ byte: UInt8) -> Bool { byte >= 48 && byte <= 57 }

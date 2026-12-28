@@ -15,7 +15,13 @@ public struct ApprovalRequest: Equatable, Sendable {
   public struct PushHooks: Equatable, Sendable {
     public let branch: String
     public let files: [String]
-    public let commands: [String]
+    /// The hooks Git's configuration defines.
+    public let commands: [Hook]
+
+    public struct Hook: Equatable, Sendable {
+      public let name: String
+      public let command: String
+    }
   }
 
   public let kind: String
@@ -37,7 +43,7 @@ public struct ApprovalRequest: Equatable, Sendable {
       guard hooks.object != nil else { return nil }
       return PushHooks(
         branch: hooks["branch"]?.string ?? "", files: hooks["files"]?.array?.compactMap(\.string) ?? [],
-        commands: hooks["commands"]?.array?.map { "\($0["name"]?.string ?? ""): \($0["command"]?.string ?? "")" } ?? [])
+        commands: hooks["commands"]?.array?.map { .init(name: $0["name"]?.string ?? "", command: $0["command"]?.string ?? "") } ?? [])
     }
     let offered = (item["options"]?.array ?? []).compactMap { option -> Option? in
       guard let decision = option["decision"]?.string else { return nil }
@@ -55,16 +61,14 @@ public struct ApprovalRequest: Equatable, Sendable {
   ]
 
   public var title: String {
-    if pushHooks != nil { return "Run this repository's push hooks?" }
-    let label =
-      switch kind {
-      case "command": "Command approval"
-      case "file-change": "File change approval"
-      case "file-read": "File read approval"
-      case "mcp-elicitation": "App access approval"
-      default: "App permission approval"
-      }
-    return appName.map { "\(label) · \($0)" } ?? label
+    if pushHooks != nil { return "Push hooks approval" }
+    return switch kind {
+    case "command": "Command approval"
+    case "file-change": "File change approval"
+    case "file-read": "File read approval"
+    case "mcp-elicitation": "App access approval"
+    default: "App permission approval"
+    }
   }
 
   public var overrideExplanation: String? {

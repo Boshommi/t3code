@@ -197,6 +197,16 @@ extension CSSColor {
     gamutMapped(solveLightness(CSSColor(hex: hex).oklch, against: surfaces, minimum: minimum, lighter: dark))
   }
 
+  /// `contextChipVariables`: an accent made darker or lighter, whichever has more room, until it reads on every surface.
+  public static func solved(
+    oklch l: Double, _ c: Double, _ h: Double, against surfaces: [CSSColor], minimum: Double
+  ) -> CSSColor {
+    let least = { (color: CSSColor) in surfaces.map { color.contrast(with: $0) }.min() ?? .infinity }
+    let (black, white) = (least(CSSColor(hex: 0)), least(CSSColor(hex: 0xFFFFFF)))
+    return gamutMapped(
+      solveLightness((l, c, h), against: surfaces, minimum: min(minimum, max(black, white)), lighter: white > black))
+  }
+
   /// `solveOklchLightness`: moves only the lightness until the color reads on every surface.
   static func solveLightness(
     _ base: (l: Double, c: Double, h: Double), against surfaces: [CSSColor], minimum: Double, lighter: Bool
