@@ -83,7 +83,8 @@ struct SidebarView: View {
   @AppStorage("sidebar.toggledGroups") private var toggledGroups = ""
   @AppStorage("sidebar.excludedEnvironments") private var excludedEnvironments = ""
   @State private var showingArchived = false
-  @State private var showingPullRequests = false
+  /// `T3_OPEN_PULL_REQUESTS=1` opens the list at launch, for scripted checks.
+  @State private var showingPullRequests = Debug.environment["T3_OPEN_PULL_REQUESTS"] != nil
   @State private var hoverCard = ThreadHoverCard()
 
   private var source: SidebarSource { SidebarSource(raw: sourceRaw) }

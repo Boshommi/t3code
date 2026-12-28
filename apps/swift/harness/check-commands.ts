@@ -41,6 +41,11 @@ import {
   PullRequestThreadResolutionInput,
   PullRequestUpdateInput,
 } from "@t3tools/contracts/pullRequest";
+import {
+  OrchestrationGetFullThreadDiffInput,
+  OrchestrationGetTurnDiffInput,
+} from "@t3tools/contracts/checkpointDiff";
+import { GitRunStackedActionInput } from "@t3tools/contracts/git";
 import { ReviewBranchCommitsInput, ReviewDiffPreviewInput } from "@t3tools/contracts/review";
 const inputs: Record<string, Schema.Top> = {
   "pullRequests.list": PullRequestListInput,
@@ -71,6 +76,9 @@ const inputs: Record<string, Schema.Top> = {
   "pullRequests.artifacts": PullRequestArtifactsInput,
   "pullRequests.invalidate": PullRequestInvalidateInput,
   "review.getDiffPreview": ReviewDiffPreviewInput,
+  "git.runStackedAction": GitRunStackedActionInput,
+  "orchestration.getTurnDiff": OrchestrationGetTurnDiffInput,
+  "orchestration.getFullThreadDiff": OrchestrationGetFullThreadDiffInput,
   "review.getBranchCommits": ReviewBranchCommitsInput,
 };
 const payloads = runParity("pr-payloads");

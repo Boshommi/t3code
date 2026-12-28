@@ -226,7 +226,7 @@ public struct PullRequestRef: Hashable, Identifiable, Sendable {
       ("pullRequests.runAction", ref.action("disable-auto-merge", stack: (3, []))),
     ] + ["ready", "draft", "close", "reopen", "delete-branch", "revert", "approve-workflows"].map {
       ("pullRequests.runAction", ref.action($0))
-    } + ReviewDiffPayload.catalog
+    } + ReviewDiffPayload.catalog + GitPayload.catalog
   }
 }
 

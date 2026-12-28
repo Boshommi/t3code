@@ -39,6 +39,9 @@ final class SourceControlModel {
   var running = false
   var error: String?
 
+  /// False once the session is known to lack source control access.
+  private(set) var canWrite = true
+
   @ObservationIgnored private let connection: RpcConnection
   @ObservationIgnored let cwd: String
   @ObservationIgnored private let threadId: String?
@@ -98,6 +101,10 @@ final class SourceControlModel {
     }
   }
 
+  func loadAccess() async {
+    canWrite = SessionGrant.allows(try? await connection.get("/api/auth/session"), SessionGrant.sourceControlWrite)
+  }
+
   var branches: [String] = []
 
   func loadBranches() async {
@@ -149,34 +156,47 @@ final class SourceControlModel {
     }
   }
 
+  /// Set while a push runs: ends it, on the server too.
+  private(set) var stop: (() -> Void)?
+
   /// commit, push, create_pr, commit_push, commit_push_pr. True when the action finished without an error.
   @discardableResult func run(_ action: String, message: String?) async -> Bool {
+    guard !running else { return false }
+    let task = Task { await perform(action, message: message) }
+    if GitPayload.canStop(action) { stop = { task.cancel() } }
+    defer { stop = nil }
+    return await task.value
+  }
+
+  private func perform(_ action: String, message: String?) async -> Bool {
+    var finished = false
     running = true
     progress = []
     error = nil
     defer { running = false }
-    var input: [String: JSON] = [
-      "actionId": .string(UUID().uuidString.lowercased()), "cwd": .string(cwd), "action": .string(action),
-    ]
-    if let message, !message.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-      input["commitMessage"] = .string(message.trimmingCharacters(in: .whitespacesAndNewlines))
-    }
-    if let threadId { input["threadId"] = .string(threadId) }
-    if let projectId { input["projectId"] = .string(projectId) }
+    let input = GitPayload.stackedAction(
+      action, id: UUID().uuidString.lowercased(), cwd: cwd, message: message, threadId: threadId, projectId: projectId)
     do {
-      for try await events in connection.stream("git.runStackedAction", payload: .object(input)) {
+      for try await events in connection.stream("git.runStackedAction", payload: input) {
         for event in events {
           switch event["kind"]?.string {
           case "phase_started": progress.append("→ \(event["phase"]?.string ?? "")")
           case "hook_output": progress.append(event["text"]?.string ?? "")
-          case "action_finished": progress.append("Done")
+          case "action_finished":
+            finished = true
+            progress.append("Done")
           case "action_failed": error = event["message"]?.string ?? "Failed"
           default: break
           }
         }
       }
     } catch {
-      self.error = "\(error)"
+      if !Task.isCancelled { self.error = "\(error)" }
+    }
+    // A cancelled stream just ends.
+    if Task.isCancelled, !finished {
+      progress.append("Stopped")
+      return false
     }
     return error == nil
   }
@@ -193,6 +213,7 @@ struct SourceControlView: View {
   @State private var linkURL = ""
   @State private var linkError: String?
   @State private var reviewing: PullRequestRef?
+  @State private var diff: DiffTarget?
 
   /// The review view for a pull request URL on this thread's project.
   private func review(_ url: String) -> some View {
@@ -208,7 +229,7 @@ struct SourceControlView: View {
     VStack(alignment: .leading, spacing: Zoom.px(10)) {
       if !model.isRepo {
         Text("This folder is not a git repository.").foregroundStyle(.secondary)
-        Button("Initialize repository") { Task { await model.initialize() } }
+        Button("Initialize repository") { Task { await model.initialize() } }.disabled(!model.canWrite)
       } else {
         HStack {
           Menu {
@@ -222,12 +243,13 @@ struct SourceControlView: View {
           }
           .menuStyle(.borderlessButton)
           .fixedSize()
+          .disabled(!model.canWrite)
           .task { await model.loadBranches() }
           Spacer()
           if model.hasUpstream {
             Text("↑\(model.ahead) ↓\(model.behind)").monospacedDigit().foregroundStyle(.secondary)
           }
-          Button("Pull") { Task { await model.pull() } }.disabled(model.running || model.behind == 0)
+          Button("Pull") { Task { await model.pull() } }.disabled(model.running || model.behind == 0 || !model.canWrite)
         }
         if let pr = model.pr {
           HStack {
@@ -251,17 +273,30 @@ struct SourceControlView: View {
         Button("Link pull request…") { linking = true }.buttonStyle(.borderless).font(.ui(.caption))
         if let linkError { Text(linkError).font(.ui(.caption)).foregroundStyle(.red) }
         Divider()
-        Text(model.files.isEmpty ? "No uncommitted changes" : "\(model.files.count) changed files")
-          .font(.ui(.subheadline))
+        HStack {
+          Text(model.files.isEmpty ? "No uncommitted changes" : "\(model.files.count) changed files")
+            .font(.ui(.subheadline))
+          Spacer()
+          if model.ahead > 0 {
+            Button("Review \(model.ahead) local commit\(model.ahead == 1 ? "" : "s")") { diff = DiffTarget(scope: .branch) }
+              .help("Show this branch's commits in the diff")
+          }
+          if !model.files.isEmpty { Button("Review changes") { diff = DiffTarget(scope: .unstaged) } }
+        }
+        .buttonStyle(.borderless).font(.ui(.caption))
         ScrollView {
           VStack(alignment: .leading, spacing: 2) {
             ForEach(model.files) { file in
-              HStack {
-                Text(file.path).font(.ui(.caption).monospaced()).lineLimit(1).truncationMode(.middle)
-                Spacer()
-                Text("+\(file.insertions)").foregroundStyle(.green).font(.ui(.caption))
-                Text("−\(file.deletions)").foregroundStyle(.red).font(.ui(.caption))
+              Button { diff = DiffTarget(scope: .unstaged, path: file.path) } label: {
+                HStack {
+                  Text(file.path).font(.ui(.caption).monospaced()).lineLimit(1).truncationMode(.middle)
+                  Spacer()
+                  Text("+\(file.insertions)").foregroundStyle(.green).font(.ui(.caption))
+                  Text("−\(file.deletions)").foregroundStyle(.red).font(.ui(.caption))
+                }
+                .contentShape(Rectangle())
               }
+              .buttonStyle(.plain).help("Show \(file.path) in the diff")
             }
           }
         }
@@ -273,13 +308,21 @@ struct SourceControlView: View {
           Button("Commit & push") { commit("commit_push") }.disabled(model.files.isEmpty)
           Button("Commit, push & PR") { commit("commit_push_pr") }.disabled(model.files.isEmpty)
         }
-        .disabled(model.running)
+        .disabled(model.running || !model.canWrite)
         HStack {
           Button("Push") { Task { await model.run("push", message: nil) } }.disabled(model.ahead == 0 && model.hasUpstream)
           Button("Create PR") { Task { await model.run("create_pr", message: nil) } }.disabled(model.pr != nil)
-          if model.running { ProgressView().controlSize(.small) }
         }
-        .disabled(model.running)
+        .disabled(model.running || !model.canWrite)
+        if model.running {
+          HStack {
+            ProgressView().controlSize(.small)
+            if let stop = model.stop { Button("Stop push", action: stop) }
+          }
+        }
+        if !model.canWrite {
+          Text("This session cannot change source control.").font(.ui(.caption)).foregroundStyle(.secondary)
+        }
         if !model.progress.isEmpty {
           Text(model.progress.suffix(6).joined(separator: "\n")).font(.ui(.caption).monospaced()).foregroundStyle(.secondary)
         }
@@ -288,6 +331,10 @@ struct SourceControlView: View {
     }
     .padding(Zoom.px(12))
     .frame(width: Zoom.px(460))
+    .task { await model.loadAccess() }
+    .sheet(item: $diff) { target in
+      ThreadDiffView(thread: thread, cwd: model.cwd, target: target) { diff = nil }
+    }
     .sheet(item: $reviewing) { reviewing in
       PullRequestDetailView(ref: reviewing, connection: thread.connection, environment: thread.capabilities) { self.reviewing = nil }
     }

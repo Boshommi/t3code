@@ -5,6 +5,7 @@ import * as NodeFS from "node:fs";
 import * as NodeModule from "node:module";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
+import * as DateTime from "effect/DateTime";
 import { canPerformPullRequestAction } from "@t3tools/client-runtime/pull-request-actions";
 import { parsePullRequestQuery } from "@t3tools/client-runtime/pull-request-query";
 import { pullRequestReactionTooltip } from "@t3tools/client-runtime/pull-request-reactions";
@@ -14,6 +15,7 @@ import {
   detectPullRequestComposerTrigger,
   insertPullRequestCompletion,
 } from "@t3tools/shared/pullRequestComposerTrigger";
+import { runParity } from "./parity.ts";
 
 // The Markdown parser is a WebAssembly package none of these rules call, so it is stubbed out.
 const markdownStub = `data:text/javascript,${encodeURIComponent(
@@ -414,16 +416,49 @@ for (const ranged of [true, false]) {
   );
 }
 
+const { deriveThreadCheckpointSummaries, findLatestTurnChangingFile } = await import(
+  "@t3tools/client-runtime/state/thread-checkpoints" as string
+);
+const linkPaths = ["a.ts", "src/a.ts", "lib/a.ts", "src/b.ts", "b.ts"];
+for (let index = 0; index < 1000; index += 1) {
+  const checkpoints = Array.from({ length: Math.floor(random() * 4) }, (_, turn) => ({
+    id: `checkpoint-${turn}`,
+    scopeId: "scope",
+    runId: random() < 0.1 ? null : `run-${turn}`,
+    appRunOrdinal: random() < 0.1 ? null : turn + 1,
+    status: pick(["ready", "ready", "ready", "stale"]),
+    files: linkPaths.filter(() => random() < 0.3).map((path) => ({ path, kind: "modified" })),
+    ...(random() < 0.15 ? { filesTotal: { count: 900, additions: 1, deletions: 1 } } : {}),
+    capturedAt: DateTime.makeUnsafe(0),
+  }));
+  const path = pick([...linkPaths, "./a.ts", "././src/a.ts", "gone.ts", ".."]);
+  const turn = findLatestTurnChangingFile(
+    deriveThreadCheckpointSummaries({ checkpoints, messages: [] }),
+    path,
+  );
+  add(
+    { kind: "link-turn", path, checkpoints: checkpoints.map(({ capturedAt: _, ...rest }) => rest) },
+    turn && { id: turn.summary.checkpointId, path: turn.path },
+  );
+}
+for (const [href, path] of [
+  ["src/a.ts:12", "src/a.ts"],
+  ["a.ts:12:4", "a.ts"],
+  ["./src/a.ts#L3-L9", "./src/a.ts"],
+  ["/repo/src/my%20file.ts:3", "src/my file.ts"],
+  ["file:///repo/src/a.ts", "src/a.ts"],
+  ["/elsewhere/a.ts", null],
+  ["/repository/a.ts", null],
+  ["https://example.com/a.ts", null],
+  ["mailto:a@example.com", null],
+  ["#section", null],
+])
+  add({ kind: "link-path", href }, path);
+
 const directory = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "t3-pr-logic-"));
 const file = NodePath.join(directory, "cases.json");
 NodeFS.writeFileSync(file, JSON.stringify(cases.map((entry) => entry.input)));
-const actual = JSON.parse(
-  NodeChildProcess.execFileSync(
-    new URL("../.build/debug/t3-parity", import.meta.url).pathname,
-    ["pr-logic", file],
-    { encoding: "utf8", maxBuffer: 64 * 1024 * 1024 },
-  ),
-);
+const actual = runParity("pr-logic", file);
 NodeFS.rmSync(directory, { recursive: true });
 const canonical = (value: any): any =>
   Array.isArray(value)

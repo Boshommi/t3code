@@ -1528,25 +1528,23 @@ final class ThreadModel {
     var description: String { "This turn's checkpoint is not available." }
   }
 
-  func diff(checkpointId: String?) async throws -> String {
+  func diff(checkpointId: String?, ignoreWhitespace: Bool) async throws -> JSON {
     if let checkpointId {
       guard let checkpoint = checkpoints[checkpointId] else {
         throw CheckpointUnavailable()
       }
-      let result = try await connection.call(
+      return try await connection.call(
         "orchestration.getTurnDiff",
-        payload: [
-          "threadId": .string(threadId),
-          "fromTurnCount": .number(Double(max(0, checkpoint.turnCount - 1))),
-          "toTurnCount": .number(Double(checkpoint.turnCount)),
-        ])
-      return result["diff"]?.string ?? ""
+        payload: GitPayload.turnDiff(threadId: threadId, turnCount: checkpoint.turnCount, ignoreWhitespace: ignoreWhitespace))
     }
     let latest = checkpoints.values.map(\.turnCount).max() ?? 0
-    let result = try await connection.call(
+    return try await connection.call(
       "orchestration.getFullThreadDiff",
-      payload: ["threadId": .string(threadId), "toTurnCount": .number(Double(latest))])
-    return result["diff"]?.string ?? ""
+      payload: GitPayload.threadDiff(threadId: threadId, turnCount: latest, ignoreWhitespace: ignoreWhitespace))
+  }
+
+  func latestTurn(changing path: String) -> (checkpointId: String, path: String)? {
+    DiffLink.latestTurn(changing: path, in: state.projection?["checkpoints"]?.array ?? [])
   }
 
   /// One command row's output (state/commandOutput.ts `applyCommandOutputFrame`).

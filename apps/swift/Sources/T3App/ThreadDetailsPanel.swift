@@ -85,7 +85,7 @@ struct ThreadDetailsPanel: View {
             .font(.scaled(12, design: .monospaced))
           }
         })
-        .disabled(thread.checkpoints.isEmpty)
+        .disabled(context.cwd == nil && thread.checkpoints.isEmpty)
         if let chats = context.sideChats {
           DetailsRow(icon: "bubble.left.and.bubble.right", title: "Side chats") { showingSide = true } trailing: {
             if !chats.isEmpty { Text("\(chats.count)").foregroundStyle(Theme.mutedForeground) }

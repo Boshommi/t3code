@@ -163,7 +163,7 @@ struct ThreadView: View {
   private var detailsPanel: some View {
     ThreadDetailsPanel(
       thread: model, context: context, sourceControl: sourceControl, openThread: openThread,
-      openChanges: { diffTarget = DiffTarget(checkpointId: nil, title: "All changes in this thread") }
+      openChanges: { diffTarget = DiffTarget() }
     )
   }
 
@@ -222,7 +222,11 @@ struct ThreadView: View {
             : TranscriptDocument.Find(),
           connection: connection, prompts: prompts, jump: jump(to:), onFollowing: { following = $0 },
           citeSource: context.environmentId.isEmpty ? nil : (context.environmentId, model.threadId),
-          onCite: { citation in NotificationCenter.default.post(name: .composerCite, object: nil, userInfo: ["citation": citation]) }
+          onCite: { citation in NotificationCenter.default.post(name: .composerCite, object: nil, userInfo: ["citation": citation]) },
+          linkMenu: { href in
+            guard let path = DiffLink.path(href, cwd: context.cwd), let turn = model.latestTurn(changing: path) else { return [] }
+            return [TranscriptMenuItem(title: "Open Diff") { diffTarget = DiffTarget(scope: .turn(checkpointId: turn.checkpointId), path: turn.path) }]
+          }
         ) {
           Task {
             // Everything loaded is already on screen: page in older history.
@@ -305,11 +309,16 @@ struct ThreadView: View {
       if Debug.environment["T3_OPEN_DIFF"] == "latest", diffTarget == nil,
         let latest = model.checkpoints.max(by: { $0.value.turnCount < $1.value.turnCount })
       {
-        diffTarget = DiffTarget(checkpointId: latest.key, title: "Turn \(latest.value.turnCount) changes")
+        diffTarget = DiffTarget(scope: .turn(checkpointId: latest.key))
       }
     }
+    .task(id: context.cwd) {
+      // `T3_OPEN_DIFF=branch|unstaged` opens those scopes once the thread's folder is known.
+      let scopes: [String: DiffScope] = ["branch": .branch, "unstaged": .unstaged]
+      if let scope = Debug.environment["T3_OPEN_DIFF"].flatMap({ scopes[$0] }), context.cwd != nil { diffTarget = DiffTarget(scope: scope) }
+    }
     .sheet(item: $diffTarget) { target in
-      DiffView(thread: model, target: target) { diffTarget = nil }
+      ThreadDiffView(thread: model, cwd: context.cwd, target: target) { diffTarget = nil }
     }
     // ChatOverlayHosts.tsx `RevertConfirmHost`. File restore needs an isolated
     // worktree, so the web's "Revert files too" is offered only there.
@@ -393,8 +402,8 @@ struct ThreadView: View {
         if diffTarget != nil {
           diffTarget = nil
         } else {
-          guard !model.checkpoints.isEmpty else { return false }
-          diffTarget = DiffTarget(checkpointId: nil, title: "All changes in this thread")
+          guard context.cwd != nil || !model.checkpoints.isEmpty else { return false }
+          diffTarget = DiffTarget()
         }
         return true
       },
@@ -481,7 +490,7 @@ struct ThreadView: View {
       })
     }
     if let checkpointId = row.checkpointId {
-      let open = { diffTarget = DiffTarget(checkpointId: checkpointId, title: row.title) }
+      let open = { diffTarget = DiffTarget(scope: .turn(checkpointId: checkpointId)) }
       return [.init(
         id: row.id, version: version, body: .text { $0.notice(title: row.title, body: row.body, open: open) },
         menu: [TranscriptMenuItem(title: "Show Changes", run: open)])]
@@ -630,110 +639,6 @@ struct PanelToggle: View {
     .buttonStyle(.plain)
     .accessibilityAddTraits(on ? .isSelected : [])
     .onHover { hovering = $0 }
-  }
-}
-
-struct DiffTarget: Identifiable {
-  let checkpointId: String?
-  let title: String
-  var id: String { checkpointId ?? "thread" }
-}
-
-struct DiffView: View {
-  let thread: ThreadModel
-  let target: DiffTarget
-  let close: () -> Void
-  @State private var files: [DiffFile]?
-  @State private var error: String?
-
-  var body: some View {
-    VStack(spacing: 0) {
-      HStack {
-        Text(target.title).font(.ui(.headline))
-        if let files {
-          Text("\(files.count) file\(files.count == 1 ? "" : "s") · +\(files.reduce(0) { $0 + $1.additions }) −\(files.reduce(0) { $0 + $1.deletions })")
-            .foregroundStyle(.secondary)
-        }
-        Spacer()
-        Button("Done", action: close).keyboardShortcut(.cancelAction)
-      }
-      .padding()
-      Divider()
-      if let error {
-        Text(error).foregroundStyle(.red).padding()
-      } else if let files {
-        DiffFilesView(files: files)
-      } else {
-        ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
-      }
-    }
-    .frame(minWidth: Zoom.px(760), minHeight: Zoom.px(520))
-    .shortcutHandlers([
-      "diff.toggle": {
-        close()
-        return true
-      }
-    ])
-    .task {
-      do {
-        files = await DiffFile.parsed(try await thread.diff(checkpointId: target.checkpointId))
-      } catch {
-        self.error = "Could not load the diff: \(error)"
-      }
-    }
-  }
-}
-
-/// Parsed unified diff, one pinned header per file.
-struct DiffFilesView: View {
-  let files: [DiffFile]
-
-  var body: some View {
-    if files.isEmpty {
-      ContentUnavailableView("No changes", systemImage: "checkmark.circle")
-    } else {
-      ScrollView {
-        LazyVStack(alignment: .leading, spacing: 0, pinnedViews: .sectionHeaders) {
-          ForEach(files) { file in
-            Section {
-              ForEach(file.lines) { line in DiffLineView(line: line) }
-            } header: {
-              HStack {
-                Text(file.path).font(.ui(.callout).monospaced().bold())
-                Text("+\(file.additions)").foregroundStyle(.green)
-                Text("−\(file.deletions)").foregroundStyle(.red)
-                Spacer()
-              }
-              .padding(.horizontal, Zoom.px(12)).padding(.vertical, Zoom.px(6))
-              .background(.bar)
-            }
-          }
-        }
-      }
-    }
-  }
-}
-
-struct DiffLineView: View {
-  let line: DiffFile.Line
-
-  var body: some View {
-    Text(line.text.isEmpty ? " " : line.text)
-      .font(.scaled(12, design: .monospaced))
-      .foregroundStyle(line.kind == .hunk ? Color.blue : Color.primary)
-      .padding(.horizontal, Zoom.px(12))
-      .frame(maxWidth: .infinity, alignment: .leading)
-      .background(background)
-      .textSelection(.enabled)
-  }
-
-  private var background: Color {
-    switch line.kind {
-    case .added: .green.opacity(0.14)
-    case .removed: .red.opacity(0.14)
-    case .hunk: .blue.opacity(0.06)
-    default: .clear
-    }
   }
 }
 

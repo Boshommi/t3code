@@ -52,6 +52,10 @@ func pullRequestLogicCase(_ input: JSON) -> JSON {
       PullRequestRows.sorted(groups, by: input["sort"]?.string ?? "", searching: false).map { group in
         ["key": .string(group.id), "numbers": .array(group.entries.map { $0["number"] ?? .null })]
       })
+  case "link-turn":
+    guard let turn = DiffLink.latestTurn(changing: input["path"]?.string ?? "", in: input["checkpoints"]?.array ?? []) else { return .null }
+    return ["id": .string(turn.checkpointId), "path": .string(turn.path)]
+  case "link-path": return optional(DiffLink.path(input["href"]?.string ?? "", cwd: "/repo"))
   case "anchor":
     let file = ReviewDiffFile.parse(input["patch"]?.string ?? "").first
     return .array(

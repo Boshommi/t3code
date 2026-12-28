@@ -69,6 +69,8 @@ struct TranscriptDocument: NSViewRepresentable {
   /// Where a citation of this transcript points, and what takes it (the composer).
   var citeSource: (environmentId: String, threadId: String)?
   var onCite: (AssistantCitation) -> Void = { _ in }
+  /// Context menu items for the link under the pointer.
+  var linkMenu: (String) -> [TranscriptMenuItem] = { _ in [] }
   /// The reader neared the top while a loader segment is present.
   let reachedTop: () -> Void
 
@@ -119,6 +121,7 @@ struct TranscriptDocument: NSViewRepresentable {
     private var onFollowing: (Bool) -> Void = { _ in }
     private var citeSource: (environmentId: String, threadId: String)?
     private var onCite: (AssistantCitation) -> Void = { _ in }
+    private var linkMenu: (String) -> [TranscriptMenuItem] = { _ in [] }
     private let citeButton = NSHostingView(rootView: CiteButton(action: {}))
     private var pendingCitation: AssistantCitation?
     /// Set while this coordinator moves content, so the bounds observer does
@@ -189,6 +192,7 @@ struct TranscriptDocument: NSViewRepresentable {
       onFollowing = next.onFollowing
       citeSource = next.citeSource
       onCite = next.onCite
+      linkMenu = next.linkMenu
       connection = next.connection
       rail.select = next.jump
       if next.layout != layout {
@@ -662,7 +666,19 @@ struct TranscriptDocument: NSViewRepresentable {
       guard let index = segmentIndex(at: point), let segment = segmentsById[placed[index].id] else { return [] }
       let entries =
         segment.actions.map { action in TranscriptMenuItem(title: action.label, run: action.run) } + segment.menu
-      return entries.map(MenuAction.item)
+      return ((link(at: point).map(linkMenu) ?? []) + entries).map(MenuAction.item)
+    }
+
+    private func link(at point: NSPoint) -> String? {
+      let origin = textView.textContainerOrigin
+      let local = NSPoint(x: point.x - origin.x, y: point.y - origin.y)
+      guard storage.length > 0 else { return nil }
+      let glyph = layoutManager.glyphIndex(for: local, in: container)
+      guard layoutManager.boundingRect(forGlyphRange: NSRange(location: glyph, length: 1), in: container).contains(local) else { return nil }
+      let index = layoutManager.characterIndexForGlyph(at: glyph)
+      guard index < storage.length else { return nil }
+      let link = storage.attribute(.link, at: index, effectiveRange: nil)
+      return (link as? URL)?.absoluteString ?? link as? String
     }
 
     // MARK: Links
