@@ -74,12 +74,12 @@ struct IssuesPage: View {
         if model.loading { ProgressView().controlSize(.small) }
       }
     } trailing: {
-      SidebarIconButton(icon: "", label: "New issue", glyph: .plus) { creating = true }
+      SidebarIconButton(label: "New issue", icon: .plus) { creating = true }
         .disabled(model.environments.isEmpty)
-      SidebarIconButton(icon: "", label: "Refresh issues", glyph: .refreshCw) { Task { await model.reload(refresh: true) } }
+      SidebarIconButton(label: "Refresh issues", icon: .refreshCw) { Task { await model.reload(refresh: true) } }
         .disabled(model.loading)
-      SidebarIconButton(icon: "", label: "Issue trackers", glyph: .link) { connecting = true }
-      SidebarIconButton(icon: "", label: "Close issues", glyph: .x) { IssuesPresenter.shared.close(state) }
+      SidebarIconButton(label: "Issue trackers", icon: .link) { connecting = true }
+      SidebarIconButton(label: "Close issues", icon: .x) { IssuesPresenter.shared.close(state) }
     }
     .task(id: reloadKey) {
       let query = reloadKey.filters.query

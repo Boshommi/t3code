@@ -36,7 +36,7 @@ struct SidebarColumn: View {
           SidebarSearchField(model: model, search: search, state: state, focused: $searching)
           Spacer(minLength: Zoom.px(4))
           ScopeButton(state: state, model: model, scoped: scoped)
-          SidebarIconButton(icon: "", label: newThreadLabel, size: 28, glyph: .squarePen) {
+          SidebarIconButton(label: newThreadLabel, size: 28, icon: .squarePen) {
             _ = Shortcuts.shared.run(NSEvent.modifierFlags.contains(.shift) ? "chat.newLocal" : "chat.new", in: NSApp.mainWindow)
           }
         }

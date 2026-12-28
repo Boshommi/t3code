@@ -13,7 +13,7 @@ struct PaletteRow: View {
         VStack(alignment: .leading, spacing: Zoom.px(2)) {
           HStack(spacing: Zoom.px(6)) {
             if let status = item.status {
-              Icon(Lucide(symbol: status.icon), size: 14)
+              Icon(status.icon, size: 14)
                 .foregroundStyle(highlighted ? .white : status.color).help(status.label).accessibilityLabel(status.label)
             }
             title.lineLimit(1)

@@ -40,7 +40,7 @@ struct SidebarThreadRow: View, Equatable {
 
   private var badge: ThreadBadge? { ThreadBadge(thread, connection: context.connection) }
   private var parked: Bool { section == .settled || section == .snoozed }
-  private var recedes: Bool { RowStatus.recedes(thread, active: active) }
+  private var recedes: Bool { RowStatus.recedes(thread, active: active, picked: picked) }
 
   var body: some View {
     surface
@@ -303,11 +303,14 @@ private struct RowSurface: ViewModifier {
   let active: Bool
   let picked: Bool
   let focused: Bool
+  @Environment(\.colorScheme) private var scheme
 
   func body(content: Content) -> some View {
     let shape = rounded(Theme.Radius.md)
+    let picked = picked && !active
     content
       .background(picked ? Theme.InSidebar.sidebarRowSelected : hovered ? Theme.InSidebar.sidebarRowHover : .clear, in: shape)
+      .overlay { if picked, scheme == .light { shape.strokeBorder(Theme.InSidebar.sidebarBorder.opacity(0.7), lineWidth: 1) } }
       .overlay { if focused { shape.strokeBorder(Theme.InSidebar.primary, lineWidth: 2) } }
       .overlay(alignment: .leading) {
         if active {

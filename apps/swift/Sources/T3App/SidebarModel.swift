@@ -148,6 +148,8 @@ struct DraftRow: Identifiable, Equatable {
   /// Threads picked with ⌘- or ⇧-click, for the menu's bulk actions.
   var picked: Set<String> = []
   @ObservationIgnored private var anchor: String?
+  /// What the last ⇧-click added; the next one replaces it.
+  @ObservationIgnored private var ranged: Set<String> = []
   /// The row whose title is being edited.
   var renaming: String?
   /// The row the keyboard is on, without opening it.
@@ -267,18 +269,28 @@ struct DraftRow: Identifiable, Equatable {
   // MARK: - Picking
 
   func click(_ row: ThreadRow, state: AppState) {
-    let flags = NSEvent.modifierFlags
+    let flags = NSApp.currentEvent?.modifierFlags ?? []
     if flags.contains(.command) {
-      if picked.isEmpty, let open = state.selectionTag, open != row.id { picked.insert(open) }
-      if picked.remove(row.id) == nil { picked.insert(row.id) }
-      anchor = row.id
+      if picked.isEmpty, let open = state.selectionTag, open != row.id {
+        picked = [open, row.id]
+      } else if picked.remove(row.id) == nil {
+        picked.insert(row.id)
+      }
+      let next = picked.contains(row.id) ? row.id : anchor == row.id ? nil : anchor
+      if next != anchor { (anchor, ranged) = (next, []) }
     } else if flags.contains(.shift) {
       let ids = state.orderedThreads.map(\.id)
-      guard let from = ids.firstIndex(of: anchor ?? state.selectionTag ?? row.id), let to = ids.firstIndex(of: row.id) else { return }
-      picked = Set(ids[min(from, to)...max(from, to)])
+      let kept = picked.subtracting(ranged)
+      let start = picked.isEmpty ? state.selectionTag : anchor
+      guard let start, let from = ids.firstIndex(of: start), let to = ids.firstIndex(of: row.id) else {
+        (picked, anchor, ranged) = (kept.union([row.id]), row.id, [])
+        return
+      }
+      (anchor, ranged) = (start, Set(ids[min(from, to)...max(from, to)]).subtracting(kept))
+      picked = kept.union(ranged)
     } else {
       if !picked.isEmpty { picked = [] }
-      anchor = row.id
+      (anchor, ranged) = (nil, [])
       focused = nil
       sheet = false
       if state.selectionTag == row.id, !IssuesPresenter.shared.isOpen {

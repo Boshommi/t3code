@@ -123,31 +123,31 @@ struct ThreadGroupHeading: View {
 
   var groups: [[ThreadMenuItem]] {
     let organiser = ThreadOrganiser.shared
-    let run = { (id: String, title: String, icon: String, action: ThreadAction, rows: [ThreadRow]) in
+    let run = { (id: String, title: String, icon: Lucide, action: ThreadAction, rows: [ThreadRow]) in
       ThreadMenuItem(id: id, title: title, icon: icon) { organiser.run(action, rows, state: state) }
     }
     var status: [ThreadMenuItem] = []
     if section == .pinned {
       // Any pinned member, listed here or not, would bring the group back to Pinned.
-      status.append(run("unpin", "Unpin group", "pin.slash", .unpin, state.members(of: group.id).filter {
+      status.append(run("unpin", "Unpin group", .pinOff, .unpin, state.members(of: group.id).filter {
         state.environment($0.environment)?.shell($0.threadId)?["pinnedAt"].map { !$0.isNull } == true
       }))
     } else if section == .active || section == .working {
-      status.append(run("pin", "Pin group", "pin", .pin, rows))
+      status.append(run("pin", "Pin group", .pin, .pin, rows))
     }
     if section == .settled {
-      status.append(run("reopen", "Reopen group", "arrow.uturn.backward", .unsettle, rows))
+      status.append(run("reopen", "Reopen group", .circleCheck, .unsettle, rows))
     } else {
-      status.append(run("settle", "Settle group", "checkmark.circle", .settle, rows))
+      status.append(run("settle", "Settle group", .circleCheck, .settle, rows))
       if section == .snoozed {
-        status.append(run("wake", "Wake group", "alarm", .unsnooze, rows))
+        status.append(run("wake", "Wake group", .clock, .unsnooze, rows))
       } else if let model = rows.first.flatMap({ state.environment($0.environment) }) {
         let able = rows.filter { row in
           state.environment(row.environment)?.shell(row.threadId).map { Sidebar.canSnooze($0, now: Date()) } == true
         }
         if !able.isEmpty {
           status.append(
-            ThreadMenuItem(id: "snooze", title: "Snooze group", icon: "moon.zzz", children: ThreadActions.snoozeItems(model) { until in
+            ThreadMenuItem(id: "snooze", title: "Snooze group", icon: .clock, children: ThreadActions.snoozeItems(model) { until in
               organiser.run(.snooze(until: until), able, state: state)
             } custom: {
               organiser.sheet = .snooze(able, title: group.name)
@@ -158,8 +158,8 @@ struct ThreadGroupHeading: View {
     return [
       newThread, status,
       [
-        ThreadMenuItem(id: "edit", title: "Edit group", icon: "pencil") { organiser.sheet = .editGroup(group) },
-        ThreadMenuItem(id: "ungroup", title: "Ungroup threads", icon: "rectangle.stack.badge.minus") {
+        ThreadMenuItem(id: "edit", title: "Edit group", icon: .pencil) { organiser.sheet = .editGroup(group) },
+        ThreadMenuItem(id: "ungroup", title: "Ungroup threads", icon: .ungroup) {
           organiser.ungroup(group, state: state)
         },
       ],
@@ -177,7 +177,7 @@ struct ThreadGroupHeading: View {
       let name = model.isScratch(project) ? "No project" : project["title"]?.string ?? "Project"
       return ThreadMenuItem(
         id: "new-\(row.environment)-\(projectId)", title: state.environments.count > 1 ? "\(name) on \(state.label(model))" : name,
-        icon: "square.and.pencil"
+        icon: .squarePen
       ) {
         model.startDraft(projectId: projectId)
         model.draftGroup = group
@@ -185,9 +185,9 @@ struct ThreadGroupHeading: View {
     }
     guard let first = targets.first else { return [] }
     if targets.count > 1 {
-      return [ThreadMenuItem(id: "new", title: "New thread in group", icon: "square.and.pencil", children: targets)]
+      return [ThreadMenuItem(id: "new", title: "New thread in group", icon: .squarePen, children: targets)]
     }
-    return [ThreadMenuItem(id: "new", title: "New thread in group", icon: "square.and.pencil", run: first.run)]
+    return [ThreadMenuItem(id: "new", title: "New thread in group", icon: .squarePen, run: first.run)]
   }
 }
 

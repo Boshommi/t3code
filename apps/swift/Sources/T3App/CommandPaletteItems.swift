@@ -47,7 +47,7 @@ struct PaletteItem: Identifiable {
   var trailing: String?
   var timestamp: String?
   var recency: Double?
-  var status: (icon: String, color: Color, label: String)?
+  var status: (icon: Lucide, color: Color, label: String)?
   var pullRequest: PullRequestBadge?
   var contentMatch: ContentMatch?
   var disabled = false

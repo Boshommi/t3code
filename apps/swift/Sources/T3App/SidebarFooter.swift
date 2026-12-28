@@ -11,15 +11,15 @@ struct SidebarFooter: View {
       if let back {
         BackRow(action: back)
       } else {
-        SidebarIconButton(icon: "", label: "Settings", glyph: .settings) { post(.showSettings) }
-        SidebarIconButton(icon: "", label: "Pull requests", glyph: .gitPullRequestArrow) { post(.showPullRequests) }
+        SidebarIconButton(label: "Settings", icon: .settings) { post(.showSettings) }
+        SidebarIconButton(label: "Pull requests", icon: .gitPullRequestArrow) { post(.showPullRequests) }
         if state.environments.contains(where: \.servesIssues) {
-          SidebarIconButton(icon: "", label: "Issues", glyph: .circleDot) { post(.showIssues) }
+          SidebarIconButton(label: "Issues", icon: .circleDot) { post(.showIssues) }
         }
-        SidebarIconButton(icon: "", label: "Usage", glyph: .chartNoAxesColumn) { post(.showSettings, SettingsPage.usage) }
+        SidebarIconButton(label: "Usage", icon: .chartNoAxesColumn) { post(.showSettings, SettingsPage.usage) }
         if let base = state.current?.server.httpBase {
           // The year's page is drawn by the web client, which every server also serves.
-          SidebarIconButton(icon: "", label: "Wrapped 2026", glyph: .gift) { NSWorkspace.shared.open(base.appending(path: "wrapped")) }
+          SidebarIconButton(label: "Wrapped 2026", icon: .gift) { NSWorkspace.shared.open(base.appending(path: "wrapped")) }
         }
       }
       if let model = state.environments.first(where: { $0.undoNotice != nil }), let notice = model.undoNotice {

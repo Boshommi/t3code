@@ -318,14 +318,14 @@ enum Debug {
       guard let (owner, index) = find(menu) else { trace("menuitem \(value): no match"); menu.cancelTracking(); return }
       menu.cancelTracking()
       DispatchQueue.main.async { owner.performActionForItem(at: index) }
-    } else if kind == "rclick" || kind == "dclick" {
+    } else if kind == "rclick" || kind == "dclick" || kind == "cmdclick" {
       let xy = value.split(separator: ",").compactMap { Double($0) }
       guard xy.count == 2 else { return }
       let point = view.convert(CGPoint(x: xy[0], y: view.isFlipped ? xy[1] : view.bounds.height - xy[1]), to: nil)
-      let types: [NSEvent.EventType] = kind == "rclick" ? [.rightMouseDown, .rightMouseUp] : [.leftMouseDown, .leftMouseUp, .leftMouseDown, .leftMouseUp]
+      let types: [NSEvent.EventType] = kind == "rclick" ? [.rightMouseDown, .rightMouseUp] : kind == "cmdclick" ? [.leftMouseDown, .leftMouseUp] : [.leftMouseDown, .leftMouseUp, .leftMouseDown, .leftMouseUp]
       for (step, type) in types.enumerated() {
         if let event = NSEvent.mouseEvent(
-          with: type, location: point, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+          with: type, location: point, modifierFlags: kind == "cmdclick" ? .command : [], timestamp: ProcessInfo.processInfo.systemUptime,
           windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: step < 2 ? 1 : 2, pressure: 1)
         {
           // `postEvent` routes through the app's queue, the path a real press takes.

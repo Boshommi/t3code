@@ -34,7 +34,7 @@ private struct HistoryButton: View {
 
   var body: some View {
     SidebarIconButton(
-      icon: "", label: Shortcuts.shared.label(command).map { "\(label) (\($0))" } ?? label, size: 28, glyph: icon, glyphSize: 14, action: action
+      label: Shortcuts.shared.label(command).map { "\(label) (\($0))" } ?? label, size: 28, icon: icon, glyphSize: 14, action: action
     )
     .disabled(!enabled)
     .opacity(enabled ? 1 : 0.64)
@@ -48,7 +48,7 @@ struct SidebarToggleButton: View {
 
   var body: some View {
     SidebarIconButton(
-      icon: "", label: Shortcuts.shared.label("sidebar.toggle").map { "Toggle main sidebar (\($0))" } ?? "Toggle main sidebar", size: 28, glyph: open ? .panelLeftClose : .panelLeft, action: action)
+      label: Shortcuts.shared.label("sidebar.toggle").map { "Toggle main sidebar (\($0))" } ?? "Toggle main sidebar", size: 28, icon: open ? .panelLeftClose : .panelLeft, action: action)
   }
 }
 

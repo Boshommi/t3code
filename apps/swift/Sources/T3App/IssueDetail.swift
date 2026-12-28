@@ -235,7 +235,7 @@ struct IssueDetailView: View {
 
   private var toolbar: some View {
     HStack(spacing: Zoom.px(8)) {
-      if let back { SidebarIconButton(icon: "", label: "Back to issues", glyph: .chevronLeft, action: back) }
+      if let back { SidebarIconButton(label: "Back to issues", icon: .chevronLeft, action: back) }
       if let detail = model.detail {
         IssueStateGlyph(state: detail["state"] ?? .null)
         Text(IssuePresentation.displayKey(detail)).foregroundStyle(Theme.mutedForeground).lineLimit(1).truncationMode(.middle)
@@ -245,7 +245,7 @@ struct IssueDetailView: View {
       if let detail = model.detail {
         if !model.allowed.states.isEmpty { stateMenu(detail) }
         startMenu
-        SidebarIconButton(icon: "", label: "Refresh issue", glyph: .refreshCw) { Task { await model.load(refresh: true) } }
+        SidebarIconButton(label: "Refresh issue", icon: .refreshCw) { Task { await model.load(refresh: true) } }
         if let url = detail["url"]?.string.flatMap(URL.init(string:)), ["https", "http"].contains(url.scheme) {
           Link(destination: url) { Icon(.externalLink, size: 14) }.help("Open in the tracker")
             .accessibilityLabel("Open in the tracker")

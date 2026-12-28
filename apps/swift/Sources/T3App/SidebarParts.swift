@@ -3,17 +3,16 @@ import T3Core
 
 /// Timestamps and labels for the sidebar's right-aligned relative time.
 enum RowTime {
+  /// threadSort.ts `resolveThreadActivityTimestamp`.
   static func activity(_ thread: JSON) -> Double? {
-    (thread["latestUserMessageAt"]?.string ?? thread["updatedAt"]?.string).flatMap(Sidebar.parse)
+    let run = (thread["latestRunId"] ?? .null).isNull ? [] : [thread["latestRunRequestedAt"], thread["latestRunStartedAt"]].map { $0?.string }
+    return (run + [thread["latestUserMessageAt"]?.string, Sidebar.latestRunCompletedAt(thread)])
+      .compactMap { $0.flatMap(Sidebar.parse) }.max() ?? thread["updatedAt"]?.string.flatMap(Sidebar.parse)
   }
 
-  /// threadSort.ts `resolveSettledThreadTimestamp`.
+  /// `resolveSettledThreadTimestamp`.
   static func settled(_ thread: JSON) -> Double? {
-    if let settled = thread["settledAt"]?.string.flatMap(Sidebar.parse) { return settled }
-    let run = thread["latestRun"]
-    return [
-      thread["latestUserMessageAt"], run?["requestedAt"], run?["startedAt"], run?["completedAt"],
-    ].compactMap { $0?.string.flatMap(Sidebar.parse) }.max()
+    thread["settledAt"]?.string.flatMap(Sidebar.parse) ?? activity(thread)
   }
 
   /// `formatRelativeElapsed` compacted as the sidebar shows it: "now", "49m", "6h", "3d".
@@ -58,11 +57,6 @@ struct PullRequestBadge: Equatable {
     state = aggregate
   }
 
-  var icon: String {
-    if kind == .stack { return "square.stack.3d.up" }
-    return state == "merged" ? "arrow.triangle.merge" : "arrow.triangle.pull"
-  }
-
   var color: Color { Self.color(state) }
 
   /// `PULL_REQUEST_STATE_PRESENTATION` tones.
@@ -77,28 +71,28 @@ struct PullRequestBadge: Equatable {
   }
 }
 
-/// A thread's status as an SF Symbol, for the palette and the recent-thread switcher; rows draw `ThreadBadge`.
+/// A thread's status as an icon, for the palette and the recent-thread switcher; rows draw `ThreadBadge`.
 enum RowStatus {
-  static func glyph(_ thread: ThreadRow) -> (icon: String, color: Color, label: String)? {
+  static func glyph(_ thread: ThreadRow) -> (icon: Lucide, color: Color, label: String)? {
     switch thread.status {
-    case "working": ("circle.dashed", Theme.info, "Working")
-    case "preparing": ("circle.dashed", Theme.info, "Preparing")
-    case "action": ("exclamationmark.bubble", Theme.warning, "Needs your action")
-    case "request": ("person.crop.circle.badge.questionmark", .tw("indigo-600", dark: "indigo-300"), "Guest message waiting")
-    case "waiting": ("circle.dotted", Theme.mutedForeground, "Waiting")
-    case "approval": ("exclamationmark.shield", Theme.warning, "Needs approval")
-    case "input": ("questionmark.bubble", .tw("indigo-600", dark: "indigo-300"), "Needs your answer")
-    case "limited": ("exclamationmark.circle", Theme.warning, "Usage limit reached")
-    case "failed": ("exclamationmark.circle", Theme.error, "Failed")
-    default: thread.unread ? ("checkmark.circle", Theme.success, "Finished — not viewed yet") : nil
+    case "working": (.circleDashed, Theme.info, "Working")
+    case "preparing": (.circleDashed, Theme.info, "Preparing")
+    case "action": (.messageSquareWarning, Theme.warning, "Needs your action")
+    case "request": (.userRound, .tw("indigo-600", dark: "indigo-300"), "Guest message waiting")
+    case "waiting": (.circleDotDashed, Theme.mutedForeground, "Waiting")
+    case "approval": (.shieldQuestion, Theme.warning, "Needs approval")
+    case "input": (.messageCircleQuestion, .tw("indigo-600", dark: "indigo-300"), "Needs your answer")
+    case "limited": (.circleAlert, Theme.warning, "Usage limit reached")
+    case "failed": (.circleAlert, Theme.error, "Failed")
+    default: thread.unread ? (.circleCheck, Theme.success, "Finished — not viewed yet") : nil
     }
   }
 
-  /// Sidebar.logic.ts `shouldRecedeSidebarThread`.
-  static func recedes(_ thread: ThreadRow, active: Bool) -> Bool {
-    if active || ["input", "action", "request"].contains(thread.status) { return false }
+  /// threadStatus.ts `shouldRecedeThreadListRow`.
+  static func recedes(_ thread: ThreadRow, active: Bool, picked: Bool) -> Bool {
+    if active || picked || ["input", "action", "request"].contains(thread.status) { return false }
     if thread.running || thread.status == "waiting" { return true }
-    if thread.status == "ready" || thread.status == "approval" { return !thread.unread }
+    if thread.status == "ready" || thread.status == "approval" { return !thread.unread && !thread.woke }
     return false
   }
 }

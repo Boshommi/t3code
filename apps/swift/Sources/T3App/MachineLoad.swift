@@ -23,7 +23,7 @@ struct MachineLoadSection: View {
       HStack {
         DetailsHeading("Machine load")
         Spacer()
-        Button { reads += 1 } label: { Image(systemName: "arrow.clockwise").font(.scaled(11)) }
+        Button { reads += 1 } label: { Icon(.refreshCw, size: 12) }
           .buttonStyle(.plain).foregroundStyle(Theme.mutedForeground).padding(.trailing, Zoom.px(10))
           .help("Refresh").accessibilityLabel("Refresh machine load")
       }
