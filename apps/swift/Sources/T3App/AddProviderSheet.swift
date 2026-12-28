@@ -128,7 +128,7 @@ struct AddProviderSheet: View {
           onPrepared: acpPrepared, onManual: manualConfiguration, onLocal: { localConfiguration(deepSeek: false) })
       }
       if isAcp && attempted, let acpSelectionError {
-        Text(acpSelectionError).font(Theme.Text.xxs).foregroundStyle(Theme.error)
+        Text(acpSelectionError).font(Theme.Text.xs2).foregroundStyle(Theme.error)
       }
     }
   }
@@ -150,10 +150,10 @@ struct AddProviderSheet: View {
         Text(label).font(Theme.Text.sm.weight(.medium)).foregroundStyle(Theme.foreground).lineLimit(1)
         Spacer(minLength: 0)
         if configuredDrivers.contains(candidate) {
-          Text("Added").font(Theme.Text.xxs).foregroundStyle(Theme.mutedForeground)
+          Text("Added").font(Theme.Text.xs2).foregroundStyle(Theme.mutedForeground)
         }
         if let badge = ProviderDriver.badge(candidate) {
-          Text(badge).font(Theme.Text.xxs.weight(.medium)).foregroundStyle(Theme.warning)
+          Text(badge).font(Theme.Text.xs2.weight(.medium)).foregroundStyle(Theme.warning)
             .padding(.horizontal, 6).padding(.vertical, 1).background(Theme.warning.opacity(0.12), in: Capsule())
         }
         if selected {
@@ -261,8 +261,8 @@ struct AddProviderSheet: View {
             Text("v\(agent["version"]?.string ?? "") · \(agent["distribution"]?.string ?? "")").font(Theme.Text.xs).foregroundStyle(Theme.mutedForeground)
           }
           Spacer()
-          if let website = agent["website"]?.string { Button("Docs") { openExternal(website) }.buttonStyle(.link).font(Theme.Text.xxs) }
-          if let repository = agent["repository"]?.string { Button("Source") { openExternal(repository) }.buttonStyle(.link).font(Theme.Text.xxs) }
+          if let website = agent["website"]?.string { Button("Docs") { openExternal(website) }.buttonStyle(.link).font(Theme.Text.xs2) }
+          if let repository = agent["repository"]?.string { Button("Source") { openExternal(repository) }.buttonStyle(.link).font(Theme.Text.xs2) }
         }
         SettingsHairline()
       }

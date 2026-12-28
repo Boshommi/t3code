@@ -1,73 +1,94 @@
-// Writes Sources/T3App/ThemePalettes.swift from the shared built-in palettes,
-// converting OKLCH to sRGB hex so the native client paints the same themes.
+// Writes Sources/T3Core/ThemeData.swift: the web's built-in theme palettes, the Tailwind colors its
+// classes name, and the code colors of its highlighter themes.
 import * as NodeFS from "node:fs";
-import { BUILT_IN_THEMES, type ThemeColors } from "@t3tools/shared/themePalettes";
+import {
+  BUILT_IN_THEMES,
+  THEME_COLOR_ROLES,
+  type ThemeColors,
+  type ThemeDefinition,
+} from "@t3tools/shared/themePalettes";
 
-// The roles the Swift `Theme` tokens read, in the order of `ThemePalette.Colors`.
-const ROLES = [
-  "canvas",
-  "text",
-  "surface",
-  "sidebar",
-  "muted",
-  "mutedForeground",
-  "accentSurface",
-  "border",
-  "input",
-  "messageAction",
-  "error",
-  "warning",
-  "sidebarRowHover",
-  "sidebarRowSelected",
-] as const satisfies ReadonlyArray<keyof ThemeColors>;
+const { LIQUID_GLASS_THEME } = (await import("../../web/src/themes/liquidGlass.ts")) as {
+  readonly LIQUID_GLASS_THEME: ThemeDefinition;
+};
+const quote = (value: string) => JSON.stringify(value);
 
-function oklchToHex(value: string): string {
-  if (value.startsWith("#")) return value.slice(1).toLowerCase();
-  const match = /^oklch\(([\d.]+) ([\d.]+) ([\d.]+)\)$/.exec(value);
-  if (match === null) throw new Error(`Unsupported color ${value}`);
-  const [lightness, chroma, hue] = match.slice(1).map(Number) as [number, number, number];
-  const a = chroma * Math.cos((hue * Math.PI) / 180);
-  const b = chroma * Math.sin((hue * Math.PI) / 180);
-  const l = (lightness + 0.3963377774 * a + 0.2158037573 * b) ** 3;
-  const m = (lightness - 0.1055613458 * a - 0.0638541728 * b) ** 3;
-  const s = (lightness - 0.0894841775 * a - 1.291485548 * b) ** 3;
-  const linear = [
-    4.0767416621 * l - 3.3077115913 * m + 0.2309699292 * s,
-    -1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * s,
-    -0.0041960863 * l - 0.7034186147 * m + 1.707614701 * s,
-  ];
-  return linear
-    .map((channel) => {
-      const clamped = Math.min(1, Math.max(0, channel));
-      const gamma = clamped <= 0.0031308 ? 12.92 * clamped : 1.055 * clamped ** (1 / 2.4) - 0.055;
-      return Math.round(gamma * 255)
-        .toString(16)
-        .padStart(2, "0");
-    })
-    .join("");
-}
-
-const colors = (palette: ThemeColors) =>
-  `[${ROLES.map((role) => `0x${oklchToHex(palette[role])}`).join(", ")}]`;
-
-const entries = BUILT_IN_THEMES.map((theme) => {
+const palette = (colors: ThemeColors) =>
+  `[\n${THEME_COLOR_ROLES.map((role) => `        "${role}": ${quote(colors[role])},`).join("\n")}\n      ]`;
+const themes = [...BUILT_IN_THEMES, LIQUID_GLASS_THEME].map((theme) => {
   const light = theme.appearance === "light" ? theme.colors : theme.variants?.light;
   const dark = theme.appearance === "dark" ? theme.colors : theme.variants?.dark;
   if (light === undefined || dark === undefined) throw new Error(`${theme.id} lacks a variant`);
   return `    ThemePalette(
-      id: ${JSON.stringify(theme.id)}, label: ${JSON.stringify(theme.label)},
-      light: ${colors(light)},
-      dark: ${colors(dark)}),`;
+      id: ${quote(theme.id)}, label: ${quote(theme.label)}, appearance: ${quote(theme.appearance)},
+      light: ${palette(light)},
+      dark: ${palette(dark)}),`;
 });
 
+const tailwind = [
+  ...NodeFS.readFileSync(
+    new URL("../../web/node_modules/tailwindcss/theme.css", import.meta.url),
+    "utf8",
+  ).matchAll(/--color-([a-z]+-\d+): (oklch\([^)]+\));/g),
+].map(([, name, value]) => `${name}|${value}`);
+if (tailwind.length < 200) throw new Error("Tailwind's theme.css no longer lists its colors");
+
+// Importing it registers t3-light, the darkened pierre-light the web uses for light code.
+await import("../../web/src/lib/readableSyntaxTheme.ts");
+const { getResolvedOrResolveTheme } = (await import(
+  new URL("../../web/node_modules/@pierre/diffs/dist/index.js", import.meta.url).href
+)) as {
+  readonly getResolvedOrResolveTheme: (
+    name: string,
+    highlighter: "highlights",
+  ) => Promise<{
+    readonly fg: string;
+    readonly colors: Readonly<Record<string, string>>;
+    readonly zed: {
+      readonly style: {
+        readonly syntax: Readonly<Record<string, { readonly color?: string }>>;
+      };
+    };
+  }>;
+};
+const [light, dark] = await Promise.all(
+  ["t3-light", "pierre-dark"].map((name) => getResolvedOrResolveTheme(name, "highlights")),
+);
+const scopes = Object.keys(dark!.zed.style.syntax)
+  .filter((scope) => dark!.zed.style.syntax[scope]!.color)
+  .map(
+    (scope) =>
+      `${scope}|${light!.zed.style.syntax[scope]!.color}|${dark!.zed.style.syntax[scope]!.color}`,
+  );
+const git = (name: string) => {
+  const key = `gitDecoration.${name}ResourceForeground`;
+  return `(${quote(light!.colors[key]!)}, ${quote(dark!.colors[key]!)})`;
+};
+
 NodeFS.writeFileSync(
-  new URL("../Sources/T3App/ThemePalettes.swift", import.meta.url),
-  `// Generated by harness/gen-themes.ts from packages/shared/src/themePalettes.ts. Do not edit.
+  new URL("../Sources/T3Core/ThemeData.swift", import.meta.url),
+  `// Generated by harness/gen-themes.ts from packages/shared/src/themePalettes.ts, Tailwind and the web's code themes.
+// Do not edit.
 extension ThemePalette {
-  /// Roles, in order: ${ROLES.join(", ")}.
-  static let builtIn: [ThemePalette] = [
-${entries.join("\n")}
+  public static let builtIn: [ThemePalette] = [
+${themes.join("\n")}
   ]
+}
+
+enum ThemeData {
+  static let tailwind = """
+${tailwind.join("\n")}
+"""
+
+  /// scope|light|dark, by Highlights token type.
+  static let syntax = """
+foreground|${light!.fg}|${dark!.fg}
+${scopes.join("\n")}
+"""
+
+  /// The highlighter's own change colors, (light, dark).
+  static let added = ${git("added")}
+  static let deleted = ${git("deleted")}
 }
 `,
 );

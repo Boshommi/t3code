@@ -76,7 +76,7 @@ struct HtmlPageView: View {
   @State private var width = HtmlPage.columnWidth
 
   var body: some View {
-    let theme = HtmlPageTheme(dark: colorScheme == .dark, palette: ThemeStore.shared.palette(ThemeStore.shared.selectedId) ?? .standard)
+    let theme = HtmlPageTheme(dark: colorScheme == .dark, palette: ThemeStore.shared.current)
     ZStack {
       if let url {
         HtmlPageWebView(url: url, theme: theme, contentHeight: $contentHeight)
@@ -115,24 +115,27 @@ struct HtmlPageTheme: Equatable {
 
   init(dark: Bool, palette: ThemePalette) {
     self.dark = dark
-    let colors = (dark ? palette.dark : palette.light).map { String(format: "#%06x", $0 & 0xFF_FFFF) }
-    let color = { (role: Int) in colors.indices.contains(role) ? colors[role] : "#808080" }
-    let (canvas, text, surface, muted, mutedText, accentSurface) = (color(0), color(1), color(2), color(4), color(5), color(6))
-    let (border, input, action, error, warning) = (color(7), color(8), color(9), color(10), color(11))
+    let colors = palette.variables(dark: dark).root
+    let color = { (token: ThemeToken) in colors[token]!.css }
     let chart = dark ? ["#2dd4bf", "#fbbf24", "#c084fc", "#fb7185", "#a3e635"] : ["#0d9488", "#d97706", "#9333ea", "#e11d48", "#65a30d"]
     var variables = [
-      "--background": canvas, "--foreground": text, "--muted": muted, "--muted-foreground": mutedText,
-      "--card": surface, "--card-foreground": text, "--popover": surface, "--popover-foreground": text,
-      "--secondary": muted, "--secondary-foreground": text, "--border": border, "--input": input, "--ring": action,
-      "--primary": action, "--primary-foreground": "#ffffff", "--accent": action, "--accent-foreground": "#ffffff",
-      "--accent-surface": accentSurface, "--accent-surface-foreground": text,
-      "--destructive": error, "--destructive-foreground": error,
-      "--destructive-surface": "color-mix(in srgb, \(error) 12%, transparent)",
-      "--warning": warning, "--warning-foreground": warning,
-      "--warning-surface": "color-mix(in srgb, \(warning) 12%, transparent)",
+      "--background": color(.background), "--foreground": color(.foreground),
+      "--muted": color(.muted), "--muted-foreground": color(.mutedForeground),
+      "--card": color(.card), "--card-foreground": color(.cardForeground),
+      "--popover": color(.popover), "--popover-foreground": color(.popoverForeground),
+      "--secondary": color(.secondary), "--secondary-foreground": color(.secondaryForeground),
+      "--border": color(.border), "--input": color(.input), "--ring": color(.ring),
+      "--primary": color(.primary), "--primary-foreground": color(.primaryForeground),
+      "--accent": color(.ring),
+      "--accent-foreground": (palette.colors(dark: dark)?["accentForeground"] ?? .white).css,
+      "--accent-surface": color(.accent), "--accent-surface-foreground": color(.accentForeground),
+      "--destructive": color(.error), "--destructive-foreground": color(.errorForeground),
+      "--destructive-surface": color(.errorSurface),
+      "--warning": color(.warning), "--warning-foreground": color(.warningForeground),
+      "--warning-surface": color(.warningSurface),
       "--success": "#10b981", "--success-foreground": dark ? "#34d399" : "#047857",
       "--info": "#3b82f6", "--info-foreground": dark ? "#60a5fa" : "#1d4ed8",
-      "--code-background": muted, "--code-foreground": text, "--chart-1": action, "--radius": "0.625rem",
+      "--code-background": color(.code), "--code-foreground": color(.codeForeground), "--chart-1": color(.ring), "--radius": "0.625rem",
       "--font-sans": "-apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif",
       "--font-mono": "\"SF Mono\", \"SFMono-Regular\", Menlo, Consolas, \"Liberation Mono\", monospace",
     ]

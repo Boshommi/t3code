@@ -140,9 +140,9 @@ struct TranscriptLine: Equatable {
 
   var color: NSColor {
     switch tone {
-    case .quiet: NSColor(Theme.mutedForeground)
-    case .warning: NSColor(Theme.warning)
-    case .error: NSColor(Theme.error)
+    case .quiet: Theme.ns(.mutedForeground)
+    case .warning: Theme.ns(.warning)
+    case .error: Theme.ns(.error)
     }
   }
 }
@@ -219,7 +219,7 @@ extension TranscriptTextBuilder {
       text.append(
         NSAttributedString(
           string: line.linkLabel,
-          attributes: [.font: style.font(12, weight: .medium), .foregroundColor: NSColor(Theme.primary), .link: link(open)]))
+          attributes: [.font: style.font(12, weight: .medium), .foregroundColor: Theme.ns(.primary), .link: link(open)]))
     }
     append(text, paragraph(lineSpacing: style.px(2)) { $0.headIndent = style.px(20) })
     if expanded, !line.more.isEmpty {

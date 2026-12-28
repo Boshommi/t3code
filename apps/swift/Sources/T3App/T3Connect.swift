@@ -469,7 +469,7 @@ struct T3ConnectView: View {
           Text("Could not load T3 Connect environments").foregroundStyle(Theme.error)
           Button("Retry") { Task { await connect.refresh() } }.controlSize(.small)
         }
-        Text(listError).font(Theme.Text.xxs).foregroundStyle(Theme.mutedForeground).lineLimit(2)
+        Text(listError).font(Theme.Text.xs2).foregroundStyle(Theme.mutedForeground).lineLimit(2)
       } else if connect.rows.isEmpty, !connect.loading {
         Text("No environments yet. Run `npx t3` on a machine and turn on T3 Connect in Settings → Connections.")
           .font(Theme.Text.sm).foregroundStyle(Theme.mutedForeground)
@@ -480,7 +480,7 @@ struct T3ConnectView: View {
           VStack(alignment: .leading, spacing: 1) {
             Text(row.environment.label).font(Theme.Text.sm.weight(.medium))
             Text("T3 Connect · \(row.environment.server.httpBase.host ?? "") · \(statusLine(row.availability))")
-              .font(Theme.Text.xxs).foregroundStyle(Theme.mutedForeground).lineLimit(1)
+              .font(Theme.Text.xs2).foregroundStyle(Theme.mutedForeground).lineLimit(1)
           }
           Spacer()
           if connect.isConnected(row.environment, state: state) {

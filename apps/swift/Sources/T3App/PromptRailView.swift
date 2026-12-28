@@ -300,7 +300,7 @@ private struct PromptRailContent: View {
       .font(.scaled(11, weight: .medium))
       .foregroundStyle(Theme.foreground.opacity(0.9))
       .frame(width: size, height: size)
-      .background(hovered && enabled ? Theme.accent : .clear, in: RoundedRectangle(cornerRadius: Theme.radiusSmall))
+      .background(hovered && enabled ? Theme.accent : .clear, in: RoundedRectangle(cornerRadius: Theme.Radius.md))
       .opacity(state.navigationInteractive && hovered ? (enabled ? 1 : 0.64) : 0)
       .animation(.easeInOut(duration: 0.15), value: hovered)
       .offset(x: rail.minX + px(4) - size / 2, y: previous ? rail.minY - px(2) - size : rail.maxY + px(2))

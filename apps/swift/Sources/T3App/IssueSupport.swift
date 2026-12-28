@@ -151,7 +151,7 @@ struct IssueLabelChip: View {
       Circle().fill(Self.color(label["color"]?.string) ?? Theme.mutedForeground).frame(width: Zoom.px(7), height: Zoom.px(7))
       Text(label["name"]?.string ?? "").lineLimit(1)
     }
-    .font(Theme.Text.xxs)
+    .font(Theme.Text.xs2)
     .padding(.horizontal, Zoom.px(6)).padding(.vertical, Zoom.px(2))
     .overlay { Capsule().strokeBorder(Theme.border) }
   }
@@ -232,7 +232,7 @@ struct IssueChecklist: View {
                   VStack(alignment: .leading, spacing: 0) {
                     Text(option.title).lineLimit(1)
                     if let detail = option.detail, !detail.isEmpty {
-                      Text(detail).font(Theme.Text.xxs).foregroundStyle(Theme.mutedForeground).lineLimit(1)
+                      Text(detail).font(Theme.Text.xs2).foregroundStyle(Theme.mutedForeground).lineLimit(1)
                     }
                   }
                   Spacer(minLength: 0)

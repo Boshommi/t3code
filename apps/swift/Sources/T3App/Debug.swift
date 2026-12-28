@@ -488,7 +488,9 @@ enum Debug {
         else { continue }
         view.cacheDisplay(in: view.bounds, to: rep)
         let path = index == 0 ? path : path.replacingOccurrences(of: ".png", with: "-w\(index).png")
-        try? rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: path))
+        // The bitmap comes in the display's profile; sRGB makes its pixels comparable to a browser capture.
+        let image = rep.converting(to: .sRGB, renderingIntent: .relativeColorimetric) ?? rep
+        try? image.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: path))
         trace("snapshot written to \(path)")
       }
     }

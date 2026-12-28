@@ -31,7 +31,7 @@ extension TranscriptTextBuilder {
       with: CGSize(width: max(widest, 1), height: .greatestFiniteMagnitude), options: [.usesLineFragmentOrigin]
     ).width.rounded(.up) ?? 0) + 1
     let width = min(widest, message.quotes.isEmpty ? natural : max(natural, style.px(360)))
-    let block = DecoratedBlock(.box(fill: NSColor(Theme.accent), stroke: nil, radius: style.px(16)))
+    let block = DecoratedBlock(.box(fill: Theme.ns(.accent), stroke: nil, radius: style.px(16)))
     block.setValue(width, type: .absoluteValueType, for: .width)
     for edge in [NSRectEdge.minX, .maxX, .minY, .maxY] { block.setWidth(pad, type: .absoluteValueType, for: .padding, edge: edge) }
     block.setWidth(max(0, style.laneWidth - width - 2 * pad), type: .absoluteValueType, for: .margin, edge: .minX)
@@ -40,7 +40,7 @@ extension TranscriptTextBuilder {
   }
 
   private mutating func append(_ quote: UserMessage.Quote, in bubble: NSTextBlock, first: Bool) {
-    let card = DecoratedBlock(.box(fill: NSColor(Theme.background), stroke: NSColor(Theme.border), radius: style.px(8)))
+    let card = DecoratedBlock(.box(fill: Theme.ns(.background), stroke: Theme.ns(.border), radius: style.px(8)))
     for edge in [NSRectEdge.minX, .maxX, .minY, .maxY] {
       card.setWidth(style.px(8), type: .absoluteValueType, for: .padding, edge: edge)
     }

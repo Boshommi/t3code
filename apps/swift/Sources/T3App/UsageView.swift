@@ -289,8 +289,8 @@ extension View {
   /// `rounded-lg border border-border/60`, the web's usage cards.
   fileprivate func usageCard(padding: CGFloat = 16) -> some View {
     self.padding(Zoom.px(padding))
-      .background(Theme.card.opacity(0.4), in: RoundedRectangle(cornerRadius: Theme.radius, style: .continuous))
-      .overlay { RoundedRectangle(cornerRadius: Theme.radius, style: .continuous).strokeBorder(Theme.border.opacity(0.6)) }
+      .background(Theme.card.opacity(0.4), in: RoundedRectangle(cornerRadius: Theme.Radius.lg, style: .continuous))
+      .overlay { RoundedRectangle(cornerRadius: Theme.Radius.lg, style: .continuous).strokeBorder(Theme.border.opacity(0.6)) }
   }
 }
 
@@ -394,7 +394,7 @@ private struct UsageOverview: View {
               .alignmentGuide(.firstTextBaseline) { $0[VerticalAlignment.center] + Zoom.px(4) }
             Text(UsageProvider.label(provider)).font(Theme.Text.sm).foregroundStyle(Theme.foreground)
             Text(filtersModels ? "" : "\(UsageFormat.count(totals.sessions)) \(totals.sessions == 1 ? "session" : "sessions")")
-              .font(Theme.Text.xxs).foregroundStyle(Theme.mutedForeground).monospacedDigit()
+              .font(Theme.Text.xs2).foregroundStyle(Theme.mutedForeground).monospacedDigit()
             Spacer(minLength: Zoom.px(8))
             Text(amount(totals.cost, totals.tokens))
               .font(.scaled(13, weight: .medium)).monospacedDigit().foregroundStyle(Theme.foreground)
@@ -581,12 +581,12 @@ private struct UsageChart: View, Equatable {
             Text(number == 0 ? "0" : tokens ? UsageFormat.tokens(number) : UsageFormat.usd(number))
           }
         }
-        .font(Theme.Text.xxs)
+        .font(Theme.Text.xs2)
       }
     }
     .chartXAxis {
       AxisMarks(values: .automatic(desiredCount: hourly ? 6 : 5)) { _ in
-        AxisValueLabel(format: hourly ? .dateTime.hour() : .dateTime.month(.abbreviated).day()).font(Theme.Text.xxs)
+        AxisValueLabel(format: hourly ? .dateTime.hour() : .dateTime.month(.abbreviated).day()).font(Theme.Text.xs2)
       }
     }
   }
@@ -762,7 +762,7 @@ private struct LimitSegment: View {
         ZStack(alignment: .leading) {
           Theme.muted
           color.opacity(0.35).frame(width: width * CGFloat(remaining) / 100)
-            .clipShape(RoundedRectangle(cornerRadius: Theme.radiusSmall, style: .continuous))
+            .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.md, style: .continuous))
           if remaining < 100 && restores && member.refillPercent > 0 {
             let hatched = width * min(CGFloat(100 - remaining), member.refillPercent) / 100
             Hatching().stroke(color.opacity(0.35), lineWidth: 1).frame(width: hatched).offset(x: width - hatched).clipped()
@@ -804,7 +804,7 @@ private struct LimitSegment: View {
     }
     .frame(maxWidth: .infinity)
     .frame(height: Zoom.px(32))
-    .clipShape(RoundedRectangle(cornerRadius: Theme.radiusSmall, style: .continuous))
+    .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.md, style: .continuous))
     .help(tooltip(remaining: remaining, pace: pace, resetsIn: resetsIn, credits: credits))
   }
 

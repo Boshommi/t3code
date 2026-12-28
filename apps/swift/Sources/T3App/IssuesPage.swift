@@ -255,11 +255,11 @@ struct IssueRowView: View {
         if !labels.isEmpty || !assignees.isEmpty {
           HStack(spacing: Zoom.px(4)) {
             ForEach(labels.prefix(3).indices, id: \.self) { IssueLabelChip(label: labels[$0]) }
-            if labels.count > 3 { Text("+\(labels.count - 3)").font(Theme.Text.xxs).foregroundStyle(.secondary) }
+            if labels.count > 3 { Text("+\(labels.count - 3)").font(Theme.Text.xs2).foregroundStyle(.secondary) }
             Spacer(minLength: 0)
             if let first = assignees.first {
               Text(assignees.count > 1 ? "\(first) +\(assignees.count - 1)" : first)
-                .font(Theme.Text.xxs).foregroundStyle(.secondary).lineLimit(1)
+                .font(Theme.Text.xs2).foregroundStyle(.secondary).lineLimit(1)
                 .help("Assigned to \(assignees.joined(separator: ", "))")
             }
           }
@@ -299,7 +299,7 @@ private struct IssueListControls: View {
         }
       }
       .padding(.horizontal, Zoom.px(8)).frame(height: Zoom.px(28))
-      .overlay { RoundedRectangle(cornerRadius: Theme.radiusSmall).strokeBorder(Theme.border) }
+      .overlay { RoundedRectangle(cornerRadius: Theme.Radius.md).strokeBorder(Theme.border) }
       HStack(spacing: Zoom.px(8)) {
         Picker("State", selection: $model.filters.state) {
           Text("Open").tag("open")

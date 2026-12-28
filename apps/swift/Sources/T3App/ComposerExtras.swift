@@ -186,7 +186,7 @@ private struct StashMenuRow: View {
     }
     .padding(.horizontal, Zoom.px(4))
     .frame(height: Zoom.px(26))
-    .background(hovering ? Theme.accent : .clear, in: RoundedRectangle(cornerRadius: Theme.radiusSmall))
+    .background(hovering ? Theme.accent : .clear, in: RoundedRectangle(cornerRadius: Theme.Radius.md))
     .onHover { hovering = $0 }
   }
 }

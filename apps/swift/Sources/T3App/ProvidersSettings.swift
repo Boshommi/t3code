@@ -565,7 +565,7 @@ private struct ProviderAdvisoryButton: View {
               }
             }
             .padding(.leading, 8)
-            .background(Theme.muted, in: RoundedRectangle(cornerRadius: Theme.radiusSmall))
+            .background(Theme.muted, in: RoundedRectangle(cornerRadius: Theme.Radius.md))
           }
         }
         .padding(14)
@@ -602,7 +602,7 @@ struct ProviderInstanceEditor: View {
           Text(row.name).font(Theme.Text.sm).foregroundStyle(Theme.foreground.opacity(0.7))
           Spacer(minLength: 0)
           if let badge = ProviderDriver.badge(row.driver) {
-            Text(badge).font(Theme.Text.xxs.weight(.medium)).foregroundStyle(Theme.warning)
+            Text(badge).font(Theme.Text.xs2.weight(.medium)).foregroundStyle(Theme.warning)
               .padding(.horizontal, 6).padding(.vertical, 1).background(Theme.warning.opacity(0.12), in: Capsule())
           }
           if let version = ProviderStatus.versionLabel(row.live?["version"]?.string) {
@@ -918,7 +918,7 @@ struct ProviderModelsSection: View {
         Text(item["name"]?.string ?? slug).font(Theme.Text.sm)
           .foregroundStyle(hidden.contains(slug) ? Theme.mutedForeground : Theme.foreground)
         if custom.contains(slug) {
-          Text("Custom").font(Theme.Text.xxs).foregroundStyle(Theme.mutedForeground)
+          Text("Custom").font(Theme.Text.xs2).foregroundStyle(Theme.mutedForeground)
         }
         Spacer()
         if custom.contains(slug) {

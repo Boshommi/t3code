@@ -24,7 +24,7 @@ import SwiftUI
       contentRect: scroll.frame, styleMask: [.titled, .closable, .resizable], backing: .buffered, defer: false)
     window.title = "Markdown preview"
     window.contentView = scroll
-    window.backgroundColor = NSColor(Theme.background)
+    window.backgroundColor = Theme.ns(.background)
     window.makeKeyAndOrderFront(nil)
     Self.window = window
 

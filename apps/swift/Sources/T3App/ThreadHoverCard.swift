@@ -109,7 +109,7 @@ private struct CardSurface: ViewModifier {
       content.padding(.horizontal, Zoom.px(16)).padding(.vertical, Zoom.px(14))
         .glassEffect(.regular, in: RoundedRectangle(cornerRadius: Zoom.px(20), style: .continuous))
     } else {
-      let shape = RoundedRectangle(cornerRadius: Theme.radius, style: .continuous)
+      let shape = RoundedRectangle(cornerRadius: Theme.Radius.lg, style: .continuous)
       content.padding(Zoom.px(12)).background(.regularMaterial, in: shape).overlay(shape.strokeBorder(.separator))
     }
   }

@@ -198,7 +198,7 @@ private struct FileRow: View {
           if change.insertions > 0 { Text("+\(change.insertions)").foregroundStyle(Theme.success) }
           if change.deletions > 0 { Text("−\(change.deletions)").foregroundStyle(Theme.error) }
         }
-        .font(Theme.Text.xxs).monospacedDigit()
+        .font(Theme.Text.xs2).monospacedDigit()
       }
     }
     .padding(.leading, CGFloat(row.depth) * Zoom.px(14))

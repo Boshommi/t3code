@@ -175,7 +175,7 @@ enum PaletteIntent {
       .map { $0.convert($0.bounds, to: frame).insetBy(dx: -1, dy: -1) }
     let dark = window.effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
     var tint = NSColor.windowBackgroundColor.cgColor
-    window.effectiveAppearance.performAsCurrentDrawingAppearance { tint = NSColor(Theme.background).cgColor }
+    window.effectiveAppearance.performAsCurrentDrawingAppearance { tint = Theme.ns(.background).cgColor }
     layer.backgroundColor = tint.copy(alpha: dark ? 0.64 : 0.6) ?? tint
     overlay.layerUsesCoreImageFilters = true
     let blur = CIFilter(name: "CIGaussianBlur", parameters: [kCIInputRadiusKey: Self.blurRadius])

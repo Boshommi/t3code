@@ -54,8 +54,8 @@ struct FileFinder: View {
           }
         }
       }
-      .background(Theme.card, in: .rect(cornerRadius: Theme.radiusLarge))
-      .overlay { RoundedRectangle(cornerRadius: Theme.radiusLarge).strokeBorder(Theme.border) }
+      .background(Theme.card, in: .rect(cornerRadius: Theme.Radius.xl))
+      .overlay { RoundedRectangle(cornerRadius: Theme.Radius.xl).strokeBorder(Theme.border) }
       .shadow(color: .black.opacity(0.25), radius: 24, y: 12)
       .frame(maxWidth: Zoom.px(mode == .files ? 576 : 720))
       .padding(.horizontal, 16).padding(.top, Zoom.px(48)).padding(.bottom, Zoom.px(48))
@@ -224,7 +224,7 @@ private struct HitRow: View {
     }
     .frame(maxWidth: .infinity, alignment: .leading)
     .padding(.horizontal, Zoom.px(8)).padding(.vertical, Zoom.px(4))
-    .background(selected ? Theme.accent : .clear, in: .rect(cornerRadius: Theme.radiusSmall))
+    .background(selected ? Theme.accent : .clear, in: .rect(cornerRadius: Theme.Radius.md))
     .help(hit.path)
     .accessibilityElement(children: .combine)
     .accessibilityAddTraits(selected ? [.isButton, .isSelected] : .isButton)

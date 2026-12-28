@@ -55,7 +55,7 @@ struct MoveThreadSheet: View {
           if target.id == Self.scratch { Image(systemName: "tray") } else { ProjectMonogram(name: target.title) }
           VStack(alignment: .leading, spacing: 1) {
             Text(target.title).lineLimit(1)
-            Text(target.path).font(Theme.Text.xxs).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
+            Text(target.path).font(Theme.Text.xs2).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
           }
         }
         .tag(target.id)

@@ -61,7 +61,7 @@ struct SidebarIconButton: View {
       }
         .foregroundStyle(hovered ? Theme.foreground : Theme.mutedForeground.opacity(0.75))
         .frame(width: Zoom.px(size), height: Zoom.px(size))
-        .background(hovered ? Theme.sidebarRowHover : .clear, in: RoundedRectangle(cornerRadius: Theme.radiusSmall))
+        .background(hovered ? Theme.sidebarRowHover : .clear, in: RoundedRectangle(cornerRadius: Theme.Radius.md))
         .contentShape(Rectangle())
     }
     .buttonStyle(.plain)
@@ -469,7 +469,7 @@ struct ProjectColorPanel: View {
       Text(name).font(.scaled(12, weight: .medium)).lineLimit(1)
         .padding(.horizontal, Zoom.px(8)).frame(maxWidth: .infinity, minHeight: Zoom.px(32), alignment: .leading)
         .background(
-          Color(hex: color ?? 0x3B82F6).opacity(ProjectTint.opacity), in: RoundedRectangle(cornerRadius: Theme.radiusSmall))
+          Color(hex: color ?? 0x3B82F6).opacity(ProjectTint.opacity), in: RoundedRectangle(cornerRadius: Theme.Radius.md))
       HStack(spacing: Zoom.px(6)) {
         ForEach(ProjectTint.presets, id: \.self) { preset in
           Button { setColor(preset) } label: {

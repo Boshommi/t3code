@@ -6,7 +6,7 @@ import Foundation
 /// keywords, strings, comments, numbers, types, calls, and a few
 /// language-shaped extras (diff lines, JSON keys, markup tags, CSS properties).
 public enum SyntaxHighlighter {
-  public enum Kind: Sendable {
+  public enum Kind: CaseIterable, Sendable {
     case plain, keyword, string, comment, number, type, function, property, tag, variable, added, removed, meta
   }
 

@@ -61,18 +61,9 @@ struct MarkdownCodeBlock: View {
   }
 }
 
-/// GitHub light/dark token colors, close to the web's Pierre themes. Dynamic
+/// The web's code colors (pierre-dark, and the darkened pierre-light it calls t3-light). Dynamic
 /// colors, so a cached highlight follows an appearance change.
 enum SyntaxColors {
-  private static let keyword = Theme.adaptive(light: 0xCF222E, dark: 0xFF7B72)
-  private static let string = Theme.adaptive(light: 0x0A3069, dark: 0xA5D6FF)
-  private static let comment = Theme.adaptive(light: 0x6E7781, dark: 0x8B949E)
-  private static let constant = Theme.adaptive(light: 0x0550AE, dark: 0x79C0FF)
-  private static let type = Theme.adaptive(light: 0x953800, dark: 0xFFA657)
-  private static let function = Theme.adaptive(light: 0x8250DF, dark: 0xD2A8FF)
-  private static let tag = Theme.adaptive(light: 0x116329, dark: 0x7EE787)
-  private static let removed = Theme.adaptive(light: 0x82071E, dark: 0xFFA198)
-
   static func attributed(_ code: String, language: String) -> AttributedString {
     guard let spans = SyntaxHighlighter.highlight(code, language: language) else { return AttributedString(code) }
     let bytes = Array(code.utf8)
@@ -89,16 +80,29 @@ enum SyntaxColors {
   }
 
   static func color(_ kind: SyntaxHighlighter.Kind) -> Color? {
+    scope(kind).flatMap { colors[$0] }
+  }
+
+  private static let colors = Dictionary(
+    uniqueKeysWithValues: SyntaxHighlighter.Kind.allCases.compactMap(scope).map { scope in
+      let color = { (dark: Bool) in SyntaxPalette.color(scope, dark: dark)! }
+      return (scope, Color(nsColor: NSColor(light: color(false), dark: color(true))))
+    })
+
+  private static func scope(_ kind: SyntaxHighlighter.Kind) -> String? {
     switch kind {
     case .plain, .meta: nil
-    case .keyword: keyword
-    case .string: string
-    case .comment: comment
-    case .number, .property: constant
-    case .type, .variable: type
-    case .function: function
-    case .tag, .added: tag
-    case .removed: removed
+    case .keyword: "keyword"
+    case .string: "string"
+    case .comment: "comment"
+    case .number: "number"
+    case .property: "property"
+    case .type: "type"
+    case .variable: "variable"
+    case .function: "function"
+    case .tag: "tag"
+    case .added: "diff.plus"
+    case .removed: "diff.minus"
     }
   }
 }

@@ -121,8 +121,8 @@ struct ReconnectingBanner: View {
     }
     .font(.scaled(12))
     .padding(.horizontal, Zoom.px(12)).padding(.vertical, Zoom.px(8))
-    .background(Theme.warning.opacity(0.12), in: RoundedRectangle(cornerRadius: Theme.radius))
-    .overlay(RoundedRectangle(cornerRadius: Theme.radius).strokeBorder(Theme.warning.opacity(0.35)))
+    .background(Theme.warning.opacity(0.12), in: RoundedRectangle(cornerRadius: Theme.Radius.lg))
+    .overlay(RoundedRectangle(cornerRadius: Theme.Radius.lg).strokeBorder(Theme.warning.opacity(0.35)))
     .accessibilityElement(children: .combine)
   }
 }

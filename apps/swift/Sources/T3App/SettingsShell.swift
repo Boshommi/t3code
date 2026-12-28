@@ -116,7 +116,7 @@ struct SettingsSidebar: View {
           .onSubmit { if let first = pages.first ?? hits.first?.page { open(first) } }
           .onExitCommand { query = "" }
         if query.isEmpty {
-          Text("/").font(Theme.Text.xxs.monospaced()).foregroundStyle(Theme.mutedForeground)
+          Text("/").font(Theme.Text.xs2.monospaced()).foregroundStyle(Theme.mutedForeground)
             .padding(.horizontal, 5).frame(height: 18)
             .overlay { RoundedRectangle(cornerRadius: 4).strokeBorder(Theme.border) }
         } else {
@@ -127,7 +127,7 @@ struct SettingsSidebar: View {
       }
       .padding(.horizontal, 8)
       .frame(height: 32)
-      .background(hovered ? Theme.sidebarRowHover : .clear, in: RoundedRectangle(cornerRadius: Theme.radiusSmall))
+      .background(hovered ? Theme.sidebarRowHover : .clear, in: RoundedRectangle(cornerRadius: Theme.Radius.md))
       .onHover { hovered = $0 }
       // A native sidebar list: accent selection, arrow-key navigation and focus ring.
       List(selection: Binding(get: { page }, set: { if let item = $0 { open(item) } })) {
@@ -141,7 +141,7 @@ struct SettingsSidebar: View {
               Button { open(hit.page) } label: {
                 VStack(alignment: .leading, spacing: 1) {
                   Text(hit.title)
-                  Text(hit.page.title).font(Theme.Text.xxs).foregroundStyle(Theme.mutedForeground)
+                  Text(hit.page.title).font(Theme.Text.xs2).foregroundStyle(Theme.mutedForeground)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .contentShape(Rectangle())
@@ -335,7 +335,7 @@ private struct ScopeChip: View {
     .foregroundStyle(Theme.foreground)
     .padding(.horizontal, 6)
     .padding(.vertical, 2)
-    .background(hovered ? Theme.accent : .clear, in: RoundedRectangle(cornerRadius: Theme.radiusSmall))
+    .background(hovered ? Theme.accent : .clear, in: RoundedRectangle(cornerRadius: Theme.Radius.md))
     .onHover { hovered = $0 }
   }
 }
@@ -404,8 +404,8 @@ extension View {
   /// `rounded-xl border border-border/60 bg-card/40`.
   func settingsCardStyle() -> some View {
     background(Theme.card.opacity(0.4))
-      .clipShape(RoundedRectangle(cornerRadius: Theme.radiusLarge))
-      .overlay { RoundedRectangle(cornerRadius: Theme.radiusLarge).strokeBorder(Theme.border.opacity(0.6)) }
+      .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.xl))
+      .overlay { RoundedRectangle(cornerRadius: Theme.Radius.xl).strokeBorder(Theme.border.opacity(0.6)) }
   }
 }
 

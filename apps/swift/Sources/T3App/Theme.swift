@@ -1,52 +1,37 @@
 import AppKit
 import SwiftUI
+import T3Core
 
-/// The web client's default theme tokens (apps/web/src/index.css), light and
-/// dark, so the native views match the web and desktop apps.
-enum Theme {
-  static var background: Color { ThemeStore.shared.tokens.background }
-  static var foreground: Color { ThemeStore.shared.tokens.foreground }
-  static var card: Color { ThemeStore.shared.tokens.card }
-  static var sidebar: Color { ThemeStore.shared.tokens.sidebar }
-  static var muted: Color { ThemeStore.shared.tokens.muted }
-  static var mutedForeground: Color { ThemeStore.shared.tokens.mutedForeground }
-  static var accent: Color { ThemeStore.shared.tokens.accent }
-  static var border: Color { ThemeStore.shared.tokens.border }
-  static var input: Color { ThemeStore.shared.tokens.input }
-  static var primary: Color { ThemeStore.shared.tokens.primary }
-  static let success = Color(hex: 0x10B981)
-  static var warning: Color { ThemeStore.shared.tokens.warning }
-  static let info = Color(hex: 0x3B82F6)
-  static var error: Color { ThemeStore.shared.tokens.error }
-  static var sidebarRowHover: Color { ThemeStore.shared.tokens.sidebarRowHover }
-  static var sidebarRowSelected: Color { ThemeStore.shared.tokens.sidebarRowSelected }
+/// The web client's design tokens (apps/web/src/index.css). Colors are in `ThemeColors.swift`,
+/// text in `TextStyles.swift`.
+enum Theme: ThemeScope {
+  static var colors: ThemeColorTable { ThemeStore.shared.tokens.root }
 
-  /// `--radius` and the derived `rounded-*` sizes.
-  static var radius: CGFloat { Zoom.px(10) }
-  static var radiusSmall: CGFloat { Zoom.px(6) }
-  static var radiusLarge: CGFloat { Zoom.px(14) }
+  /// Colors inside the sidebar (`[data-app-sidebar]`).
+  enum InSidebar: ThemeScope {
+    static var colors: ThemeColorTable { ThemeStore.shared.tokens.sidebar }
+  }
+
+  /// Tailwind's `rounded-*`, from the web's `--radius`.
+  enum Radius {
+    static var xs: CGFloat { Zoom.px(2) }
+    static var sm: CGFloat { Zoom.px(base - 4) }
+    static var md: CGFloat { Zoom.px(base - 2) }
+    static var lg: CGFloat { Zoom.px(base) }
+    static var xl: CGFloat { Zoom.px(base + 4) }
+    static var xl2: CGFloat { Zoom.px(base + 8) }
+    static var xl3: CGFloat { Zoom.px(base + 12) }
+    /// `--control-radius`: buttons, inputs and rows, whatever the theme's radius.
+    static var control: CGFloat { Zoom.px(8) }
+
+    private static var base: CGFloat { ThemeStore.shared.selectedId == "liquid-glass" ? 12 : 8 }
+  }
 
   /// `--chat-content-max-width` (46rem): the transcript and composer lane.
   static var chatContentMaxWidth: CGFloat { Zoom.px(ThemeStore.shared.chatContentMaxWidth) }
-  /// `--chat-composer-outline`: black 8% in light, white 5% in dark.
-  static let composerOutline = Color(nsColor: NSColor(name: nil) { appearance in
-    appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
-      ? NSColor(white: 1, alpha: 0.05) : NSColor(white: 0, alpha: 0.08)
-  })
-
-  /// Tailwind text sizes the web uses (`text-xs` … `text-base`).
-  enum Text {
-    static var xxs: Font { .scaled(11) }
-    static var xs: Font { .scaled(12) }
-    static var sm: Font { .scaled(13) }
-    static var base: Font { .scaled(14) }
-    static var mono: Font { .scaled(12, design: .monospaced) }
-  }
 
   static func adaptive(light: UInt32, dark: UInt32) -> Color {
-    Color(nsColor: NSColor(name: nil) { appearance in
-      appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua ? NSColor(hex: dark) : NSColor(hex: light)
-    })
+    Color(nsColor: NSColor(light: CSSColor(hex: light), dark: CSSColor(hex: dark)))
   }
 }
 
@@ -74,7 +59,8 @@ enum Theme {
     }
   }
 
-  var factor: CGFloat { pow(1.2, level) }
+  /// The interface text size sets the web's rem, which every size there is made of.
+  var factor: CGFloat { pow(1.2, level) * FontSettings.shared.interfaceSize / 16 }
 
   /// `T3_ZOOM_LEVEL` overrides the saved level, for scripted snapshots.
   private init() {
@@ -103,9 +89,12 @@ enum Theme {
 }
 
 extension Font {
-  /// `Font.system(size:)` at the current zoom.
+  /// `Font.system(size:)` at the current zoom, in the chosen interface or code font.
   static func scaled(_ size: CGFloat, weight: Font.Weight = .regular, design: Font.Design = .default) -> Font {
-    .system(size: size * Zoom.shared.factor, weight: weight, design: design)
+    let size = size * Zoom.shared.factor
+    let fonts = FontSettings.shared
+    let family = design == .monospaced ? fonts.codeFamily : design == .default ? fonts.interfaceFamily : ""
+    return family.isEmpty ? .system(size: size, weight: weight, design: design) : .custom(family, fixedSize: size).weight(weight)
   }
 
   /// A macOS text style at the current zoom; plain `.body` or `.caption` ignore it.

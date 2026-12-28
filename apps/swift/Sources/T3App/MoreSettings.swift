@@ -65,8 +65,8 @@ private struct AppearanceModeTile: View {
     Button(action: action) {
       VStack(spacing: 6) {
         HStack(spacing: 0) {
-          if mode != "dark" { swatch(ThemeStore.shared.palette(ThemeStore.shared.selectedId)?.light ?? []) }
-          if mode != "light" { swatch(ThemeStore.shared.palette(ThemeStore.shared.selectedId)?.dark ?? []) }
+          if mode != "dark" { swatch(dark: false) }
+          if mode != "light" { swatch(dark: true) }
         }
         .frame(height: 56)
         .clipShape(RoundedRectangle(cornerRadius: 8))
@@ -88,12 +88,13 @@ private struct AppearanceModeTile: View {
   }
 
   /// Canvas with a sidebar strip and an accent bar, like ThemeWireframe.tsx.
-  private func swatch(_ colors: [UInt32]) -> some View {
-    HStack(spacing: 0) {
-      Color(hex: colors.count > 3 ? colors[3] : 0).frame(width: 18)
+  private func swatch(dark: Bool) -> some View {
+    let palette = ThemeStore.shared.current
+    return HStack(spacing: 0) {
+      palette.preview(.sidebar, dark: dark).frame(width: 18)
       ZStack(alignment: .bottomLeading) {
-        Color(hex: colors.first ?? 0)
-        Capsule().fill(Color(hex: colors.count > 9 ? colors[9] : 0)).frame(width: 24, height: 6).padding(8)
+        palette.preview(.background, dark: dark)
+        Capsule().fill(palette.preview(.messageAction, dark: dark)).frame(width: 24, height: 6).padding(8)
       }
     }
   }
@@ -111,11 +112,10 @@ private struct ThemeCard: View {
     Button(action: select) {
       VStack(alignment: .leading, spacing: 8) {
         HStack(spacing: 4) {
-          ForEach([palette.light, palette.dark].indices, id: \.self) { index in
-            let colors = index == 0 ? palette.light : palette.dark
+          ForEach([false, true], id: \.self) { dark in
             HStack(spacing: -4) {
-              ForEach([0, 6, 9], id: \.self) { role in
-                Circle().fill(Color(hex: colors[role])).frame(width: 14, height: 14)
+              ForEach([ThemeToken.background, .accent, .messageAction], id: \.self) { token in
+                Circle().fill(palette.preview(token, dark: dark)).frame(width: 14, height: 14)
                   .overlay { Circle().strokeBorder(Theme.border.opacity(0.6)) }
               }
             }

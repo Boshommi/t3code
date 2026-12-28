@@ -39,8 +39,8 @@ struct TranscriptMenuItem {
   static let scheme = "t3doc"
 
   var body: NSFont { style.font(14) }
-  var foreground: NSColor { NSColor(Theme.foreground) }
-  var muted: NSColor { NSColor(Theme.mutedForeground) }
+  var foreground: NSColor { Theme.ns(.foreground) }
+  var muted: NSColor { Theme.ns(.mutedForeground) }
 
   func paragraph(lineSpacing: CGFloat = 0, _ change: (NSMutableParagraphStyle) -> Void = { _ in }) -> NSParagraphStyle {
     let style = NSMutableParagraphStyle()
@@ -97,7 +97,7 @@ struct TranscriptMenuItem {
       attributes[.font] = runFont
       if let link = run.link {
         attributes[.link] = link
-        attributes[.foregroundColor] = NSColor(Theme.primary)
+        attributes[.foregroundColor] = Theme.ns(.primary)
       } else if let tint = run[AttributeScopes.SwiftUIAttributes.ForegroundColorAttribute.self] {
         attributes[.foregroundColor] = NSColor(tint)
       } else {
@@ -141,7 +141,7 @@ struct TranscriptMenuItem {
             paragraph.tabStops = [NSTextTab(textAlignment: .left, location: start + style.px(20))]
           })
       case .quote(let value):
-        let block = DecoratedBlock(.leftBar(NSColor(Theme.border)))
+        let block = DecoratedBlock(.leftBar(Theme.ns(.border)))
         block.setWidth(style.px(12), type: .absoluteValueType, for: .padding, edge: .minX)
         append(
           inline(MarkdownCache.inline(value), font: body, color: muted),
@@ -151,7 +151,7 @@ struct TranscriptMenuItem {
       case .table(let table):
         self.table(table)
       case .rule:
-        let block = DecoratedBlock(.midLine(NSColor(Theme.border)))
+        let block = DecoratedBlock(.midLine(Theme.ns(.border)))
         append(NSAttributedString(string: " ", attributes: [.font: style.font(4)]), paragraph { $0.textBlocks = [block] })
       }
     }
@@ -161,7 +161,7 @@ struct TranscriptMenuItem {
   /// highlighted code on the accent surface.
   mutating func code(_ code: String, language: String) {
     let block = DecoratedBlock(
-      .box(fill: NSColor(Theme.accent), stroke: NSColor(Theme.border).withAlphaComponent(0.7), radius: style.px(8)))
+      .box(fill: Theme.ns(.accent), stroke: Theme.ns(.border).withAlphaComponent(0.7), radius: style.px(8)))
     block.setWidth(style.px(12), type: .absoluteValueType, for: .padding, edge: .minX)
     block.setWidth(style.px(12), type: .absoluteValueType, for: .padding, edge: .maxX)
     block.setWidth(style.px(4), type: .absoluteValueType, for: .padding, edge: .minY)
@@ -199,7 +199,7 @@ struct TranscriptMenuItem {
     grid.collapsesBorders = true
     grid.setContentWidth(100, type: .percentageValueType)
     let font = style.font(12)
-    let rule = NSColor(Theme.border).withAlphaComponent(0.6)
+    let rule = Theme.ns(.border).withAlphaComponent(0.6)
     let rows = [table.header] + table.rows
     for (row, cells) in rows.enumerated() {
       for column in 0..<grid.numberOfColumns {
@@ -236,7 +236,7 @@ struct TranscriptMenuItem {
 
   /// TurnFoldRow: "Worked for 28s ›" over a hairline.
   mutating func fold(_ label: String, expanded: Bool, toggle: @escaping () -> Void) {
-    let block = DecoratedBlock(.bottomLine(NSColor(Theme.border).withAlphaComponent(0.6)))
+    let block = DecoratedBlock(.bottomLine(Theme.ns(.border).withAlphaComponent(0.6)))
     block.setWidth(style.px(4), type: .absoluteValueType, for: .padding, edge: .minY)
     block.setWidth(style.px(8), type: .absoluteValueType, for: .padding, edge: .maxY)
     block.setWidth(style.px(4), type: .absoluteValueType, for: .padding, edge: .minX)
@@ -260,7 +260,7 @@ struct TranscriptMenuItem {
 
   /// TranscriptRow `.todo`: a titled card on the muted surface.
   mutating func card(title: String, body detail: String) {
-    let block = DecoratedBlock(.box(fill: NSColor(Theme.muted), stroke: NSColor(Theme.border), radius: Theme.radius))
+    let block = DecoratedBlock(.box(fill: Theme.ns(.muted), stroke: Theme.ns(.border), radius: Theme.Radius.lg))
     for edge in [NSRectEdge.minX, .maxX, .minY, .maxY] {
       block.setWidth(style.px(10), type: .absoluteValueType, for: .padding, edge: edge)
     }

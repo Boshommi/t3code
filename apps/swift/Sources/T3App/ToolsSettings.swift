@@ -178,7 +178,7 @@ private struct McpServersSection<Header: View>: View {
         HStack(spacing: 8) {
           Text(name).font(Theme.Text.sm.weight(.medium)).foregroundStyle(enabled ? Theme.foreground : Theme.mutedForeground)
           if let label = Self.status(status, transport: transport, enabled: enabled, gatewayOn: gateway?["enabled"]?.bool ?? true) {
-            Text(label.text).font(Theme.Text.xxs).foregroundStyle(label.problem ? Theme.warning : Theme.mutedForeground).help(label.detail)
+            Text(label.text).font(Theme.Text.xs2).foregroundStyle(label.problem ? Theme.warning : Theme.mutedForeground).help(label.detail)
           }
         }
         Text(summary).font(Theme.Text.mono).foregroundStyle(Theme.mutedForeground).lineLimit(1).truncationMode(.middle).help(summary)
@@ -388,7 +388,7 @@ private struct AgentMcpServersSection: View {
       VStack(alignment: .leading, spacing: 2) {
         HStack(spacing: 8) {
           Text(name).font(Theme.Text.sm.weight(.medium))
-          Text(Array(Set(from)).sorted().joined(separator: ", ")).font(Theme.Text.xxs).foregroundStyle(Theme.mutedForeground)
+          Text(Array(Set(from)).sorted().joined(separator: ", ")).font(Theme.Text.xs2).foregroundStyle(Theme.mutedForeground)
             .help(files.joined(separator: "\n"))
         }
         Text(transport.map(McpServersSection<EmptyView>.summary) ?? "Uses SSE, which T3 Code doesn't support.").font(Theme.Text.mono)

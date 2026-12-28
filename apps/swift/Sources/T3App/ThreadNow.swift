@@ -37,8 +37,8 @@ struct ThreadNotice<Actions: View>: View {
     }
     .font(.scaled(12))
     .padding(.horizontal, Zoom.px(12)).padding(.vertical, Zoom.px(8))
-    .background(Theme.card, in: RoundedRectangle(cornerRadius: Theme.radius))
-    .overlay(RoundedRectangle(cornerRadius: Theme.radius).strokeBorder(Theme.border))
+    .background(Theme.card, in: RoundedRectangle(cornerRadius: Theme.Radius.lg))
+    .overlay(RoundedRectangle(cornerRadius: Theme.Radius.lg).strokeBorder(Theme.border))
   }
 }
 
@@ -130,8 +130,8 @@ private struct BackgroundWorkNotice: View {
             .frame(maxWidth: .infinity, alignment: .leading).padding(Zoom.px(12))
         }
         .frame(maxHeight: Zoom.px(260)).fixedSize(horizontal: false, vertical: true)
-        .background(Theme.card, in: RoundedRectangle(cornerRadius: Theme.radius))
-        .overlay(RoundedRectangle(cornerRadius: Theme.radius).strokeBorder(Theme.border))
+        .background(Theme.card, in: RoundedRectangle(cornerRadius: Theme.Radius.lg))
+        .overlay(RoundedRectangle(cornerRadius: Theme.Radius.lg).strokeBorder(Theme.border))
       }
     }
   }

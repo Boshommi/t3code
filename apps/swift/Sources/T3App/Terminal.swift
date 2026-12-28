@@ -450,7 +450,7 @@ struct TerminalPanel: View {
     return HStack(spacing: 6) {
       Text(model.active.map(model.label) ?? "Terminal").font(Theme.Text.xs.weight(.medium))
       if let active = model.active, let status = model.sessions[active]?.status, status != "running" {
-        Text(status).font(Theme.Text.xxs).foregroundStyle(Theme.mutedForeground)
+        Text(status).font(Theme.Text.xs2).foregroundStyle(Theme.mutedForeground)
       }
       Spacer()
       Button("Split Terminal Horizontally", systemImage: "rectangle.split.2x1") { model.split(stacked: false) }
@@ -485,7 +485,7 @@ struct TerminalPanel: View {
               EmulatorView(session: session, model: model, focused: id == model.active)
                 .frame(minWidth: 0, maxWidth: .infinity, maxHeight: .infinity)
               if let error = session.error {
-                Text(error).font(Theme.Text.xxs).foregroundStyle(Theme.error).lineLimit(2).padding(.horizontal, 6)
+                Text(error).font(Theme.Text.xs2).foregroundStyle(Theme.error).lineLimit(2).padding(.horizontal, 6)
               }
             }
             .overlay { if group.ids.count > 1, id != model.active { Color.black.opacity(0.04).allowsHitTesting(false) } }
@@ -511,7 +511,7 @@ private struct TerminalList: View {
       VStack(alignment: .leading, spacing: 2) {
         ForEach(model.groups, id: \.id) { group in
           Text("\(group.ids.count == 1 ? "Single" : group.stacked ? "Stacked" : "Side by side") · \(group.ids.count)")
-            .font(Theme.Text.xxs).foregroundStyle(Theme.mutedForeground).padding(.top, 6).padding(.horizontal, 8)
+            .font(Theme.Text.xs2).foregroundStyle(Theme.mutedForeground).padding(.top, 6).padding(.horizontal, 8)
           ForEach(group.ids, id: \.self) { id in
             HStack(spacing: 6) {
               Button { model.activate(id) } label: {
@@ -544,7 +544,7 @@ private struct TerminalList: View {
 
 /// The web terminal's palette (`terminalThemeFromApp`, apps/web/src/index.css).
 @MainActor enum TerminalTheme {
-  static let background = Theme.background
+  static var background: SwiftUI.Color { Theme.terminalBackground }
   static let light: [UInt32] = [
     0x000000, 0xCD3131, 0x107C10, 0x949800, 0x0451A5, 0xBC05BC, 0x0598BC, 0x555555,
     0x666666, 0xCD3131, 0x14CE14, 0xB5BA00, 0x0451A5, 0xBC05BC, 0x0598BC, 0xA5A5A5,
@@ -557,10 +557,11 @@ private struct TerminalList: View {
   static func apply(to view: SwiftTerm.TerminalView) {
     let dark = view.effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
     view.installColors((dark ? Self.dark : Self.light).map(Self.color))
-    view.nativeBackgroundColor = NSColor(hex: dark ? 0x0A0A0A : 0xFCFCFC)
-    view.nativeForegroundColor = NSColor(hex: dark ? 0xF5F5F5 : 0x27272A)
-    view.caretColor = dark ? NSColor(hex: 0xB4CBFF) : NSColor(hex: 0x26384E)
-    view.selectedTextBackgroundColor = dark ? NSColor(hex: 0xB4CBFF, alpha: 0.25) : NSColor(hex: 0x253F63, alpha: 0.2)
+    let colors = ThemeStore.shared.current.variables(dark: dark).root
+    view.nativeBackgroundColor = NSColor(colors[.terminalBackground]!)
+    view.nativeForegroundColor = NSColor(colors[.terminalForeground]!)
+    view.caretColor = NSColor(colors[.terminalCursor]!)
+    view.selectedTextBackgroundColor = NSColor(colors[.terminalSelection]!)
   }
 
   private static func color(_ rgb: UInt32) -> SwiftTerm.Color {
@@ -583,6 +584,10 @@ enum TerminalFont {
   private static let symbols = ["Symbols Nerd Font Mono", "Symbols Nerd Font", "PowerlineSymbols"]
 
   static func make(size: CGFloat) -> NSFont {
+    if !FontSettings.shared.terminalFamily.isEmpty,
+      let font = NSFontManager.shared.font(
+        withFamily: FontSettings.shared.terminalFamily, traits: [], weight: 5, size: size)
+    { return font }
     let families = NSFontManager.shared.availableFontFamilies
     let installed = Set(families)
     // A full Nerd Font is the face itself: SwiftTerm derives bold and italic
@@ -596,14 +601,6 @@ enum TerminalFont {
     let cascade = symbols.filter(installed.contains).map { NSFontDescriptor(fontAttributes: [.family: $0]) }
     guard !cascade.isEmpty else { return base }
     return NSFont(descriptor: base.fontDescriptor.addingAttributes([.cascadeList: cascade]), size: size) ?? base
-  }
-}
-
-private extension NSColor {
-  convenience init(hex: UInt32, alpha: CGFloat = 1) {
-    self.init(
-      srgbRed: CGFloat((hex >> 16) & 0xFF) / 255, green: CGFloat((hex >> 8) & 0xFF) / 255,
-      blue: CGFloat(hex & 0xFF) / 255, alpha: alpha)
   }
 }
 
@@ -648,7 +645,7 @@ struct EmulatorView: NSViewRepresentable {
   func makeNSView(context: Context) -> T3TerminalView {
     // A zero frame would start a 1×1 terminal and resize the server's shell to it.
     let view = T3TerminalView(frame: NSRect(x: 0, y: 0, width: 800, height: 230))
-    view.font = TerminalFont.make(size: 13)
+    view.font = TerminalFont.make(size: FontSettings.shared.terminalSize)
     TerminalTheme.apply(to: view)
     view.changeScrollback(10_000)
     view.optionAsMetaKey = true

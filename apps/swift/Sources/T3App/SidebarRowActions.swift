@@ -74,7 +74,7 @@ struct UndoNotice: View {
         Text("\(notice), \(key) to undo")
           .font(Theme.Text.xs).foregroundStyle(Theme.mutedForeground)
           .padding(.horizontal, Zoom.px(8)).frame(maxWidth: .infinity, minHeight: Zoom.px(28), alignment: .leading)
-          .background(Theme.sidebarRowHover, in: RoundedRectangle(cornerRadius: Theme.radiusSmall))
+          .background(Theme.sidebarRowHover, in: RoundedRectangle(cornerRadius: Theme.Radius.md))
           .contentShape(Rectangle())
       }
       .buttonStyle(.plain)

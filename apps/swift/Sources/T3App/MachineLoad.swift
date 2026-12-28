@@ -170,7 +170,7 @@ private struct HostPressureNotice: View {
       }
       .font(Theme.Text.xs)
       .padding(.horizontal, Zoom.px(8)).frame(minHeight: Zoom.px(28))
-      .background(Theme.warning.opacity(0.12), in: RoundedRectangle(cornerRadius: Theme.radiusSmall))
+      .background(Theme.warning.opacity(0.12), in: RoundedRectangle(cornerRadius: Theme.Radius.md))
       .contentShape(Rectangle())
     }
     .buttonStyle(.plain)

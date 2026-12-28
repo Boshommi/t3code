@@ -385,7 +385,7 @@ struct ComposerView: View {
       }
     }
     .padding(Zoom.px(4))
-    .glassCard(cornerRadius: Theme.radius + 2)
+    .glassCard(cornerRadius: Theme.Radius.lg + 2)
   }
 
   private var suggestionRows: some View {
@@ -402,7 +402,7 @@ struct ComposerView: View {
           }
           .padding(.horizontal, Zoom.px(8))
           .frame(height: Zoom.px(28))
-          .background(index == selected ? Theme.accent : .clear, in: RoundedRectangle(cornerRadius: Theme.radiusSmall))
+          .background(index == selected ? Theme.accent : .clear, in: RoundedRectangle(cornerRadius: Theme.Radius.md))
           .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -1132,14 +1132,14 @@ private struct DraftAttachmentView: View {
       HStack(spacing: Zoom.px(6)) {
         Image(systemName: "doc").foregroundStyle(Theme.mutedForeground)
         Text(draft.name).foregroundStyle(Theme.foreground).lineLimit(1)
-        Text(draft.byteCount.formatted(.byteCount(style: .file))).font(Theme.Text.xxs).foregroundStyle(Theme.mutedForeground)
+        Text(draft.byteCount.formatted(.byteCount(style: .file))).font(Theme.Text.xs2).foregroundStyle(Theme.mutedForeground)
         removeButton
       }
       .font(Theme.Text.xs)
       .padding(.leading, Zoom.px(8))
       .padding(.trailing, Zoom.px(4))
       .frame(height: Zoom.px(28))
-      .overlay { RoundedRectangle(cornerRadius: Theme.radiusSmall).strokeBorder(Theme.border) }
+      .overlay { RoundedRectangle(cornerRadius: Theme.Radius.md).strokeBorder(Theme.border) }
     }
   }
 

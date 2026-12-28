@@ -25,8 +25,8 @@ struct RequestCardSurface<Content: View>: View {
     .foregroundStyle(Theme.foreground)
     .padding(Zoom.px(12))
     .frame(maxWidth: .infinity, alignment: .leading)
-    .background(Theme.card, in: RoundedRectangle(cornerRadius: Theme.radiusLarge))
-    .overlay { RoundedRectangle(cornerRadius: Theme.radiusLarge).strokeBorder(tint.opacity(0.35)) }
+    .background(Theme.card, in: RoundedRectangle(cornerRadius: Theme.Radius.xl))
+    .overlay { RoundedRectangle(cornerRadius: Theme.Radius.xl).strokeBorder(tint.opacity(0.35)) }
   }
 }
 
@@ -75,7 +75,7 @@ struct ApprovalCard: View {
       if !approval.prompt.isEmpty {
         ScrollView { prompt }
         .frame(maxHeight: Zoom.px(220))
-        .background(Theme.muted.opacity(0.6), in: RoundedRectangle(cornerRadius: Theme.radiusSmall))
+        .background(Theme.muted.opacity(0.6), in: RoundedRectangle(cornerRadius: Theme.Radius.md))
       }
       if let explanation = approval.overrideExplanation {
         DisclosureGroup("Why it still asks in full access") {

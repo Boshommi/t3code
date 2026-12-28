@@ -142,7 +142,7 @@ struct KeybindingsSettingsView: View {
       ForEach(Self.inDefaultOrder(model.keybindings)) { binding in
         SettingsRow(Keybinding.commandLabel(binding.command), description: binding.when.map { "When \($0)" }) {
           if binding.isCustom {
-            Text("Custom").font(Theme.Text.xxs).foregroundStyle(Theme.mutedForeground)
+            Text("Custom").font(Theme.Text.xs2).foregroundStyle(Theme.mutedForeground)
           }
           Text(binding.label).font(Theme.Text.mono)
             .padding(.horizontal, 6).frame(height: 20)

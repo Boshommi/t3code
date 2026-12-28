@@ -91,7 +91,7 @@ struct SourceView: NSViewRepresentable {
       paragraph.defaultTabInterval = font.maximumAdvancement.width * 4
       storage.setAttributedString(
         NSAttributedString(
-          string: text, attributes: [.font: font, .foregroundColor: NSColor(Theme.foreground), .paragraphStyle: paragraph]))
+          string: text, attributes: [.font: font, .foregroundColor: Theme.ns(.foreground), .paragraphStyle: paragraph]))
       ruler?.setText(text, font: .monospacedDigitSystemFont(ofSize: Zoom.px(11), weight: .regular))
       if reload, let origin { view.scroll(origin) }
 

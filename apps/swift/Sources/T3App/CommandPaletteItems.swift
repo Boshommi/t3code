@@ -15,7 +15,7 @@ struct PaletteItem: Identifiable {
     case symbol(String)
     case project(String)
     /// A theme's light and dark canvas and accent colors.
-    case theme(light: [UInt32], dark: [UInt32])
+    case theme(ThemePalette)
   }
 
   enum Subtitle {

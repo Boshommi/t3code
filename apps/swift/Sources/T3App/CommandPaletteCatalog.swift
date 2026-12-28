@@ -207,7 +207,7 @@ import T3Core
     let items = store.all.map { palette in
       PaletteItem(
         id: "theme:\(palette.id)", title: palette.label,
-        subtitle: palette.onlyAppearance.map { .text("For \($0) mode") }, icon: .theme(light: palette.light, dark: palette.dark),
+        subtitle: palette.onlyAppearance.map { .text("For \($0) mode") }, icon: .theme(palette),
         searchTerms: [palette.label, "theme", "appearance"], trailing: store.selectedId == palette.id ? "Current" : nil,
         action: .run { perform { store.select(palette.id) } })
     }

@@ -435,9 +435,9 @@ struct IssueDetailView: View {
           }
           .buttonStyle(.plain)
           if thread["archivedAt"]?.string != nil {
-            Text("Archived").font(Theme.Text.xxs).foregroundStyle(Theme.mutedForeground)
+            Text("Archived").font(Theme.Text.xs2).foregroundStyle(Theme.mutedForeground)
           } else if thread["settled"]?.bool == true {
-            Text("Settled").font(Theme.Text.xxs).foregroundStyle(Theme.mutedForeground)
+            Text("Settled").font(Theme.Text.xs2).foregroundStyle(Theme.mutedForeground)
           }
           Spacer(minLength: 0)
           if model.canLink {
@@ -474,7 +474,7 @@ struct IssueDetailView: View {
             }
             .buttonStyle(.plain).lineLimit(1)
             if pull["closesIssue"]?.bool == true {
-              Text("Closes this issue").font(Theme.Text.xxs).foregroundStyle(Theme.mutedForeground).fixedSize()
+              Text("Closes this issue").font(Theme.Text.xs2).foregroundStyle(Theme.mutedForeground).fixedSize()
             }
           }
           .font(Theme.Text.sm)
@@ -526,8 +526,8 @@ struct IssueDetailView: View {
     }
     .padding(Zoom.px(12))
     .frame(maxWidth: .infinity, alignment: .leading)
-    .background(Theme.card.opacity(0.4), in: RoundedRectangle(cornerRadius: Theme.radius))
-    .overlay { RoundedRectangle(cornerRadius: Theme.radius).strokeBorder(Theme.border.opacity(0.6)) }
+    .background(Theme.card.opacity(0.4), in: RoundedRectangle(cornerRadius: Theme.Radius.lg))
+    .overlay { RoundedRectangle(cornerRadius: Theme.Radius.lg).strokeBorder(Theme.border.opacity(0.6)) }
   }
 
   @ViewBuilder private func event(_ event: JSON) -> some View {
@@ -553,7 +553,7 @@ private struct IssueSectionTitle: View {
 extension View {
   func issueFieldStyle() -> some View {
     scrollContentBackground(.hidden).padding(Zoom.px(6))
-      .overlay { RoundedRectangle(cornerRadius: Theme.radiusSmall).strokeBorder(Theme.border) }
+      .overlay { RoundedRectangle(cornerRadius: Theme.Radius.md).strokeBorder(Theme.border) }
   }
 }
 

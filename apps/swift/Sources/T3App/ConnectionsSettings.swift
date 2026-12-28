@@ -159,7 +159,7 @@ private struct AccessSections: View {
       VStack(alignment: .leading, spacing: 2) {
         HStack(spacing: 6) {
           Text(Self.name(client)).font(Theme.Text.sm.weight(.medium))
-          if current { Text("This app").font(Theme.Text.xxs).foregroundStyle(Theme.mutedForeground) }
+          if current { Text("This app").font(Theme.Text.xs2).foregroundStyle(Theme.mutedForeground) }
         }
         Text([Self.describe(client["client"], withLabel: false), seen].filter { !$0.isEmpty }.joined(separator: " · "))
           .font(Theme.Text.xs).foregroundStyle(Theme.mutedForeground)

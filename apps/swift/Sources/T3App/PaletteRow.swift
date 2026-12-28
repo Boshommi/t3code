@@ -51,12 +51,11 @@ struct PaletteRow: View {
       Image(systemName: name).font(.scaled(13)).foregroundStyle(highlighted ? AnyShapeStyle(.white) : AnyShapeStyle(.secondary))
     case .project(let name):
       ProjectMonogram(name: name)
-    case .theme(let light, let dark):
+    case .theme(let palette):
       HStack(spacing: -Zoom.px(4)) {
-        ForEach([light, dark].indices, id: \.self) { index in
-          let colors = index == 0 ? light : dark
-          Circle().fill(Color(hex: colors.first ?? 0))
-            .overlay { Circle().fill(Color(hex: colors.count > 9 ? colors[9] : 0)).padding(Zoom.px(3)) }
+        ForEach([false, true], id: \.self) { dark in
+          Circle().fill(palette.preview(.background, dark: dark))
+            .overlay { Circle().fill(palette.preview(.messageAction, dark: dark)).padding(Zoom.px(3)) }
             .overlay { Circle().strokeBorder(Color.primary.opacity(0.2)) }
             .frame(width: Zoom.px(12), height: Zoom.px(12))
         }

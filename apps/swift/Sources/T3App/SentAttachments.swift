@@ -39,7 +39,7 @@ struct SentAttachments: View {
 
   private func chip(_ file: AttachmentRef) -> some View {
     Label(file.pasted ? "Pasted text" : file.name, systemImage: "doc").font(Theme.Text.xs).lineLimit(1)
-      .padding(Zoom.px(6)).background(Theme.muted, in: RoundedRectangle(cornerRadius: Theme.radiusSmall))
+      .padding(Zoom.px(6)).background(Theme.muted, in: RoundedRectangle(cornerRadius: Theme.Radius.md))
   }
 }
 
@@ -63,8 +63,8 @@ private struct SentImage: View {
       }
     }
     .buttonStyle(.plain)
-    .clipShape(RoundedRectangle(cornerRadius: Theme.radius))
-    .contentShape(RoundedRectangle(cornerRadius: Theme.radius))
+    .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.lg))
+    .contentShape(RoundedRectangle(cornerRadius: Theme.Radius.lg))
     .rowHelp(attachment.name)
     .accessibilityLabel("Preview \(attachment.name)")
     .task {
@@ -96,8 +96,8 @@ private struct FileCard: View {
     .font(Theme.Text.sm)
     .padding(Zoom.px(10))
     .frame(width: Zoom.px(256))
-    .background(Theme.card, in: RoundedRectangle(cornerRadius: Theme.radius))
-    .overlay { RoundedRectangle(cornerRadius: Theme.radius).strokeBorder(Theme.border) }
+    .background(Theme.card, in: RoundedRectangle(cornerRadius: Theme.Radius.lg))
+    .overlay { RoundedRectangle(cornerRadius: Theme.Radius.lg).strokeBorder(Theme.border) }
     .contentShape(Rectangle())
   }
 }

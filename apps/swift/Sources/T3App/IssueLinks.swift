@@ -175,7 +175,7 @@ struct IssueLinkPicker: View {
         IssueStateGlyph(state: entry["state"] ?? .null)
         VStack(alignment: .leading, spacing: 0) {
           Text(entry["title"]?.string ?? "").lineLimit(1)
-          Text(IssuePresentation.displayKey(entry)).font(Theme.Text.xxs).foregroundStyle(Theme.mutedForeground).lineLimit(1)
+          Text(IssuePresentation.displayKey(entry)).font(Theme.Text.xs2).foregroundStyle(Theme.mutedForeground).lineLimit(1)
         }
         Spacer(minLength: 0)
         if linked { Image(systemName: "checkmark").accessibilityLabel("Linked") }
