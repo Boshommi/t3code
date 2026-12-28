@@ -28,11 +28,10 @@ struct ScheduledTasksView: View {
         }
       }
     }
-    .task { await reload() }
+    .task(id: model.viewConnection.map(ObjectIdentifier.init)) { await follow() }
     .sheet(item: Binding(get: { editing.map(EditingTask.init) }, set: { editing = $0?.task })) { item in
-      ScheduledTaskForm(model: model, task: item.task) { saved in
+      ScheduledTaskForm(model: model, task: item.task) { _ in
         editing = nil
-        if saved { Task { await reload() } }
       }
     }
     if let error { Text(error).font(Theme.Text.xs).foregroundStyle(Theme.error).padding(.horizontal, 16) }
@@ -57,9 +56,16 @@ struct ScheduledTasksView: View {
     return trigger + next + last
   }
 
-  private func reload() async {
+  /// The stream starts with the current list and sends it again after every change.
+  private func follow() async {
     guard let connection = model.viewConnection else { return }
-    tasks = (try? await connection.call("scheduledTasks.list", payload: [:]))?["tasks"]?.array ?? []
+    do {
+      for try await lists in connection.stream("scheduledTasks.subscribe", payload: [:]) {
+        if let list = lists.last?["tasks"]?.array { tasks = list }
+      }
+    } catch {
+      if !Task.isCancelled { self.error = "\(error)" }
+    }
   }
 
   private func call(_ method: String, _ payload: [String: JSON]) async {
@@ -70,7 +76,6 @@ struct ScheduledTasksView: View {
     } catch {
       self.error = "\(error)"
     }
-    await reload()
   }
 }
 

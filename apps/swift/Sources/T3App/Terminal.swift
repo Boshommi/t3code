@@ -154,14 +154,32 @@ final class TerminalSession {
 
   func write(_ data: String) async {
     guard !data.isEmpty else { return }
-    var input = session
-    input["data"] = .string(data)
-    await call("terminal.write", input)
+    // `TERMINAL_WRITE_MAX_LENGTH`: the server refuses longer writes, such as a large paste.
+    var rest = Substring(data)
+    while !rest.isEmpty {
+      var (end, units) = (rest.startIndex, 0)
+      while end < rest.endIndex {
+        units += rest[end].utf16.count
+        if units > 65_536, end > rest.startIndex { break }
+        end = rest.index(after: end)
+      }
+      var input = session
+      input["data"] = .string(String(rest[..<end]))
+      await call("terminal.write", input)
+      rest = rest[end...]
+    }
   }
 
   func clear() async { await call("terminal.clear", session) }
 
-  func restart() async { await call("terminal.restart", launch) }
+  /// Servers no longer have `terminal.restart`: close the shell and attach a new one in its place.
+  func restart() async {
+    stop()
+    var input = session
+    input["deleteHistory"] = true
+    await call("terminal.close", input)
+    start(resume: false)
+  }
 
   /// `deleteHistory`, falling back to `exit` like `useThreadTerminalActions`.
   func close() async {

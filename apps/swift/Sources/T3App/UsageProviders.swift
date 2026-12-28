@@ -1,12 +1,10 @@
 import SwiftUI
 import T3Core
 
-/// "Usage providers" on the Providers page (UsageProviderSettings.tsx): Cursor's
-/// keychain usage on macOS hosts, and CLIProxyAPI hubs.
+/// "Usage providers" on the Providers page (UsageProviderSettings.tsx): CLIProxyAPI hubs.
 struct UsageProvidersSection: View {
   let model: AppModel
   @State private var adding = false
-  @State private var updatingCursor = false
   @State private var removing: (id: String, label: String)?
   @State private var confirmingRemoval = false
 
@@ -20,17 +18,6 @@ struct UsageProvidersSection: View {
       }
       .controlSize(.small)
     } content: {
-      if model.config["environment"]?["platform"]?["os"]?.string == "darwin" {
-        SettingsRow(
-          "Cursor account usage",
-          description: "Read your existing Cursor CLI login from macOS Keychain to show account history and monthly limits. macOS may ask you to allow access."
-        ) {
-          SettingsSwitch(isOn: Binding(
-            get: { model.serverSettings["cursorKeychainUsageEnabled"]?.bool ?? false },
-            set: { enabled in Task { await setCursorUsage(enabled) } }))
-          .disabled(updatingCursor)
-        }
-      }
       if sources.isEmpty {
         SettingsRow("No hubs configured.")
       } else {
@@ -39,7 +26,7 @@ struct UsageProvidersSection: View {
           let label = source["label"]?.string?.trimmingCharacters(in: .whitespaces).nilIfEmpty ?? url
           SettingsRow(
             label,
-            description: "CLI Proxy\(source["enabled"]?.bool == false ? " · Disabled" : "")\(label != url ? " · \(url)" : "")"
+            description: "\(source["kind"]?.string == "http" ? "HTTP" : "CLI Proxy")\(source["enabled"]?.bool == false ? " · Disabled" : "")\(label != url ? " · \(url)" : "")"
           ) {
             Button("Remove") {
               removing = (id, label)
@@ -63,13 +50,6 @@ struct UsageProvidersSection: View {
         "The hub's management key is deleted from this server. Its accounts leave the Limits view; the hub itself is untouched. Add it again with the URL and key to bring them back."
       )
     }
-  }
-
-  private func setCursorUsage(_ enabled: Bool) async {
-    updatingCursor = true
-    await model.updateSettings(SettingsPatch.set("cursorKeychainUsageEnabled", .bool(enabled)))
-    if model.actionError == nil { await model.providerCall("server.refreshProviders", [:]) }
-    updatingCursor = false
   }
 }
 

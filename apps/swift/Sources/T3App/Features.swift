@@ -60,7 +60,6 @@ struct ProviderOption: Identifiable, Equatable {
   var status = ""
   /// Instances sharing a group continue each other's provider threads without a handoff.
   var continuationGroup: String?
-  var requiresNewThreadForModelChange = false
 
   /// providerModels.ts `getDefaultServerModel`.
   var defaultModel: Model? { models.first(where: \.isDefault) ?? models.first }
@@ -89,7 +88,6 @@ struct ProviderOption: Identifiable, Equatable {
       option.available = provider["availability"]?.string != "unavailable"
       option.status = provider["status"]?.string ?? ""
       option.continuationGroup = provider["continuation"]?["groupKey"]?.string
-      option.requiresNewThreadForModelChange = provider["requiresNewThreadForModelChange"]?.bool == true
       option.skills = (provider["skills"]?.array ?? []).compactMap { skill in
         guard skill["enabled"]?.bool != false, let name = skill["name"]?.string else { return nil }
         return (name, skill["shortDescription"]?.string ?? skill["description"]?.string ?? "")

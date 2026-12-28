@@ -18,6 +18,8 @@ final class ServerTabStream {
   var dialog: JSON?
   var popup: String?
 
+  /// Why the server has no browser to show, sent just before it closes the socket.
+  @ObservationIgnored private var unavailable: String?
   @ObservationIgnored private var socket: URLSessionWebSocketTask?
 
   var controlling: Bool { controller == "you" }
@@ -51,10 +53,15 @@ final class ServerTabStream {
             switch message {
             case .data(let data):
               failures = 0
-              if let source = CGImageSourceCreateWithData(data as CFData, nil) {
-                frame = CGImageSourceCreateImageAtIndex(source, 0, nil)
+              // An empty message times the link: it wants an ack and paints nothing.
+              if !data.isEmpty {
+                if let source = CGImageSourceCreateWithData(data as CFData, nil),
+                  let image = CGImageSourceCreateImageAtIndex(source, 0, nil)
+                {
+                  frame = image
+                }
+                status = nil
               }
-              status = nil
               try await socket.send(.string(#"{"type":"ack"}"#))
             case .string(let text):
               if let value = try? JSON.parse(text) { handle(value) }
@@ -72,7 +79,7 @@ final class ServerTabStream {
           status = "This tab closed."
           return
         }
-        status = closeCode == 4503 ? "The server's browser needs host setup (`npx t3 browser setup`)." : "Reconnecting…"
+        status = closeCode == 4500 ? unavailable ?? "The server's browser is not available." : closeCode == 4503 ? "The server's browser needs host setup (`npx t3 browser setup`)." : "Reconnecting…"
         try? await Task.sleep(for: .milliseconds(min(500 << min(failures, 5), 10_000)))
         failures += 1
       }
@@ -92,6 +99,7 @@ final class ServerTabStream {
         NSPasteboard.general.clearContents()
         NSPasteboard.general.setString(text, forType: .string)
       }
+    case "unavailable": unavailable = value["message"]?.string
     case "popup": popup = value["tabId"]?.string
     default: break
     }

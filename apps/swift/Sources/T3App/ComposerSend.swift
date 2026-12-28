@@ -38,14 +38,10 @@ struct PendingHandoff: Equatable {
       let target = providers.first(where: { $0.id == toInstance }), target.available
     else { return nil }
     let source = providers.first { $0.id == fromInstance }
-    let needed =
-      if fromInstance == toInstance {
-        from["model"]?.string != selection["model"]?.string && target.requiresNewThreadForModelChange
-      } else {
-        source?.continuationGroup == nil || source?.driver != target.driver
-          || source?.continuationGroup != target.continuationGroup
-      }
-    guard needed else { return nil }
+    guard fromInstance != toInstance,
+      source?.continuationGroup == nil || source?.driver != target.driver
+        || source?.continuationGroup != target.continuationGroup
+    else { return nil }
     self.from = from
     self.to = selection
   }
