@@ -582,9 +582,8 @@ export default defineConfig({
         rules: { "effecttsgo/global-json-in-effect": "off" },
       },
       {
-        // Plain JavaScript, the two Astro/docs apps and the Swift client's standalone Node
-        // scripts are outside the Effect tsconfig.
-        files: ["**/*.{js,cjs,mjs,jsx}", "apps/marketing/**", "apps/docs/**", "apps/swift/**"],
+        // Plain JavaScript and the two Astro/docs apps are outside the Effect tsconfig.
+        files: ["**/*.{js,cjs,mjs,jsx}", "apps/marketing/**", "apps/docs/**"],
         rules: Object.fromEntries(Object.keys(EFFECT_RULES).map((rule) => [rule, "off" as const])),
       },
       {

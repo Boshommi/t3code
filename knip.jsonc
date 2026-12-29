@@ -134,10 +134,6 @@
       // The build task in vite.config.ts depends on @t3tools/docs#build and copies its output.
       "ignoreDependencies": ["@astrojs/check", "@t3tools/docs"],
     },
-    "apps/swift": {
-      // The parity checks and generators run directly with node, and bundle.sh runs the script.
-      "entry": ["harness/*.{ts,mjs}", "scripts/*.ts"],
-    },
     "apps/mobile-nitro": {
       // Nitro UI loads the bundler plugin by its path in app.json.
       "ignore": ["bundler/stripImportMetaEnv.ts"],
