@@ -1,5 +1,6 @@
 import type { EnvironmentSpeechModel } from "@t3tools/contracts/speech";
 import catalog from "./catalog.json" with { type: "json" };
+import { TINY_ASR_MODELS } from "./tinyAsr.ts";
 
 export type SpeechModel = {
   readonly id: string;
@@ -19,6 +20,12 @@ export type SpeechModel = {
   readonly supportsTranslation: boolean;
   /** Files earlier catalogs installed under this id; they stay usable after a catalog update. */
   readonly superseded?: ReadonlyArray<Pick<SpeechModel, "size" | "sha256">>;
+  /** Replaces the Hugging Face location derived from the id. */
+  readonly url?: string;
+  /** Files this model cannot run without, installed beside it and shared between models. */
+  readonly runtimeFiles?: ReadonlyArray<
+    Pick<SpeechModel, "id" | "filename" | "revision" | "size" | "sha256" | "url">
+  >;
 };
 
 const SUPERSEDED_FILES: Readonly<Partial<Record<string, NonNullable<SpeechModel["superseded"]>>>> =
@@ -33,10 +40,12 @@ const SUPERSEDED_FILES: Readonly<Partial<Record<string, NonNullable<SpeechModel[
   };
 
 // Scores remain required by the wire schema but are not displayed.
-export const SPEECH_MODELS: readonly SpeechModel[] = catalog.models.map((model) => {
+const CATALOG_MODELS: readonly SpeechModel[] = catalog.models.map((model) => {
   const superseded = SUPERSEDED_FILES[model.id];
   return { ...model, accuracy: 0, speed: 0, ...(superseded ? { superseded } : {}) };
 });
+
+export const SPEECH_MODELS: readonly SpeechModel[] = [...CATALOG_MODELS, ...TINY_ASR_MODELS];
 
 export const DEFAULT_SPEECH_MODEL_ID = "handy-computer/parakeet-unified-en-0.6b-gguf";
 export const getSpeechModel = (modelId: string): SpeechModel | undefined =>

@@ -5,9 +5,11 @@ import * as NodeSea from "node:sea";
 import type { SpeechStreamText } from "@t3tools/contracts/speech";
 import { createSpeechAudio } from "./audio.ts";
 import { rawAsset } from "../rawAsset.ts";
+import { tinyAsrFiles } from "./tinyAsr.ts";
 
 const entry =
   `const createSpeechAudio = ${createSpeechAudio.toString()};\n` +
+  rawAsset("speech/tinyAsr.raw.mjs") +
   rawAsset("speech/dictation.raw.mjs");
 
 type Reply = {
@@ -209,6 +211,7 @@ async function loadNativeSpeechModelOnce(
     loaded = await send({
       kind: "load",
       path,
+      tinyAsr: tinyAsrFiles(path),
       moduleUrl,
       acceleration,
       vadPath,

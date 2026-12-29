@@ -153,9 +153,11 @@ const feed = async (pcm, final = false) => {
 process.on("message", async (message) => {
   try {
     if (message.kind === "load") {
+      // TinyASR still needs this module: Silero finds the pauses recordings are split at.
       speech = await loadSpeechModule(message.moduleUrl);
       const { TranscribeModel, getAvailableBackends } = speech;
-      const device = message.acceleration.startsWith("gpu:")
+      const pinnedGpu = !message.tinyAsr && message.acceleration.startsWith("gpu:");
+      const device = pinnedGpu
         ? getAvailableBackends().find(
             (item) =>
               (item.deviceType === "gpu" || item.deviceType === "igpu") &&
@@ -163,12 +165,13 @@ process.on("message", async (message) => {
                 message.acceleration.slice(4),
           )
         : undefined;
-      if (message.acceleration.startsWith("gpu:") && !device)
-        throw new Error("The selected speech GPU is unavailable.");
-      model = await TranscribeModel.load(
-        message.path,
-        device ? { device } : { backend: message.acceleration },
-      );
+      if (pinnedGpu && !device) throw new Error("The selected speech GPU is unavailable.");
+      model = message.tinyAsr
+        ? await loadTinyAsrModel(message.tinyAsr)
+        : await TranscribeModel.load(
+            message.path,
+            device ? { device } : { backend: message.acceleration },
+          );
       threads = { nThreads: message.nThreads };
       // A smaller window finalizes sooner but costs several times the compute, which only a
       // dedicated GPU absorbs; CPUs and integrated GPUs keep the model's own window.

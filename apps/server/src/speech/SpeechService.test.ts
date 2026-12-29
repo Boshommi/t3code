@@ -144,6 +144,39 @@ it.effect(
   },
 );
 
+it.effect("offers a TinyASR pack only with its shared engine files, and removes them last", () => {
+  const { download, readyModels, layer } = makeHarness();
+  const pack = "tinyasr/en-ru-uk";
+  const otherPack = "tinyasr/fr-de";
+  const engine = "tinyasr/engine";
+  download.mockImplementation((file) =>
+    Effect.sync(() => {
+      readyModels.add(file.id);
+      return file.filename;
+    }),
+  );
+  return Effect.gen(function* () {
+    const speech = yield* SpeechService.SpeechService;
+    const stateOf = (id: string) =>
+      speech
+        .models(false)
+        .pipe(Effect.map(({ models }) => models.find((model) => model.id === id)?.state));
+    yield* speech.downloadModel(pack);
+    expect(yield* stateOf(pack)).toBe("installed");
+    readyModels.delete(engine);
+    expect(yield* stateOf(pack)).toBe("downloadable");
+    expect(yield* Effect.flip(speech.selectModel(pack))).toMatchObject({
+      _tag: "SpeechModelNotFoundError",
+    });
+    yield* speech.downloadModel(otherPack);
+    expect(yield* stateOf(pack)).toBe("installed");
+    yield* speech.removeModel(otherPack);
+    expect(readyModels.has(engine)).toBe(true);
+    yield* speech.removeModel(pack);
+    expect([...readyModels].filter((id) => id.startsWith("tinyasr/"))).toEqual([]);
+  }).pipe(Effect.provide(layer));
+});
+
 it.effect("reports a linked path that holds no catalog model", () => {
   const { layer } = makeHarness();
   return Effect.gen(function* () {

@@ -25,10 +25,8 @@ import type { SpeechModel } from "./model.ts";
 /** `filename` is the path inside the Hugging Face repository; `url` replaces that source. */
 export type ModelFile = Pick<
   SpeechModel,
-  "id" | "filename" | "revision" | "size" | "sha256" | "superseded"
-> & {
-  readonly url?: string;
-};
+  "id" | "filename" | "revision" | "size" | "sha256" | "superseded" | "url"
+>;
 
 class SpeechModelDownloadError extends Schema.TaggedError<SpeechModelDownloadError>()(
   "SpeechModelDownloadError",
@@ -147,7 +145,7 @@ export class SpeechModelStore extends Context.Service<
 
 const DOWNLOAD_ATTEMPTS = 3;
 const PARTIAL_FILENAME =
-  /\.(?:gguf|tar\.gz|zip)\.[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}\.part$/i;
+  /\.(?:gguf|gz|wasm|zip)\.[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}\.part$/i;
 
 const LINK_SEARCH_DEPTH = 5;
 const LINK_SEARCH_ENTRIES = 5_000;

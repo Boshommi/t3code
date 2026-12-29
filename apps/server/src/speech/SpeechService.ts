@@ -396,7 +396,14 @@ const make = Effect.gen(function* () {
       })
       .pipe(
         (modelDownload) =>
-          Effect.all([modelDownload, acquireSilenceModel("installation")], { concurrency: 2 }),
+          Effect.all(
+            [
+              modelDownload,
+              acquireSilenceModel("installation"),
+              Effect.forEach(definition.runtimeFiles ?? [], (file) => store.download(file)),
+            ],
+            { concurrency: 3 },
+          ),
         Effect.map(([modelPath]) => modelPath),
         Effect.mapError((cause) => speechError("model download", cause)),
         Effect.forkIn(scope),
@@ -418,8 +425,14 @@ const make = Effect.gen(function* () {
       : Effect.failCause(exit.cause);
   });
 
+  const isModelReady = (definition: SpeechModel) =>
+    Effect.forEach([definition, ...(definition.runtimeFiles ?? [])], store.isReady).pipe(
+      Effect.map((ready) => ready.every(Boolean)),
+    );
+
   const installedModelPath = (definition: SpeechModel) =>
-    store.installedPath(definition).pipe(
+    Effect.forEach([definition, ...(definition.runtimeFiles ?? [])], store.installedPath).pipe(
+      Effect.map((paths) => (paths.includes(undefined) ? undefined : paths[0])),
       Effect.filterOrFail(
         (modelPath) => modelPath !== undefined,
         () => new SpeechModelNotFoundError({ modelId: definition.id }),
@@ -557,7 +570,7 @@ const make = Effect.gen(function* () {
   ): Effect.fn.Return<EnvironmentSpeechStatus> {
     if (unsupportedReason) return { supported: false, reason: unsupportedReason };
     const definition = selectedModel(settings);
-    const ready = yield* store.isReady(definition);
+    const ready = yield* isModelReady(definition);
     const gpuDevices = yield* discoverGpuDevices.pipe(Effect.orElseSucceed(() => []));
     const autoUsesCpu =
       gpuDevices.length === 0 ||
@@ -599,7 +612,7 @@ const make = Effect.gen(function* () {
     const models = yield* Effect.forEach(
       SPEECH_MODELS,
       (definition) =>
-        Effect.all([store.isReady(definition), store.linkedFrom(definition)]).pipe(
+        Effect.all([isModelReady(definition), store.linkedFrom(definition)]).pipe(
           Effect.map(([ready, linkedFrom]): EnvironmentSpeechModel => {
             const operation = downloading?.modelId === definition.id ? downloading : undefined;
             return {
@@ -1130,7 +1143,7 @@ const make = Effect.gen(function* () {
         "model selection",
         Effect.gen(function* () {
           const definition = getSpeechModel(modelId);
-          if (!definition || !(yield* store.isReady(definition)))
+          if (!definition || !(yield* isModelReady(definition)))
             return yield* new SpeechModelNotFoundError({ modelId });
           yield* attempt("model selection", unloadModel);
           yield* writeSettings("model selection", { speechModelId: modelId });
@@ -1156,14 +1169,21 @@ const make = Effect.gen(function* () {
             await loading?.catch(() => undefined);
             if (loadedModelId === modelId) await disposeModel();
           });
-          yield* store
-            .remove(definition)
-            .pipe(Effect.mapError((cause) => speechError("model removal", cause)));
+          yield* Effect.gen(function* () {
+            yield* store.remove(definition);
+            if (!definition.runtimeFiles) return;
+            const sharing = SPEECH_MODELS.filter(
+              (candidate) => candidate.runtimeFiles === definition.runtimeFiles,
+            );
+            const stillUsed = yield* Effect.forEach(sharing, store.isReady);
+            if (!stillUsed.some(Boolean))
+              yield* Effect.forEach(definition.runtimeFiles, store.remove, { discard: true });
+          }).pipe(Effect.mapError((cause) => speechError("model removal", cause)));
           if (selectedModel(settings).id !== modelId) return;
           const candidates = yield* Effect.forEach(
             SPEECH_MODELS.filter((candidate) => candidate.id !== modelId),
             (candidate) =>
-              store.isReady(candidate).pipe(Effect.map((ready) => ({ candidate, ready }))),
+              isModelReady(candidate).pipe(Effect.map((ready) => ({ candidate, ready }))),
             { concurrency: "unbounded" },
           );
           const replacement = candidates.find(({ ready }) => ready)?.candidate;
@@ -1177,12 +1197,16 @@ const make = Effect.gen(function* () {
       const linked = yield* exclusive(
         "model linking",
         store
-          .link(SPEECH_MODELS, source)
+          .link(
+            // A linked file alone could not run without the runtime files it depends on.
+            SPEECH_MODELS.filter((model) => !model.runtimeFiles),
+            source,
+          )
           .pipe(Effect.mapError((cause) => speechError("model linking", cause))),
       );
       const first = linked[0]?.id;
       if (first === undefined) return yield* new SpeechModelUnmatchedError({ source });
-      if (!(yield* store.isReady(selectedModel(settings))))
+      if (!(yield* isModelReady(selectedModel(settings))))
         yield* writeSettings("model linking", { speechModelId: first });
       return yield* modelsEffect;
     }),

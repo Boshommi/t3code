@@ -34,6 +34,7 @@ To hide the microphone and disable the shortcut, open **Settings → Voice**. On
 
 The **Model** line downloads the selected model. To pick another, open **Advanced → Models**, filter by language, download a model, and select **Use model** (reuses matching files from Handy or the Hugging Face cache, or link an existing file via **Use existing**—Core ML/ONNX/MLX builds aren't supported).
 
+- **TinyASR** models are about 30–40 MB each and cover many languages that larger models skip. They always run on the CPU and make more mistakes than larger models, so choose one when download size or memory matters most. With **Language** set to **Auto**, the language is detected once per recording, so pick it yourself for very short recordings. **Use existing** doesn't apply to them. T3 Code downloads [TinyASR](https://github.com/dkaraush/tinyasr) from its authors, under the GPL-3.0 license.
 - **Advanced → Recognition**: Configure GPU/CPU (**Auto** falls back to CPU once on GPU error), idle unload timeout, and **Streaming transcription** (transcribes while you record so the text is ready sooner; turn it off if your machine falls behind).
 - **Unload now** in **Advanced → Recognition** (on mobile, **Settings → Voice → Advanced → Model memory**) frees the loaded model from memory while the engine is idle. The model stays downloaded and selected. Hovering over or focusing the microphone, or returning to a mobile composer, can load it again before you record. Choose **Immediately** to skip automatic preloading.
 
