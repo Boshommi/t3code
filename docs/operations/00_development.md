@@ -94,6 +94,8 @@ vp run dist:desktop:win
 
 Run `vp run dist:desktop:artifact --help` for `--arch`, `--signed`, and `--keep-stage`.
 
+To use your own build as your daily macOS app, run `vp run install:desktop` from a terminal outside T3 Code. It builds, signs with your Apple Development certificate, and replaces the installed app. macOS ties privacy permissions to the signature, so an unsigned build loses them on every rebuild. With several certificates installed, set `T3CODE_DESKTOP_SIGN_IDENTITY` to the SHA-1 of the one to use.
+
 ### Linux AppImage prerequisites
 
 Build on Linux (the browser-secret helper links against `libsecret`). Install Rust stable (`rustup`), C/C++ build tools, `libsecret` dev headers, `pkg-config`, ImageMagick, and Electron runtime libs (`gtk3`, `nss`, `alsa`, `gbm`):
